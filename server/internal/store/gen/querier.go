@@ -1212,6 +1212,9 @@ type Querier interface {
 	// UNION ALL ではなく UNION を使うのは ListTickets の subtree と同じ理由で、
 	// 重複を運ぶ意味がないためである。
 	IsTicketDescendant(ctx context.Context, arg IsTicketDescendantParams) (bool, error)
+	// IsTicketOnStage は詳細（9.5.1）の on_stage を求める。**ListTickets の staged_tree と
+	// 同じ定義**——エピックを通らずに辿れる祖先（自分を含む）が staged_at を持つか。
+	IsTicketOnStage(ctx context.Context, ticketID string) (bool, error)
 	LinkFailedAgentRun(ctx context.Context, arg LinkFailedAgentRunParams) error
 	// ── エージェント用トークン（ApiDesign.md 4.5.3 / 4.5.5） ──────────────
 	// FindActiveAgentToken は再発行のときに失効させる相手を引く。

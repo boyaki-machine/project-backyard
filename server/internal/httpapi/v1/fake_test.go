@@ -2234,6 +2234,18 @@ func (q *fakeQuerier) DeleteTicketReference(
 	return 1, nil
 }
 
+// IsTicketOnStage は詳細の on_stage（9.5.1）。フェイクは親子をたどらず、自分の staged_at だけを見る。
+// **opLog に積まない**——詳細を組むたびに呼ばれるので、操作の順序を見る試験を揺らさない。
+// 親子をたどる定義は結合テスト（tickets_staged_integration_test.go）で確かめる。
+func (q *fakeQuerier) IsTicketOnStage(_ context.Context, id string) (bool, error) {
+	for _, row := range q.ticket.bySeq {
+		if row.ID == id {
+			return row.StagedAt != nil, nil
+		}
+	}
+	return false, nil
+}
+
 func (q *fakeQuerier) CountTicketComments(_ context.Context, _ string) (int64, error) {
 	q.opLog = append(q.opLog, "CountTicketComments")
 	return q.ticket.commentNum, nil

@@ -12457,7 +12457,7 @@ components:
       type: object
       required:
         [id, seq, type, title, status, priority, assignee, reporter, working_agent,
-         parent_seq, has_children, sort_key, staged_at, tags, sprint, estimate_point,
+         parent_seq, has_children, sort_key, staged_at, on_stage, tags, sprint, estimate_point,
          estimate_hours, actual_hours, actual_point, actual_point_version, start_at, due_at, all_day,
          no_overlap, start_pinned, due_pinned, closed_at, version,
          created_at, updated_at]
@@ -12558,6 +12558,14 @@ components:
             バックログ画面はこの1項目で上下二段に振り分ける（GuiDesign.md 5.4）。
             **進捗（`status`）とは独立した軸**で、「未着手だがオンステージ」を表せる。
             **段の出し入れは `POST /tickets/:seq/move`** で行う（9.4.1）。
+        on_stage:
+          type: boolean
+          description: |
+            **オンステージ段に出るか**（9.2.2）。`staged_at` を持つ行とその全子孫
+            （エピックを除く）で `true` になる——9.2.1 の `staged=true` と同じ定義である。
+            **段を決めるのは親で、子は `staged_at` が `null` のまま親と一緒に運ばれる**ので、
+            親がフィルタや上限で一覧から欠けると、`staged_at` だけでは子の段を決められない。
+            バックログ画面はこの項目で二段に振り分ける（GuiDesign.md 5.4）。
         tags:
           type: array
           items:

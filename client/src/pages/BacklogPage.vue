@@ -870,37 +870,33 @@ const treeMode = computed(
  *
  * **段を決めるのは親であり、子は親と一緒に運ばれる**（9.4.1）。配下の行は
  * `staged_at` が `NULL` のままオンステージ段に現れるので、**`staged_at` だけで
- * 振り分けてはいけない**。
+ * 振り分けてはいけない**。親が一覧から欠けた行は、サーバが親子をたどった
+ * `on_stage` で振り分ける（5.4「配下の行き先」）。
  */
 function splitByStage(items: Ticket[]): { staged: Ticket[]; backlog: Ticket[] } {
   // サーバが部分木を確定した結果。親が状態・上限で欠けても段は変わらない。
   if (onstageOnly.value) return { staged: items, backlog: [] }
-  const childrenOf = new Map<number, Ticket[]>()
-  for (const t of items) {
-    if (t.parent_seq === null) continue
-    const siblings = childrenOf.get(t.parent_seq)
-    if (siblings) siblings.push(t)
-    else childrenOf.set(t.parent_seq, [t])
-  }
+  const bySeq = new Map(items.map((t) => [t.seq, t]))
+  const memo = new Map<number, boolean>()
 
-  const carried = new Set<number>()
-  const bury = (seq: number): void => {
-    for (const kid of childrenOf.get(seq) ?? []) {
-      if (carried.has(kid.seq)) continue
-      carried.add(kid.seq)
-      bury(kid.seq)
-    }
+  // **親が一覧に居れば親と同じ段、居なければサーバの `on_stage`**（9.2.2）。
+  // 親の段を引き継ぐのは、手元で根の段を動かした直後に配下も一緒に動かすため。
+  // 親が欠けた子を手元の親子だけで振り分けると、オンステージの子がバックログ段に
+  // 「親の居ない根」として落ち、しかも配下なので上げられなかった（pb-369）
+  const onStage = (t: Ticket): boolean => {
+    const known = memo.get(t.seq)
+    if (known !== undefined) return known
+    memo.set(t.seq, false) // 親子の輪で止まらないように仮置きする
+    const parent = t.parent_seq === null ? undefined : bySeq.get(t.parent_seq)
+    const v = t.staged_at !== null ||
+      (parent !== undefined && parent.type !== 'epic' ? onStage(parent) : t.on_stage)
+    memo.set(t.seq, v)
+    return v
   }
-  for (const t of items) if (t.staged_at !== null) bury(t.seq)
 
   const staged: Ticket[] = []
   const backlog: Ticket[] = []
-  for (const t of items) {
-    // **`carried` は「オンステージの行の部分木」である。** `staged_at` は
-    // `NULL` のままなので、この判定を先に置かないとバックログ段へ落ちる
-    if (carried.has(t.seq) || t.staged_at !== null) staged.push(t)
-    else backlog.push(t)
-  }
+  for (const t of items) (onStage(t) ? staged : backlog).push(t)
   return { staged, backlog }
 }
 
@@ -1089,7 +1085,7 @@ async function stageTickets(items: Ticket[]): Promise<void> {
         if (projectKey.value !== key) break
         selectedStageSeqs.value.delete(t.seq)
         tickets.value = tickets.value.map(row => row.seq === moved.seq
-          ? { ...row, staged_at: moved.staged_at, sort_key: moved.sort_key, version: moved.version } : row)
+          ? { ...row, staged_at: moved.staged_at, on_stage: true, sort_key: moved.sort_key, version: moved.version } : row)
       } catch (e) {
         failure = toApiError(e).message
         break
@@ -1537,7 +1533,15 @@ async function runMove(
     } else {
       tickets.value = tickets.value.map((t) =>
         t.seq === res.seq
-          ? { ...t, sort_key: res.sort_key, staged_at: res.staged_at, version: res.version }
+          ? {
+              ...t,
+              sort_key: res.sort_key,
+              staged_at: res.staged_at,
+              // **段を動かしたときだけ書き換える。** 同じ段の中で並べた子は
+              // `staged_at` が `NULL` のままオンステージに居る（9.4.1）
+              on_stage: stagedChange ?? t.on_stage,
+              version: res.version,
+            }
           : t,
       )
     }
@@ -1567,7 +1571,7 @@ function stageChangeOf(source: Ticket, section: Section): boolean | undefined {
 /** 段の見た目を先に変えるための行。正しい値はサーバ応答で上書きする */
 function optimisticRow(source: Ticket, stagedChange: boolean | undefined): Ticket {
   if (stagedChange === undefined) return source
-  return { ...source, staged_at: stagedChange ? Date.now() : null }
+  return { ...source, staged_at: stagedChange ? Date.now() : null, on_stage: stagedChange }
 }
 
 /**

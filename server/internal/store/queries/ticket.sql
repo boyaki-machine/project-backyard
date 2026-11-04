@@ -137,6 +137,9 @@ filtered AS (
     EXISTS (SELECT 1 FROM ticket ch WHERE ch.parent_id = t.id) AS has_children,
     t.sort_key,
     t.staged_at,
+    -- オンステージ段に出るか（9.2.2 の on_stage）。**staged_tree と同じ定義**で、
+    -- 親がフィルタ・上限で欠けても、画面が段を取り違えないようにする（pb-369）
+    (t.id IN (SELECT id FROM staged_tree))::boolean AS on_stage,
     t.sprint_id,
     sp.name AS sprint_name,
     t.estimate_point,
@@ -433,6 +436,20 @@ LEFT JOIN actor  wa ON wa.id = t.working_agent_id
 LEFT JOIN ticket pt ON pt.id = t.parent_id
 LEFT JOIN sprint sp ON sp.id = t.sprint_id
 WHERE t.project_id = @project_id AND t.seq = @seq;
+
+-- IsTicketOnStage は詳細（9.5.1）の on_stage を求める。**ListTickets の staged_tree と
+-- 同じ定義**——エピックを通らずに辿れる祖先（自分を含む）が staged_at を持つか。
+-- name: IsTicketOnStage :one
+WITH RECURSIVE up AS (
+  SELECT t.id, t.parent_id, t.type, t.staged_at, 0 AS depth
+    FROM ticket t
+   WHERE t.id = @ticket_id AND t.type <> 'epic'
+  UNION ALL
+  SELECT p.id, p.parent_id, p.type, p.staged_at, up.depth + 1
+    FROM ticket p JOIN up ON p.id = up.parent_id
+   WHERE p.type <> 'epic' AND up.depth < 32
+)
+SELECT EXISTS (SELECT 1 FROM up WHERE staged_at IS NOT NULL)::boolean AS on_stage;
 
 -- GetTicketBrief は 9.5.1 の parent（親の要約）を引く。
 -- name: GetTicketBrief :one
