@@ -2306,64 +2306,6 @@ defineExpose({
           </p>
         </section>
 
-        <!-- スコープ境界（5.5「スコープ境界」）。**空（`{}`）でも見出しを出す**——
-             ここから入力できるので、隠すと設定できることに気づけない。
-             **知らないキーは落とさず、読み取り専用で出す**（`withScopeLines` が丸ごと写す） -->
-        <section class="block">
-          <h3 class="block-title">{{ $ui('スコープ境界') }}</h3>
-          <dl class="scope-list">
-            <div v-for="s in scopeKeys" :key="s.key" class="scope-row">
-              <dt>{{ s.label }}</dt>
-              <dd>
-                <template v-if="editing === `scope.${s.key}`">
-                  <textarea
-                    ref="scopeRef"
-                    v-model="draft"
-                    class="scope-input"
-                    rows="4"
-                    :placeholder="$ui('1行に1件')"
-                    :aria-label="s.label"
-                    @keydown.escape="cancelEdit"
-                  ></textarea>
-                  <div class="block-actions">
-                    <button type="button" class="secondary" :disabled="busy" @click="cancelEdit"> {{ $ui('取消') }} </button>
-                    <button type="button" class="primary" :disabled="busy" @click="commitEdit"> {{ $ui('保存') }} </button>
-                  </div>
-                </template>
-                <button
-                  v-else
-                  type="button"
-                  class="scope-view"
-                  :class="{ readonly: !canEdit }"
-                  :disabled="!canEdit"
-                  :title="canEdit ? $ui('クリックして{value0}を編集', { value0: s.label }) : ''"
-                  @click="startEdit(`scope.${s.key}`)"
-                >
-                  <template v-if="scopeText(ticket.scope, s.key) !== ''">
-                    <code
-                      v-for="(line, i) in scopeText(ticket.scope, s.key).split('\n')"
-                      :key="i"
-                      class="scope-item"
-                      >{{ line }}</code
-                    >
-                  </template>
-                  <span v-else class="muted">{{ $ui('なし') }}</span>
-                </button>
-                <p v-if="errorFor(`scope.${s.key}`)" class="field-error" role="alert">
-                  {{ errorFor(`scope.${s.key}`) }}
-                </p>
-              </dd>
-            </div>
-            <div v-for="[k, v] in unknownScopeEntries(ticket.scope)" :key="k" class="scope-row">
-              <dt>{{ k }}</dt>
-              <dd>
-                <code class="scope-item">{{ v }}</code>
-                <span class="muted">{{ $ui('（画面からは編集できない）') }}</span>
-              </dd>
-            </div>
-          </dl>
-        </section>
-
         <!-- 完了条件（5.5「完了条件（DoD）」）。**0件でも見出しを出す**——
              追加の入口がこのセクションの中にあり、隠すと到達できない -->
         <section class="block">
@@ -2540,6 +2482,64 @@ defineExpose({
           >
             <template #title><h3 class="block-title bare">{{ $ui('履歴') }}</h3></template>
           </TicketActivity>
+        </section>
+
+        <!-- スコープ境界（5.5「スコープ境界」）。**エージェントに渡す前提なので、作業実績のすぐ上に置く。****空（`{}`）でも見出しを出す**——
+             ここから入力できるので、隠すと設定できることに気づけない。
+             **知らないキーは落とさず、読み取り専用で出す**（`withScopeLines` が丸ごと写す） -->
+        <section class="block">
+          <h3 class="block-title">{{ $ui('スコープ境界') }}</h3>
+          <dl class="scope-list">
+            <div v-for="s in scopeKeys" :key="s.key" class="scope-row">
+              <dt>{{ s.label }}</dt>
+              <dd>
+                <template v-if="editing === `scope.${s.key}`">
+                  <textarea
+                    ref="scopeRef"
+                    v-model="draft"
+                    class="scope-input"
+                    rows="4"
+                    :placeholder="$ui('1行に1件')"
+                    :aria-label="s.label"
+                    @keydown.escape="cancelEdit"
+                  ></textarea>
+                  <div class="block-actions">
+                    <button type="button" class="secondary" :disabled="busy" @click="cancelEdit"> {{ $ui('取消') }} </button>
+                    <button type="button" class="primary" :disabled="busy" @click="commitEdit"> {{ $ui('保存') }} </button>
+                  </div>
+                </template>
+                <button
+                  v-else
+                  type="button"
+                  class="scope-view"
+                  :class="{ readonly: !canEdit }"
+                  :disabled="!canEdit"
+                  :title="canEdit ? $ui('クリックして{value0}を編集', { value0: s.label }) : ''"
+                  @click="startEdit(`scope.${s.key}`)"
+                >
+                  <template v-if="scopeText(ticket.scope, s.key) !== ''">
+                    <code
+                      v-for="(line, i) in scopeText(ticket.scope, s.key).split('\n')"
+                      :key="i"
+                      class="scope-item"
+                      >{{ line }}</code
+                    >
+                  </template>
+                  <span v-else class="muted">{{ $ui('なし') }}</span>
+                </button>
+                <p v-if="errorFor(`scope.${s.key}`)" class="field-error" role="alert">
+                  {{ errorFor(`scope.${s.key}`) }}
+                </p>
+              </dd>
+            </div>
+            <div v-for="[k, v] in unknownScopeEntries(ticket.scope)" :key="k" class="scope-row">
+              <dt>{{ k }}</dt>
+              <dd>
+                <code class="scope-item">{{ v }}</code>
+                <span class="muted">{{ $ui('（画面からは編集できない）') }}</span>
+              </dd>
+            </div>
+          </dl>
         </section>
 
         <!-- 作業実績（5.5）。**最下部に置く**——最上部は状態・担当・親子のように頻繁に変える
