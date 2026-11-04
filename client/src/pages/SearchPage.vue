@@ -38,9 +38,10 @@ import { useProjectStore } from '../stores/project'
  * バックログ（5.4）が「次に何をやるか」を決める面なのに対し、こちらは過去を含めて
  * 1件に辿り着く面である。**常に `retired=true` を送る。**
  *
- * **表は平らである**。条件で親が落ちると字下げが歯抜けになり
+ * **表は既定で平らである**。条件で親が落ちると字下げが歯抜けになり
  * （`ApiDesign.md` 9.2.4 は親を補完しない）、手で並べた順は探す手がかりにならない。
  * 二段・ドラッグ・グループ化は持たず、**既定は番号の降順**。**エピックも行に出す。**
+ * **親子は「ツリー表示」のスイッチを入れたときだけ出す**（5.13「ツリー表示」）。
  *
  * **表はバックログから切り出さず、この画面に書いた**（同上）。行の見た目と操作は
  * バックログに揃え、部品（`StatusDropdown`・`AssigneePicker`・`TicketDetailPane`・
@@ -506,6 +507,139 @@ function fullId(t: Ticket): string {
 /** 200件で打ち切られたか（`ApiDesign.md` 9.2.3） */
 const truncated = computed(() => total.value > perPage.value)
 
+// ── ツリー表示（5.13「ツリー表示」）──────────────────────────
+//
+// **既定は平らな表で、スイッチを入れたときだけ親子を出す。** オン・オフと開閉は
+// 条件ではなく表示の好みなので、**URL に載せずブラウザに覚える**（2.3.3 と同じ扱い）。
+// 切り替えても一覧を取り直さない——手元の結果を組み直すだけである。
+
+/** オン・オフ。画面ごとの好みなのでプロジェクトで分けない */
+const TREE_VIEW_KEY = 'pb.search_tree_view'
+/** 開閉。**バックログ（`pb.backlog_tree_collapsed`）とは別に持つ**——探す面と決める面で畳みたいものが違う */
+const TREE_COLLAPSE_KEY = 'pb.search_tree_collapsed'
+
+/** インデントは5段までで打ち切る（5.4「階層表示」と同じ） */
+const MAX_DEPTH = 5
+
+function readStore(key: string): unknown {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw === null ? null : (JSON.parse(raw) as unknown)
+  } catch {
+    // 壊れた値やプライベートモードでも画面は開く。失われてよい情報である
+    return null
+  }
+}
+
+function writeStore(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // 保存できなくても、いまの画面の表示は効いている
+  }
+}
+
+const treeView = ref(readStore(TREE_VIEW_KEY) === true)
+
+function setTreeView(next: boolean): void {
+  treeView.value = next
+  writeStore(TREE_VIEW_KEY, next)
+}
+
+const treeCollapsed = ref<Set<number>>(new Set())
+
+function loadTreeCollapsed(): void {
+  const store = readStore(TREE_COLLAPSE_KEY)
+  const list =
+    typeof store === 'object' && store !== null
+      ? (store as Record<string, unknown>)[projectKey.value]
+      : undefined
+  treeCollapsed.value = new Set(
+    Array.isArray(list) ? list.filter((v): v is number => typeof v === 'number') : [],
+  )
+}
+watch(projectKey, loadTreeCollapsed, { immediate: true })
+
+function toggleTree(seq: number): void {
+  const next = new Set(treeCollapsed.value)
+  if (next.has(seq)) next.delete(seq)
+  else next.add(seq)
+  treeCollapsed.value = next
+
+  const raw = readStore(TREE_COLLAPSE_KEY)
+  const store = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
+  store[projectKey.value] = [...next]
+  writeStore(TREE_COLLAPSE_KEY, store)
+}
+
+interface SearchRow {
+  ticket: Ticket
+  /** 字下げの段数。0 が根 */
+  depth: number
+  /** **結果の中に子がいるか。** `has_children` は使わない——条件で子が落ちた行に、押しても何も起きない開閉が出る */
+  hasChildren: boolean
+}
+
+/**
+ * `parent_seq` から木を組む。
+ *
+ * **並べ替えは兄弟の中で効く**（5.13「ツリー表示」）。サーバが選んだ列の順で返すので、
+ * 根も同じ親の子も**受け取った順に並べるだけで**列の順になる。
+ * **親が結果に含まれていない子は根に並べる**（`ApiDesign.md` 9.2.4。補完しない）。
+ * エピックも行に出る画面なので、エピックは根になり配下がその下に並ぶ。
+ */
+function buildSearchTree(items: Ticket[]): SearchRow[] {
+  const present = new Set(items.map((t) => t.seq))
+  const childrenOf = new Map<number, Ticket[]>()
+  const roots: Ticket[] = []
+  for (const t of items) {
+    if (t.parent_seq !== null && present.has(t.parent_seq)) {
+      const siblings = childrenOf.get(t.parent_seq)
+      if (siblings) siblings.push(t)
+      else childrenOf.set(t.parent_seq, [t])
+    } else {
+      roots.push(t)
+    }
+  }
+
+  const rows: SearchRow[] = []
+  // **「行として出した」と「根から辿り着けた」を分けて持つ。** 畳んだ行の配下は
+  // 出さないが辿り着けてはいるので、末尾の取りこぼし救済に混ぜない（バックログと同じ）
+  const reached = new Set<number>()
+  const markReached = (list: Ticket[]): void => {
+    for (const t of list) {
+      if (reached.has(t.seq)) continue
+      reached.add(t.seq)
+      const kids = childrenOf.get(t.seq)
+      if (kids) markReached(kids)
+    }
+  }
+  const walk = (list: Ticket[], depth: number): void => {
+    for (const t of list) {
+      if (reached.has(t.seq)) continue
+      reached.add(t.seq)
+      const kids = childrenOf.get(t.seq)
+      rows.push({ ticket: t, depth: Math.min(depth, MAX_DEPTH), hasChildren: kids !== undefined })
+      if (kids === undefined) continue
+      if (treeCollapsed.value.has(t.seq)) markReached(kids)
+      else walk(kids, depth + 1)
+    }
+  }
+  walk(roots, 0)
+
+  // 親子が輪になっていると根から辿り着けない。**行を落として件数と食い違わせない**
+  for (const t of items) {
+    if (!reached.has(t.seq)) rows.push({ ticket: t, depth: 0, hasChildren: false })
+  }
+  return rows
+}
+
+const rows = computed<SearchRow[]>(() =>
+  treeView.value
+    ? buildSearchTree(tickets.value)
+    : tickets.value.map((t) => ({ ticket: t, depth: 0, hasChildren: false })),
+)
+
 // ── 一覧から状態・担当を変える（5.4「一覧で状態を変える」「一覧で担当を選ぶ」）──
 
 /** 行ごとの `StatusDropdown`。**どの行が開いたかは押されるまで分からない**ので行ごとに持つ */
@@ -705,6 +839,21 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
 
         <p v-if="loading && !loaded" class="search-muted" aria-busy="true">{{ $ui('読み込み中…') }}</p>
         <template v-else-if="!error">
+          <!-- 一覧の表示の切り替え（5.13「ツリー表示」）。**条件ではないので条件の領域に入れない**
+               ——縮小中に条件を畳んでも、ここは畳まない -->
+          <div class="search-list-bar">
+            <button
+              type="button"
+              role="switch"
+              class="search-tree-switch"
+              :aria-checked="treeView"
+              @click="setTreeView(!treeView)"
+            >
+              <span class="search-tree-track" aria-hidden="true"><span class="search-tree-knob"></span></span>
+              <span class="search-tree-label">{{ $ui('ツリー表示') }}</span>
+            </button>
+          </div>
+
           <p v-if="tickets.length === 0" class="search-empty">{{ $ui('条件に一致するチケットはありません') }}</p>
 
           <table v-else class="search-table" :aria-busy="loading">
@@ -742,13 +891,25 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
             </thead>
             <tbody>
               <tr
-                v-for="t in tickets"
+                v-for="{ ticket: t, depth, hasChildren } in rows"
                 :key="t.seq"
                 class="search-ticket-row"
                 :class="{ selected: t.seq === detailSeq }"
                 @click="openRow(t, $event)"
               >
                 <td class="search-id-col">
+                  <!-- 開閉はツリー表示のときだけ（5.13）。子を持たない行も場所を取り、種別アイコンの位置を揃える -->
+                  <template v-if="treeView">
+                    <button
+                      v-if="hasChildren"
+                      type="button"
+                      class="search-tree-toggle"
+                      :aria-expanded="!treeCollapsed.has(t.seq)"
+                      :aria-label="$ui('{value0} の配下を開閉する', { value0: t.title })"
+                      @click.stop="toggleTree(t.seq)"
+                    >{{ treeCollapsed.has(t.seq) ? '▸' : '▾' }}</button>
+                    <span v-else class="search-tree-spacer" aria-hidden="true"></span>
+                  </template>
                   <span class="search-type-icon" :title="ticketTypeLabels[t.type]">
                     {{ ticketTypeIcons[t.type] }}
                   </span>
@@ -756,7 +917,8 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
                 </td>
 
                 <td>
-                  <span class="search-title-line">
+                  <span class="search-title-line" :style="depth > 0 ? { paddingLeft: `${depth * 20}px` } : undefined">
+                    <span v-if="depth > 0" class="search-branch" aria-hidden="true">└</span>
                     <!-- **クエリと `from` を持ち回る**（3.2）。行のどこを押しても同じ行き先にする -->
                     <RouterLink v-slot="{ href, navigate }" :to="detailTo(t.seq)" custom>
                       <a class="search-title" :href="href" @click.stop="navigate">{{ t.title }}</a>
@@ -1169,6 +1331,111 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
 }
 
 .search-working-agent {
+  flex: none;
+  color: var(--pb-text-muted);
+}
+
+/* ── ツリー表示（5.13）──────────────────────────────────── */
+
+/* 一覧の上の右端に置く。表の見出しと揃えて、条件の領域とは間を空けない */
+.search-list-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--pb-space-2);
+}
+
+.search-tree-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pb-space-2);
+  height: 28px;
+  padding: 0 var(--pb-space-2);
+  border: none;
+  border-radius: var(--pb-radius);
+  background: none;
+  color: var(--pb-text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.search-tree-switch:hover {
+  background: var(--pb-hover);
+  color: var(--pb-text);
+}
+
+.search-tree-switch:focus-visible {
+  outline: 2px solid var(--pb-focus);
+  outline-offset: 1px;
+}
+
+.search-tree-switch[aria-checked='true'] {
+  color: var(--pb-text);
+}
+
+/* オンは基調色の面、オフは枠だけ（8.6。基調色はステップ9で、有彩色の例外ではない） */
+.search-tree-track {
+  position: relative;
+  display: inline-block;
+  width: 28px;
+  height: 16px;
+  border: 1px solid var(--pb-border);
+  border-radius: 8px;
+  background: var(--pb-bg);
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.search-tree-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--pb-text-muted);
+  transition: transform 0.15s, background-color 0.15s;
+}
+
+.search-tree-switch[aria-checked='true'] .search-tree-track {
+  border-color: var(--pb-accent);
+  background: var(--pb-accent);
+}
+
+.search-tree-switch[aria-checked='true'] .search-tree-knob {
+  background: var(--pb-on-accent);
+  transform: translateX(12px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-tree-track,
+  .search-tree-knob {
+    transition: none;
+  }
+}
+
+/* 子を持たない行でも場所を取る。**行ごとに種別アイコンの位置がずれない**（バックログと同じ） */
+.search-tree-toggle,
+.search-tree-spacer {
+  display: inline-block;
+  width: 16px;
+  text-align: center;
+}
+
+.search-tree-toggle {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--pb-text-muted);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.search-tree-toggle:hover {
+  color: var(--pb-text);
+}
+
+.search-branch {
   flex: none;
   color: var(--pb-text-muted);
 }
