@@ -646,6 +646,28 @@ func (q *Queries) IsTicketDescendant(ctx context.Context, arg IsTicketDescendant
 	return is_descendant, err
 }
 
+const isTicketOnStage = `-- name: IsTicketOnStage :one
+WITH RECURSIVE up AS (
+  SELECT t.id, t.parent_id, t.type, t.staged_at, 0 AS depth
+    FROM ticket t
+   WHERE t.id = $1 AND t.type <> 'epic'
+  UNION ALL
+  SELECT p.id, p.parent_id, p.type, p.staged_at, up.depth + 1
+    FROM ticket p JOIN up ON p.id = up.parent_id
+   WHERE p.type <> 'epic' AND up.depth < 32
+)
+SELECT EXISTS (SELECT 1 FROM up WHERE staged_at IS NOT NULL)::boolean AS on_stage
+`
+
+// IsTicketOnStage は詳細（9.5.1）の on_stage を求める。**ListTickets の staged_tree と
+// 同じ定義**——エピックを通らずに辿れる祖先（自分を含む）が staged_at を持つか。
+func (q *Queries) IsTicketOnStage(ctx context.Context, ticketID string) (bool, error) {
+	row := q.db.QueryRow(ctx, isTicketOnStage, ticketID)
+	var on_stage bool
+	err := row.Scan(&on_stage)
+	return on_stage, err
+}
+
 const listTagsForTickets = `-- name: ListTagsForTickets :many
 SELECT tt.ticket_id, tg.id, tg.name
   FROM ticket_tag tt
@@ -872,6 +894,9 @@ filtered AS (
     EXISTS (SELECT 1 FROM ticket ch WHERE ch.parent_id = t.id) AS has_children,
     t.sort_key,
     t.staged_at,
+    -- オンステージ段に出るか（9.2.2 の on_stage）。**staged_tree と同じ定義**で、
+    -- 親がフィルタ・上限で欠けても、画面が段を取り違えないようにする（pb-369）
+    (t.id IN (SELECT id FROM staged_tree))::boolean AS on_stage,
     t.sprint_id,
     sp.name AS sprint_name,
     t.estimate_point,
@@ -1050,11 +1075,11 @@ backlog_matches AS (
    WHERE p.project_id = $5::pg_catalog.bpchar
 ),
 search_filtered AS (
-  SELECT f.id, f.seq, f.type, f.title, f.status_key, f.status_name, f.status_category, f.status_sort_order, f.priority, f.assignee_id, f.assignee_kind, f.assignee_name, f.reporter_id, f.reporter_kind, f.reporter_name, f.working_agent_id, f.working_agent_kind, f.working_agent_name, f.parent_seq, f.has_children, f.sort_key, f.staged_at, f.sprint_id, f.sprint_name, f.estimate_point, f.estimate_hours, f.actual_hours, f.actual_point, f.actual_point_version, f.start_at, f.due_at, f.all_day, f.no_overlap, f.start_pinned, f.due_pinned, f.closed_at, f.version, f.created_at, f.updated_at, f.timeline_epic_seq FROM filtered f
+  SELECT f.id, f.seq, f.type, f.title, f.status_key, f.status_name, f.status_category, f.status_sort_order, f.priority, f.assignee_id, f.assignee_kind, f.assignee_name, f.reporter_id, f.reporter_kind, f.reporter_name, f.working_agent_id, f.working_agent_kind, f.working_agent_name, f.parent_seq, f.has_children, f.sort_key, f.staged_at, f.on_stage, f.sprint_id, f.sprint_name, f.estimate_point, f.estimate_hours, f.actual_hours, f.actual_point, f.actual_point_version, f.start_at, f.due_at, f.all_day, f.no_overlap, f.start_pinned, f.due_pinned, f.closed_at, f.version, f.created_at, f.updated_at, f.timeline_epic_seq FROM filtered f
    WHERE NOT $29::boolean OR f.id IN (SELECT id FROM backlog_matches)
 )
 SELECT
-  f.id, f.seq, f.type, f.title, f.status_key, f.status_name, f.status_category, f.status_sort_order, f.priority, f.assignee_id, f.assignee_kind, f.assignee_name, f.reporter_id, f.reporter_kind, f.reporter_name, f.working_agent_id, f.working_agent_kind, f.working_agent_name, f.parent_seq, f.has_children, f.sort_key, f.staged_at, f.sprint_id, f.sprint_name, f.estimate_point, f.estimate_hours, f.actual_hours, f.actual_point, f.actual_point_version, f.start_at, f.due_at, f.all_day, f.no_overlap, f.start_pinned, f.due_pinned, f.closed_at, f.version, f.created_at, f.updated_at, f.timeline_epic_seq,
+  f.id, f.seq, f.type, f.title, f.status_key, f.status_name, f.status_category, f.status_sort_order, f.priority, f.assignee_id, f.assignee_kind, f.assignee_name, f.reporter_id, f.reporter_kind, f.reporter_name, f.working_agent_id, f.working_agent_kind, f.working_agent_name, f.parent_seq, f.has_children, f.sort_key, f.staged_at, f.on_stage, f.sprint_id, f.sprint_name, f.estimate_point, f.estimate_hours, f.actual_hours, f.actual_point, f.actual_point_version, f.start_at, f.due_at, f.all_day, f.no_overlap, f.start_pinned, f.due_pinned, f.closed_at, f.version, f.created_at, f.updated_at, f.timeline_epic_seq,
   count(*) OVER ()                        AS total,
   (max(f.updated_at) OVER ())::timestamptz AS last_updated_at
 FROM search_filtered f
@@ -1157,6 +1182,7 @@ type ListTicketsRow struct {
 	HasChildren        bool
 	SortKey            pgtype.Text
 	StagedAt           *time.Time
+	OnStage            bool
 	SprintID           pgtype.Text
 	SprintName         pgtype.Text
 	EstimatePoint      pgtype.Float8
@@ -1321,6 +1347,7 @@ func (q *Queries) ListTickets(ctx context.Context, arg ListTicketsParams) ([]Lis
 			&i.HasChildren,
 			&i.SortKey,
 			&i.StagedAt,
+			&i.OnStage,
 			&i.SprintID,
 			&i.SprintName,
 			&i.EstimatePoint,

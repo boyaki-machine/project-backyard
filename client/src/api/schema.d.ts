@@ -8461,6 +8461,14 @@ export interface components {
              *     **段の出し入れは `POST /tickets/:seq/move`** で行う（9.4.1）。
              */
             staged_at: number | null;
+            /**
+             * @description **オンステージ段に出るか**（9.2.2）。`staged_at` を持つ行とその全子孫
+             *     （エピックを除く）で `true` になる——9.2.1 の `staged=true` と同じ定義である。
+             *     **段を決めるのは親で、子は `staged_at` が `null` のまま親と一緒に運ばれる**ので、
+             *     親がフィルタや上限で一覧から欠けると、`staged_at` だけでは子の段を決められない。
+             *     バックログ画面はこの項目で二段に振り分ける（GuiDesign.md 5.4）。
+             */
+            on_stage: boolean;
             tags: components["schemas"]["TicketTagRef"][];
             sprint: components["schemas"]["TicketSprintRef"] | null;
             /** Format: double */

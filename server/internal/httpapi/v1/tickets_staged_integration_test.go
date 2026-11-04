@@ -158,6 +158,50 @@ func TestTicketStagedFilterIntegration(t *testing.T) {
 		}
 	})
 
+	// **on_stage は親が一覧から欠けても段を表す**（9.2.2。pb-369）。type=task で絞ると
+	// story の root が外れ、画面は child を「親の居ない根」と見る。staged_at は NULL なので、
+	// staged_at だけで振り分けるとバックログ段へ落ちていた。
+	t.Run("on_stage は親がフィルタで外れても段を表す", func(t *testing.T) {
+		rec := getWithCookie(r, base+"/tickets?type=task&sort=seq", session)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("一覧の status = %d（body=%s）", rec.Code, rec.Body.String())
+		}
+		var list struct {
+			Items []struct {
+				Seq     int  `json:"seq"`
+				OnStage bool `json:"on_stage"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+			t.Fatal(err)
+		}
+		want := map[int]bool{seqOf(child): true, seqOf(grand): true, seqOf(inEpic): true, seqOf(backC): false}
+		got := map[int]bool{}
+		for _, it := range list.Items {
+			got[it.Seq] = it.OnStage
+		}
+		for seq, w := range want {
+			g, ok := got[seq]
+			if !ok {
+				t.Errorf("seq=%d が一覧に無い（got=%v）", seq, got)
+				continue
+			}
+			if g != w {
+				t.Errorf("seq=%d の on_stage = %v, want %v", seq, g, w)
+			}
+		}
+		// 詳細（9.5.1）も同じ定義で返す。エピックはどちらの段にも出ない
+		for seq, w := range map[int]bool{seqOf(root): true, seqOf(grand): true, seqOf(back): false, seqOf(backC): false, seqOf(epic): false} {
+			rec := getWithCookie(r, fmt.Sprintf("%s/tickets/%d", base, seq), session)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("詳細 %d の status = %d（body=%s）", seq, rec.Code, rec.Body.String())
+			}
+			if g, _ := viewOf(t, rec)["on_stage"].(bool); g != w {
+				t.Errorf("詳細 seq=%d の on_stage = %v, want %v", seq, g, w)
+			}
+		}
+	})
+
 	t.Run("true 以外は 422", func(t *testing.T) {
 		for _, v := range []string{"false", "1", "yes"} {
 			rec := getWithCookie(r, base+"/tickets?staged="+v, session)

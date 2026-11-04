@@ -798,6 +798,16 @@ async function reloadEpics(): Promise<void> {
 const epicSeqSet = computed(() => new Set(epics.value.map((e) => e.seq)))
 
 /**
+ * **完了・棚に戻ったものを含むエピックの番号**（5.4「段に置けるもの」）。
+ * `epics` はフィルタの選択肢なので棚に戻ったエピックを持たず、それで判定すると
+ * その配下だけドラッグで上げられなかった（メニューは `allEpics` で判定していた）。
+ * `allEpics` は非同期に届くので、届く前は `epics` で補う。
+ */
+const stageableParentSeqs = computed(
+  () => new Set([...epics.value, ...allEpics.value].map((e) => e.seq)),
+)
+
+/**
  * 段に置けるか（`ApiDesign.md` 9.4.1）。**表示上のトップレベルだけ**——
  * 親を持たないもの、または**親がエピックのもの**。
  *
@@ -806,7 +816,7 @@ const epicSeqSet = computed(() => new Set(epics.value.map((e) => e.seq)))
  * 判定に親の種別が要るので、エピック一覧（語彙）を使う。
  */
 function isStageable(t: Ticket): boolean {
-  return t.parent_seq === null || epicSeqSet.value.has(t.parent_seq)
+  return t.parent_seq === null || stageableParentSeqs.value.has(t.parent_seq)
 }
 
 // ── 行の組み立て ─────────────────────────────────────────────
@@ -870,37 +880,33 @@ const treeMode = computed(
  *
  * **段を決めるのは親であり、子は親と一緒に運ばれる**（9.4.1）。配下の行は
  * `staged_at` が `NULL` のままオンステージ段に現れるので、**`staged_at` だけで
- * 振り分けてはいけない**。
+ * 振り分けてはいけない**。親が一覧から欠けた行は、サーバが親子をたどった
+ * `on_stage` で振り分ける（5.4「配下の行き先」）。
  */
 function splitByStage(items: Ticket[]): { staged: Ticket[]; backlog: Ticket[] } {
   // サーバが部分木を確定した結果。親が状態・上限で欠けても段は変わらない。
   if (onstageOnly.value) return { staged: items, backlog: [] }
-  const childrenOf = new Map<number, Ticket[]>()
-  for (const t of items) {
-    if (t.parent_seq === null) continue
-    const siblings = childrenOf.get(t.parent_seq)
-    if (siblings) siblings.push(t)
-    else childrenOf.set(t.parent_seq, [t])
-  }
+  const bySeq = new Map(items.map((t) => [t.seq, t]))
+  const memo = new Map<number, boolean>()
 
-  const carried = new Set<number>()
-  const bury = (seq: number): void => {
-    for (const kid of childrenOf.get(seq) ?? []) {
-      if (carried.has(kid.seq)) continue
-      carried.add(kid.seq)
-      bury(kid.seq)
-    }
+  // **親が一覧に居れば親と同じ段、居なければサーバの `on_stage`**（9.2.2）。
+  // 親の段を引き継ぐのは、手元で根の段を動かした直後に配下も一緒に動かすため。
+  // 親が欠けた子を手元の親子だけで振り分けると、オンステージの子がバックログ段に
+  // 「親の居ない根」として落ち、しかも配下なので上げられなかった（pb-369）
+  const onStage = (t: Ticket): boolean => {
+    const known = memo.get(t.seq)
+    if (known !== undefined) return known
+    memo.set(t.seq, false) // 親子の輪で止まらないように仮置きする
+    const parent = t.parent_seq === null ? undefined : bySeq.get(t.parent_seq)
+    const v = t.staged_at !== null ||
+      (parent !== undefined && parent.type !== 'epic' ? onStage(parent) : t.on_stage)
+    memo.set(t.seq, v)
+    return v
   }
-  for (const t of items) if (t.staged_at !== null) bury(t.seq)
 
   const staged: Ticket[] = []
   const backlog: Ticket[] = []
-  for (const t of items) {
-    // **`carried` は「オンステージの行の部分木」である。** `staged_at` は
-    // `NULL` のままなので、この判定を先に置かないとバックログ段へ落ちる
-    if (carried.has(t.seq) || t.staged_at !== null) staged.push(t)
-    else backlog.push(t)
-  }
+  for (const t of items) (onStage(t) ? staged : backlog).push(t)
   return { staged, backlog }
 }
 
@@ -1089,7 +1095,7 @@ async function stageTickets(items: Ticket[]): Promise<void> {
         if (projectKey.value !== key) break
         selectedStageSeqs.value.delete(t.seq)
         tickets.value = tickets.value.map(row => row.seq === moved.seq
-          ? { ...row, staged_at: moved.staged_at, sort_key: moved.sort_key, version: moved.version } : row)
+          ? { ...row, staged_at: moved.staged_at, on_stage: true, sort_key: moved.sort_key, version: moved.version } : row)
       } catch (e) {
         failure = toApiError(e).message
         break
@@ -1373,6 +1379,34 @@ function canDropOn(sourceSeq: number | null, row: Row, section: Section): boolea
 }
 
 /**
+ * 段をまたいで、**開いている部分木の子の行**の上下へ落とした先（5.4「ドロップ先の見せ方」）。
+ *
+ * 移動先の段で落とせるのは根の並びだけなので、子の行を指したときは**その部分木の根の
+ * 直後**へ読み替える。線は**部分木の最終行の下端**に出す——根の直後へ入った行は
+ * 部分木の下に並ぶので、子の行のどこを指しても線と着地が一致する。
+ *
+ * 当てはまらなければ `null`（通常の判定に任せる）。
+ */
+function crossStageTarget(
+  sourceSeq: number | null, row: Row, section: Section,
+): { anchor: Row; hint: Row } | null {
+  if (sourceSeq === null || section.stage === undefined || row.parentKey === null) return null
+  const sourceRow = rowIndex.value.get(sourceSeq)
+  if (sourceRow === undefined || sourceRow.parentKey !== null) return null
+  if (shownInStage(sourceRow.ticket) === section.stage || !isStageable(sourceRow.ticket)) return null
+
+  const at = section.rows.findIndex((r) => r.ticket.seq === row.ticket.seq)
+  if (at < 0) return null
+  let rootAt = at
+  while (rootAt > 0 && section.rows[rootAt]!.depth > 0) rootAt--
+  let lastAt = at
+  while (lastAt + 1 < section.rows.length && section.rows[lastAt + 1]!.depth > 0) lastAt++
+  const anchor = section.rows[rootAt]!
+  if (anchor.parentKey !== null || anchor.ticket.seq === sourceSeq) return null
+  return { anchor, hint: section.rows[lastAt]! }
+}
+
+/**
  * 段そのもの（見出し＝先頭、空の枠＝末尾）へ落としてよいか。
  *
  * 空の段には基準にできる行が無いので、この落とし場所が無いと最初の1件を
@@ -1464,6 +1498,12 @@ function onDragOverRow(e: DragEvent, row: Row, section: Section): void {
   // 中央 1/2 が子（`parent_seq`）で、**1回のドロップで2軸のどちらを動かすかを
   // 決める**。半分で割る形では兄弟しか表せない
   const side = zoneOf(e, { inside: true })
+  const cross = side === 'inside' ? null : crossStageTarget(draggingSeq.value, row, section)
+  if (cross !== null) {
+    e.preventDefault()
+    dropHint.value = { key: section.key, seq: cross.hint.ticket.seq, side: 'after' }
+    return
+  }
   const ok =
     side === 'inside'
       ? canDropInto(draggingSeq.value, row)
@@ -1537,7 +1577,15 @@ async function runMove(
     } else {
       tickets.value = tickets.value.map((t) =>
         t.seq === res.seq
-          ? { ...t, sort_key: res.sort_key, staged_at: res.staged_at, version: res.version }
+          ? {
+              ...t,
+              sort_key: res.sort_key,
+              staged_at: res.staged_at,
+              // **段を動かしたときだけ書き換える。** 同じ段の中で並べた子は
+              // `staged_at` が `NULL` のままオンステージに居る（9.4.1）
+              on_stage: stagedChange ?? t.on_stage,
+              version: res.version,
+            }
           : t,
       )
     }
@@ -1567,7 +1615,7 @@ function stageChangeOf(source: Ticket, section: Section): boolean | undefined {
 /** 段の見た目を先に変えるための行。正しい値はサーバ応答で上書きする */
 function optimisticRow(source: Ticket, stagedChange: boolean | undefined): Ticket {
   if (stagedChange === undefined) return source
-  return { ...source, staged_at: stagedChange ? Date.now() : null }
+  return { ...source, staged_at: stagedChange ? Date.now() : null, on_stage: stagedChange }
 }
 
 /**
@@ -1610,8 +1658,15 @@ async function dropOnRow(e: DragEvent, row: Row, section: Section): Promise<void
   // **掴んでいた seq を先に控える。** `draggingSeq` を消してから判定に渡すと、
   // 判定側が null を見て必ず false になる（ドロップが一切効かなくなる）。
   const seq = draggingSeq.value
-  const side = zoneOf(e, { inside: true })
+  let side = zoneOf(e, { inside: true })
   endDrag()
+
+  // 段をまたいで部分木の子の行へ落としたら、その根の直後へ読み替える（5.4）
+  const cross = side === 'inside' ? null : crossStageTarget(seq, row, section)
+  if (cross !== null) {
+    row = cross.anchor
+    side = 'after'
+  }
 
   if (side === 'inside') {
     if (!canDropInto(seq, row)) return
