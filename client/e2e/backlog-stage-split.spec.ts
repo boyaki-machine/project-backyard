@@ -3,6 +3,8 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 // 二段の振り分けとドラッグ（GuiDesign.md 5.4「二段」「ドロップ先の見せ方」）。
 //
 // - 親がフィルタで一覧から欠けた子を、サーバの `on_stage` で振り分ける（pb-369）
+// - 棚に戻ったエピックの配下も、ドラッグで段へ上げられる（pb-370）
+// - 段をまたいで、開いている部分木の子の行へ落とすと、その根の直後へ入る（pb-370）
 
 const actor = {
   id: '01K00000000000000000000000', kind: 'user', display_name: 'Test User',
@@ -90,6 +92,65 @@ test('親がフィルタで欠けたオンステージの子は、オンステ�
   await expect(backlog(page).getByRole('link', { name: 'バックログの子', exact: true })).toBeVisible()
   await expect(backlog(page).getByRole('link', { name: 'バックログの根', exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('split-orphan.png'), fullPage: true })
+})
+
+test('棚に戻ったエピックの配下を、ドラッグでオンステージへ上げられる', async ({ page }) => {
+  const epic = ticket(9, '終わったエピック', { type: 'epic', closed: true })
+  const { moves } = await mockBacklog(page, [
+    ticket(1, 'オンステージの根', { staged: true }),
+    ticket(2, '終わったエピックの子', { parent: 9 }),
+  ], [epic])
+  await page.goto('/p/demo/backlog')
+  await expect(backlog(page).getByRole('link', { name: '終わったエピックの子', exact: true })).toBeVisible()
+  await row(page, '終わったエピックの子').dragTo(onstage(page).locator('.section-head'))
+  await expect.poll(() => moves.length).toBe(1)
+  expect(moves[0]).toMatchObject({ seq: 2, body: { staged: true, position: 'first' } })
+})
+
+for (const [label, y] of [['上 1/4', 0.1], ['下 1/4', 0.9]] as const) {
+  test(`段をまたいで部分木の子の行（${label}）へ落とすと、その根の直後へ入る`, async ({ page }, testInfo) => {
+    const items = [
+      ticket(1, 'オンステージの根', { staged: true }),
+      ticket(2, '根の子A', { parent: 1, onStage: true }),
+      ticket(3, '根の子B', { parent: 1, onStage: true }),
+      ticket(4, '上げる行'),
+    ]
+    items[0].has_children = true
+    const { moves } = await mockBacklog(page, items)
+    await page.goto('/p/demo/backlog')
+    await expect(onstage(page).locator('.row')).toHaveCount(3)
+
+    const target = row(page, '根の子A')
+    const box = (await target.boundingBox())!
+    await row(page, '上げる行').dragTo(target, { targetPosition: { x: box.width / 2, y: box.height * y } })
+    await expect.poll(() => moves.length).toBe(1)
+    expect(moves[0]).toMatchObject({ seq: 4, body: { after_seq: 1, staged: true } })
+    // 上げた行はオンステージ段の部分木の下に並ぶ
+    await expect(onstage(page).getByRole('link', { name: '上げる行', exact: true })).toBeVisible()
+    await expect(onstage(page).locator('.row').last()).toContainText('上げる行')
+    await page.screenshot({ path: testInfo.outputPath(`cross-child-${y}.png`), fullPage: true })
+  })
+}
+
+test('段をまたいで子の行の上で止めると、線は部分木の最終行の下端に出る', async ({ page }) => {
+  const items = [
+    ticket(1, 'オンステージの根', { staged: true }),
+    ticket(2, '根の子A', { parent: 1, onStage: true }),
+    ticket(3, '根の子B', { parent: 1, onStage: true }),
+    ticket(4, '上げる行'),
+  ]
+  items[0].has_children = true
+  await mockBacklog(page, items)
+  await page.goto('/p/demo/backlog')
+  await expect(onstage(page).locator('.row')).toHaveCount(3)
+  // dragstart / dragover を直接送り、離す前の目印を読む
+  const dt = await page.evaluateHandle(() => new DataTransfer())
+  await row(page, '上げる行').dispatchEvent('dragstart', { dataTransfer: dt })
+  const box = (await row(page, '根の子A').boundingBox())!
+  await row(page, '根の子A').dispatchEvent('dragover', { dataTransfer: dt, clientX: box.x + 10, clientY: box.y + 2 })
+  await expect(row(page, '根の子B')).toHaveClass(/drop-after/)
+  await expect(row(page, '根の子A')).not.toHaveClass(/drop-before|drop-after/)
+  await row(page, '上げる行').dispatchEvent('dragend', { dataTransfer: dt })
 })
 
 test('根を段へ上げると、配下も取り直しを待たずに一緒に動く', async ({ page }) => {

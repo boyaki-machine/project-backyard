@@ -798,6 +798,16 @@ async function reloadEpics(): Promise<void> {
 const epicSeqSet = computed(() => new Set(epics.value.map((e) => e.seq)))
 
 /**
+ * **完了・棚に戻ったものを含むエピックの番号**（5.4「段に置けるもの」）。
+ * `epics` はフィルタの選択肢なので棚に戻ったエピックを持たず、それで判定すると
+ * その配下だけドラッグで上げられなかった（メニューは `allEpics` で判定していた）。
+ * `allEpics` は非同期に届くので、届く前は `epics` で補う。
+ */
+const stageableParentSeqs = computed(
+  () => new Set([...epics.value, ...allEpics.value].map((e) => e.seq)),
+)
+
+/**
  * 段に置けるか（`ApiDesign.md` 9.4.1）。**表示上のトップレベルだけ**——
  * 親を持たないもの、または**親がエピックのもの**。
  *
@@ -806,7 +816,7 @@ const epicSeqSet = computed(() => new Set(epics.value.map((e) => e.seq)))
  * 判定に親の種別が要るので、エピック一覧（語彙）を使う。
  */
 function isStageable(t: Ticket): boolean {
-  return t.parent_seq === null || epicSeqSet.value.has(t.parent_seq)
+  return t.parent_seq === null || stageableParentSeqs.value.has(t.parent_seq)
 }
 
 // ── 行の組み立て ─────────────────────────────────────────────
@@ -1369,6 +1379,34 @@ function canDropOn(sourceSeq: number | null, row: Row, section: Section): boolea
 }
 
 /**
+ * 段をまたいで、**開いている部分木の子の行**の上下へ落とした先（5.4「ドロップ先の見せ方」）。
+ *
+ * 移動先の段で落とせるのは根の並びだけなので、子の行を指したときは**その部分木の根の
+ * 直後**へ読み替える。線は**部分木の最終行の下端**に出す——根の直後へ入った行は
+ * 部分木の下に並ぶので、子の行のどこを指しても線と着地が一致する。
+ *
+ * 当てはまらなければ `null`（通常の判定に任せる）。
+ */
+function crossStageTarget(
+  sourceSeq: number | null, row: Row, section: Section,
+): { anchor: Row; hint: Row } | null {
+  if (sourceSeq === null || section.stage === undefined || row.parentKey === null) return null
+  const sourceRow = rowIndex.value.get(sourceSeq)
+  if (sourceRow === undefined || sourceRow.parentKey !== null) return null
+  if (shownInStage(sourceRow.ticket) === section.stage || !isStageable(sourceRow.ticket)) return null
+
+  const at = section.rows.findIndex((r) => r.ticket.seq === row.ticket.seq)
+  if (at < 0) return null
+  let rootAt = at
+  while (rootAt > 0 && section.rows[rootAt]!.depth > 0) rootAt--
+  let lastAt = at
+  while (lastAt + 1 < section.rows.length && section.rows[lastAt + 1]!.depth > 0) lastAt++
+  const anchor = section.rows[rootAt]!
+  if (anchor.parentKey !== null || anchor.ticket.seq === sourceSeq) return null
+  return { anchor, hint: section.rows[lastAt]! }
+}
+
+/**
  * 段そのもの（見出し＝先頭、空の枠＝末尾）へ落としてよいか。
  *
  * 空の段には基準にできる行が無いので、この落とし場所が無いと最初の1件を
@@ -1460,6 +1498,12 @@ function onDragOverRow(e: DragEvent, row: Row, section: Section): void {
   // 中央 1/2 が子（`parent_seq`）で、**1回のドロップで2軸のどちらを動かすかを
   // 決める**。半分で割る形では兄弟しか表せない
   const side = zoneOf(e, { inside: true })
+  const cross = side === 'inside' ? null : crossStageTarget(draggingSeq.value, row, section)
+  if (cross !== null) {
+    e.preventDefault()
+    dropHint.value = { key: section.key, seq: cross.hint.ticket.seq, side: 'after' }
+    return
+  }
   const ok =
     side === 'inside'
       ? canDropInto(draggingSeq.value, row)
@@ -1614,8 +1658,15 @@ async function dropOnRow(e: DragEvent, row: Row, section: Section): Promise<void
   // **掴んでいた seq を先に控える。** `draggingSeq` を消してから判定に渡すと、
   // 判定側が null を見て必ず false になる（ドロップが一切効かなくなる）。
   const seq = draggingSeq.value
-  const side = zoneOf(e, { inside: true })
+  let side = zoneOf(e, { inside: true })
   endDrag()
+
+  // 段をまたいで部分木の子の行へ落としたら、その根の直後へ読み替える（5.4）
+  const cross = side === 'inside' ? null : crossStageTarget(seq, row, section)
+  if (cross !== null) {
+    row = cross.anchor
+    side = 'after'
+  }
 
   if (side === 'inside') {
     if (!canDropInto(seq, row)) return
