@@ -2027,114 +2027,8 @@ defineExpose({
             </dd>
           </div>
 
-          <!-- 見積・実績と開始・終了は2列ずつ、3行に揃える（5.5） -->
-          <div class="meta-item measure">
-            <dt>{{ $ui('見積(point)') }}</dt>
-            <dd>
-              <input
-                v-if="editing === 'estimate_point'"
-                ref="inputRef"
-                v-model="draft"
-                type="number"
-                min="0"
-                step="0.5"
-                :aria-label="$ui('見積（ポイント）')"
-                @keydown.escape="cancelEdit"
-                @keydown.enter="onEnterCommit($event, commitEdit)"
-                @blur="commitEdit"
-              />
-              <button
-                v-else
-                type="button"
-                class="value-view"
-                :disabled="!canEdit"
-                @click="startEdit('estimate_point')"
-              >
-                {{ num(ticket.estimate_point, 'pt') }}
-              </button>
-              <p v-if="errorFor('estimate_point')" class="field-error" role="alert">
-                {{ errorFor('estimate_point') }}
-              </p>
-            </dd>
-          </div>
-
-          <div class="meta-item measure">
-            <dt>{{ $ui('実績(point)') }}</dt>
-            <dd>
-              <div v-if="editing === 'actual_point'" class="actual-point-editor">
-                <input ref="inputRef" v-model="draft" type="number" min="0" step="1" :aria-label="$ui('実績（ポイント）')" @keydown.escape="cancelEdit" />
-                <input v-model="draftVersion" type="text" :aria-label="$ui('算出式の版')" placeholder="actual-v0" @keydown.escape="cancelEdit" @keydown.enter="onEnterCommit($event, commitEdit)" />
-                <button type="button" :disabled="busy" @click="commitEdit">{{ $ui('保存') }}</button>
-                <button type="button" :disabled="busy" @click="cancelEdit">{{ $ui('取消') }}</button>
-              </div>
-              <button v-else type="button" class="value-view" :disabled="!canEdit || !canEditActualPoint" @click="startEdit('actual_point')">
-                {{ num(ticket.actual_point, 'pt') }}<span v-if="ticket.actual_point_version" class="muted">（{{ ticket.actual_point_version }}）</span>
-              </button>
-              <p v-if="errorFor('actual_point')" class="field-error" role="alert">{{ errorFor('actual_point') }}</p>
-            </dd>
-          </div>
-
-          <div class="meta-item measure">
-            <dt>{{ $ui('見積(時間)') }}</dt>
-            <dd>
-              <input
-                v-if="editing === 'estimate_hours'"
-                ref="inputRef"
-                v-model="draft"
-                type="number"
-                min="0"
-                step="0.5"
-                :aria-label="$ui('見積（時間）')"
-                @keydown.escape="cancelEdit"
-                @keydown.enter="onEnterCommit($event, commitEdit)"
-                @blur="commitEdit"
-              />
-              <button
-                v-else
-                type="button"
-                class="value-view"
-                :disabled="!canEdit"
-                @click="startEdit('estimate_hours')"
-              >
-                {{ num(ticket.estimate_hours, 'h') }}
-              </button>
-              <p v-if="errorFor('estimate_hours')" class="field-error" role="alert">
-                {{ errorFor('estimate_hours') }}
-              </p>
-            </dd>
-          </div>
-
-          <div class="meta-item measure">
-            <dt>{{ $ui('実績(時間)') }}</dt>
-            <dd>
-              <input
-                v-if="editing === 'actual_hours'"
-                ref="inputRef"
-                v-model="draft"
-                type="number"
-                min="0"
-                step="0.5"
-                :aria-label="$ui('実績（時間）')"
-                @keydown.escape="cancelEdit"
-                @keydown.enter="onEnterCommit($event, commitEdit)"
-                @blur="commitEdit"
-              />
-              <button
-                v-else
-                type="button"
-                class="value-view"
-                :disabled="!canEdit"
-                @click="startEdit('actual_hours')"
-              >
-                {{ num(ticket.actual_hours, 'h') }}
-              </button>
-              <p v-if="errorFor('actual_hours')" class="field-error" role="alert">
-                {{ errorFor('actual_hours') }}
-              </p>
-            </dd>
-          </div>
-
-          <div class="meta-item measure">
+          <!-- 開始・終了は1行2列に揃える。見積・実績は最下部の「作業実績」へ置く（5.5） -->
+          <div class="meta-item measure date">
             <dt>{{ $ui('開始') }}</dt>
             <dd>
               <!-- 終日は日付（基準タイムゾーン）、時刻付きは日時（見る人のタイムゾーン）。7.5 -->
@@ -2164,7 +2058,7 @@ defineExpose({
             </dd>
           </div>
 
-          <div class="meta-item measure">
+          <div class="meta-item measure date">
             <dt>{{ $ui('終了') }}</dt>
             <dd>
               <input
@@ -2246,7 +2140,6 @@ defineExpose({
             </p>
           </div>
         </dl>
-        <TicketWork :project-key="projectKey" :seq="ticket.seq" :version="ticket.version" :can-correct="canEdit && canEditActualPoint" :can-finish="canEdit && canTransition && auth.canInProject(projectKey, 'agent.run')" @updated="load" />
 
         <!-- ユーザ確認待ち（5.5「自律実行」）。人の対応が要るものだけ。無ければ出さない -->
         <DelegationConfirmations
@@ -2649,6 +2542,120 @@ defineExpose({
           </TicketActivity>
         </section>
 
+        <!-- 作業実績（5.5）。**最下部に置く**——最上部は状態・担当・親子のように頻繁に変える
+             項目に譲り、見積・実績は作業記録の内訳と並べて読む。見積と実績は2列ずつ2行に揃える -->
+        <section class="block" :aria-label="$ui('作業実績')">
+          <h3 class="block-title">{{ $ui('作業実績') }}</h3>
+          <dl class="meta">
+            <div class="meta-item measure">
+              <dt>{{ $ui('見積(point)') }}</dt>
+              <dd>
+                <input
+                  v-if="editing === 'estimate_point'"
+                  ref="inputRef"
+                  v-model="draft"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  :aria-label="$ui('見積（ポイント）')"
+                  @keydown.escape="cancelEdit"
+                  @keydown.enter="onEnterCommit($event, commitEdit)"
+                  @blur="commitEdit"
+                />
+                <button
+                  v-else
+                  type="button"
+                  class="value-view"
+                  :disabled="!canEdit"
+                  @click="startEdit('estimate_point')"
+                >
+                  {{ num(ticket.estimate_point, 'pt') }}
+                </button>
+                <p v-if="errorFor('estimate_point')" class="field-error" role="alert">
+                  {{ errorFor('estimate_point') }}
+                </p>
+              </dd>
+            </div>
+
+            <div class="meta-item measure">
+              <dt>{{ $ui('実績(point)') }}</dt>
+              <dd>
+                <div v-if="editing === 'actual_point'" class="actual-point-editor">
+                  <input ref="inputRef" v-model="draft" type="number" min="0" step="1" :aria-label="$ui('実績（ポイント）')" @keydown.escape="cancelEdit" />
+                  <input v-model="draftVersion" type="text" :aria-label="$ui('算出式の版')" placeholder="actual-v0" @keydown.escape="cancelEdit" @keydown.enter="onEnterCommit($event, commitEdit)" />
+                  <button type="button" :disabled="busy" @click="commitEdit">{{ $ui('保存') }}</button>
+                  <button type="button" :disabled="busy" @click="cancelEdit">{{ $ui('取消') }}</button>
+                </div>
+                <button v-else type="button" class="value-view" :disabled="!canEdit || !canEditActualPoint" @click="startEdit('actual_point')">
+                  {{ num(ticket.actual_point, 'pt') }}<span v-if="ticket.actual_point_version" class="muted">（{{ ticket.actual_point_version }}）</span>
+                </button>
+                <p v-if="errorFor('actual_point')" class="field-error" role="alert">{{ errorFor('actual_point') }}</p>
+              </dd>
+            </div>
+
+            <div class="meta-item measure">
+              <dt>{{ $ui('見積(時間)') }}</dt>
+              <dd>
+                <input
+                  v-if="editing === 'estimate_hours'"
+                  ref="inputRef"
+                  v-model="draft"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  :aria-label="$ui('見積（時間）')"
+                  @keydown.escape="cancelEdit"
+                  @keydown.enter="onEnterCommit($event, commitEdit)"
+                  @blur="commitEdit"
+                />
+                <button
+                  v-else
+                  type="button"
+                  class="value-view"
+                  :disabled="!canEdit"
+                  @click="startEdit('estimate_hours')"
+                >
+                  {{ num(ticket.estimate_hours, 'h') }}
+                </button>
+                <p v-if="errorFor('estimate_hours')" class="field-error" role="alert">
+                  {{ errorFor('estimate_hours') }}
+                </p>
+              </dd>
+            </div>
+
+            <div class="meta-item measure">
+              <dt>{{ $ui('実績(時間)') }}</dt>
+              <dd>
+                <input
+                  v-if="editing === 'actual_hours'"
+                  ref="inputRef"
+                  v-model="draft"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  :aria-label="$ui('実績（時間）')"
+                  @keydown.escape="cancelEdit"
+                  @keydown.enter="onEnterCommit($event, commitEdit)"
+                  @blur="commitEdit"
+                />
+                <button
+                  v-else
+                  type="button"
+                  class="value-view"
+                  :disabled="!canEdit"
+                  @click="startEdit('actual_hours')"
+                >
+                  {{ num(ticket.actual_hours, 'h') }}
+                </button>
+                <p v-if="errorFor('actual_hours')" class="field-error" role="alert">
+                  {{ errorFor('actual_hours') }}
+                </p>
+              </dd>
+            </div>
+          </dl>
+          <TicketWork :project-key="projectKey" :seq="ticket.seq" :version="ticket.version" :can-correct="canEdit && canEditActualPoint" :can-finish="canEdit && canTransition && auth.canInProject(projectKey, 'agent.run')" @updated="load" />
+        </section>
+
         <p v-if="errorFor('children')" class="field-error" role="alert">
           {{ errorFor('children') }}
         </p>
@@ -2937,6 +2944,11 @@ defineExpose({
 .meta-item.measure dt {
   width: 9.5em;
   white-space: nowrap;
+}
+
+/* 開始・終了は見積と並ばなくなったので、ほかのメタ項目と同じ見出し幅に戻す（5.5） */
+.meta-item.measure.date dt {
+  width: 5.5em;
 }
 
 .meta-item.measure .value-view {

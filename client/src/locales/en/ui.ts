@@ -89,7 +89,6 @@ export const uiMessages: Record<string, string> = {
   "算出Point": "Calculated points",
   "稼働時間（分）": "Active time (minutes)",
   "稼働時間": "Active time",
-  "申告した待機を除くPB計時です。思考時間の実測ではありません。Pointは変更量から算出し、材料不足なら未算出です。": "PB measures elapsed work excluding declared waits. This is not measured thinking time. Points use change volume and remain uncalculated when inputs are missing.",
   "未終了の時間は集計されていません。不完全な記録を含む実績は参考値です。": "Unfinished time is excluded. Actuals containing incomplete records are approximate.",
   "未終了 {open}件・不完全 {incomplete}件": "{open} unfinished, {incomplete} incomplete records",
   "時間・トークン・配分を確認してください": "Check time, tokens and allocations.",

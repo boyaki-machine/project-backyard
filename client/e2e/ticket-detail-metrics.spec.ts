@@ -44,33 +44,55 @@ async function mockTicket(page: Page, locale: 'ja' | 'en') {
   })
 }
 
-test('見積・実績・日付は3行2列で、見出しは折り返さない', async ({ page }, testInfo) => {
+// 開始・終了はメタ情報の末尾に1行、見積・実績は最下部の「作業実績」に2行で並ぶ（GuiDesign.md 5.5）
+async function expectRows(labels: ReturnType<Page['locator']>, expected: string[]) {
+  await expect(labels).toHaveText(expected)
+  const boxes = await labels.evaluateAll((nodes) => nodes.map((node) => {
+    const box = node.getBoundingClientRect()
+    return { x: box.x, y: box.y, scrollWidth: node.scrollWidth, clientWidth: node.clientWidth, scrollHeight: node.scrollHeight, clientHeight: node.clientHeight }
+  }))
+  for (let row = 0; row < expected.length / 2; row++) {
+    expect(boxes[row * 2].x).toBeLessThan(boxes[row * 2 + 1].x)
+    expect(Math.abs(boxes[row * 2].y - boxes[row * 2 + 1].y)).toBeLessThan(2)
+    for (const box of boxes.slice(row * 2, row * 2 + 2)) {
+      expect(box.scrollHeight).toBeLessThanOrEqual(box.clientHeight)
+      expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth)
+    }
+    if (row > 0) expect(boxes[row * 2].y).toBeGreaterThan(boxes[(row - 1) * 2].y)
+  }
+  return boxes
+}
+
+test('開始・終了は上に1行、見積・実績は最下部の作業実績に2行2列で、見出しは折り返さない', async ({ page }, testInfo) => {
   for (const locale of ['ja', 'en'] as const) {
     for (const width of [1440, 900, 600]) {
       await page.setViewportSize({ width, height: 900 })
       await mockTicket(page, locale)
       await page.goto('/p/demo/tickets/1')
-      const labels = page.locator('.meta-item.measure dt')
-      const expected = locale === 'ja'
-        ? ['見積(point)', '実績(point)', '見積(時間)', '実績(時間)', '開始', '終了']
-        : ['Estimate (points)', 'Actual (points)', 'Estimate (hours)', 'Actual Time (hours)', 'Start', 'End']
-      await expect(labels).toHaveText(expected)
-      const boxes = await labels.evaluateAll((nodes) => nodes.map((node) => {
-        const box = node.getBoundingClientRect()
-        return { x: box.x, y: box.y, scrollWidth: node.scrollWidth, clientWidth: node.clientWidth, scrollHeight: node.scrollHeight, clientHeight: node.clientHeight }
-      }))
-      for (let row = 0; row < 3; row++) {
-        expect(boxes[row * 2].x).toBeLessThan(boxes[row * 2 + 1].x)
-        expect(Math.abs(boxes[row * 2].y - boxes[row * 2 + 1].y)).toBeLessThan(2)
-        for (const box of boxes.slice(row * 2, row * 2 + 2)) {
-          expect(box.scrollHeight).toBeLessThanOrEqual(box.clientHeight)
-          expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth)
-        }
-        if (row > 0) expect(boxes[row * 2].y).toBeGreaterThan(boxes[(row - 1) * 2].y)
-      }
+      const work = page.getByRole('region', { name: locale === 'ja' ? '作業実績' : 'Work effort', exact: true })
+      const dates = await expectRows(
+        page.locator('.detail-body > dl.meta .meta-item.measure dt'),
+        locale === 'ja' ? ['開始', '終了'] : ['Start', 'End'],
+      )
+      const measures = await expectRows(
+        work.locator('.meta-item.measure dt'),
+        locale === 'ja'
+          ? ['見積(point)', '実績(point)', '見積(時間)', '実績(時間)']
+          : ['Estimate (points)', 'Actual (points)', 'Estimate (hours)', 'Actual Time (hours)'],
+      )
+      // 作業実績は説明・コメント・履歴より下にある
+      const history = await page.getByRole('heading', { name: locale === 'ja' ? '履歴' : 'History', exact: true }).boundingBox()
+      expect(history).not.toBeNull()
+      expect(measures[0].y).toBeGreaterThan(history!.y)
+      expect(dates[0].y).toBeLessThan(history!.y)
       const shot = testInfo.outputPath(`ticket-detail-${locale}-${width}.png`)
       await page.screenshot({ path: shot, fullPage: true })
       await testInfo.attach(`ticket-detail-${locale}-${width}`, { path: shot, contentType: 'image/png' })
+      // 作業実績はペインの中でスクロールした先にあるので、寄せてから撮る
+      await work.scrollIntoViewIfNeeded()
+      const bottom = testInfo.outputPath(`ticket-detail-work-${locale}-${width}.png`)
+      await page.screenshot({ path: bottom })
+      await testInfo.attach(`ticket-detail-work-${locale}-${width}`, { path: bottom, contentType: 'image/png' })
     }
   }
 })
