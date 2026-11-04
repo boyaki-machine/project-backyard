@@ -773,6 +773,7 @@ export const uiMessages: Record<string, string> = {
   "保存": "Save",
   "履歴：{value0}": "History: {value0}",
   "{value0} の配下を開閉する": "Toggle {value0}'s children",
+  "ツリー表示": "Tree view",
   "{value0} の操作メニュー": "{value0}'s Actions",
   "エピック：{value0}": "Epic: {value0}",
   "{value0}-{value1} {value2} の詳細を開く": "Open details for {value0}-{value1} {value2}",
