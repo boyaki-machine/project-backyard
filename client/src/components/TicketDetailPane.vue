@@ -32,7 +32,7 @@ import { uiText } from '../locales/ui'
  * このセクションへの唯一の入口で、隠すと機能へ到達できない）。
  */
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 
 import ConfirmDialog from './ConfirmDialog.vue'
 import ActorSelect from './ActorSelect.vue'
@@ -729,6 +729,18 @@ const actionItems = computed<ActionItem[]>(() => [
     disabled: !canEdit.value,
     reason: canEdit.value ? undefined : uiText("チケットを編集する権限がありません"),
   },
+  // **エピックでは出さない**（5.5「もとにして作る」）。モーダルの種別にエピックが無く、
+  // 引き継ぐ「エピック」が自分自身になる
+  ...(ticket.value?.type === 'epic'
+    ? []
+    : [
+        {
+          key: 'copy',
+          label: uiText("このチケットをもとに新規チケットを作成する"),
+          disabled: !canCreate.value,
+          reason: canCreate.value ? undefined : uiText("チケットを作成する権限がありません"),
+        },
+      ]),
   {
     key: 'delete',
     label: uiText("このチケットを削除"),
@@ -1296,6 +1308,73 @@ async function createChild(body: CreateTicketRequest): Promise<void> {
   }
 }
 
+// ── もとにして作る（5.5「もとにして作る」）─────────────────────
+
+/**
+ * 5.4.3 と同じモーダルを、**このチケットのタイトル・説明・エピック・タグを初期値に入れて**開く。
+ * 作るのは利用者が `[作成]` を押したときで、閉じれば何も残らない。
+ *
+ * **親チケットは引き継がずエピックだけを入れる**——エピックは祖先を辿った `epic`（9.5.1）なので、
+ * 親の下にあるチケットからでも所属の束は保てる。種別・担当・予定は 5.4.3 の既定のまま。
+ */
+const showCopy = ref(false)
+const copyErrors = ref<Record<string, string>>({})
+
+function openCopy(): void {
+  copyErrors.value = {}
+  showCopy.value = true
+}
+
+const copyDefaults = computed<NewTicketDefaults>(() => {
+  const t = ticket.value
+  if (t === null) return {}
+  return {
+    title: t.title,
+    body_md: t.body_md ?? '',
+    epic_seq: t.epic?.seq,
+    tag_ids: t.tags.map((tag) => tag.id),
+  }
+})
+
+/**
+ * エピック欄の候補。**引き継ぐエピックが語彙に無くても選べた状態で出す**——
+ * 呼び出し側の語彙が空（取得に失敗した等）でも、引き継いだ値が欄から消えない。
+ */
+const copyEpicCandidates = computed<Ticket[]>(() => {
+  const list = props.epics ?? []
+  const cur = ticket.value?.epic
+  if (!cur || list.some((e) => e.seq === cur.seq)) return list
+  const known = props.candidates.find((c) => c.seq === cur.seq)
+  return known ? [known, ...list] : list
+})
+
+const router = useRouter()
+
+/**
+ * 作る。**作ったあとは詳細を新しいチケットへ切り替える**（5.5「もとにして作る」）。
+ * 一覧には `created` で取り直させる。行き先は `ticketTo` なので、一覧の条件（`from` など）が残る。
+ */
+async function createCopy(body: CreateTicketRequest): Promise<void> {
+  busy.value = true
+  copyErrors.value = {}
+  try {
+    const made = await ticketsApi.createTicket(props.projectKey, body)
+    showCopy.value = false
+    emit('created', made)
+    await router.push(ticketTo(made.seq))
+  } catch (e) {
+    const err = toApiError(e)
+    if (err.details.length > 0) {
+      copyErrors.value = Object.fromEntries(err.details.map((d) => [d.field, d.message]))
+    } else {
+      showCopy.value = false
+      fieldError.value = { field: 'copy', message: err.message }
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
 /**
  * 子チケットの担当を、一覧の行から変える（5.5「子チケット」）。
  *
@@ -1335,6 +1414,9 @@ function onAction(key: string): void {
       break
     case 'add-reference':
       openNewReference()
+      break
+    case 'copy':
+      openCopy()
       break
     case 'delete':
       confirmDelete.value = true
@@ -2660,6 +2742,7 @@ defineExpose({
           {{ errorFor('children') }}
         </p>
         <p v-if="errorFor('delete')" class="field-error" role="alert">{{ errorFor('delete') }}</p>
+        <p v-if="errorFor('copy')" class="field-error" role="alert">{{ errorFor('copy') }}</p>
       </template>
     </div>
 
@@ -2681,6 +2764,21 @@ defineExpose({
       :busy="busy"
       @cancel="refToDelete = null"
       @confirm="runDeleteReference"
+    />
+
+    <!-- もとにして作る（5.5）。親の候補は詳細を開いた一覧のもの -->
+    <NewTicketModal
+      v-if="showCopy && ticket"
+      :project-key="projectKey"
+      :members="members"
+      :tags="tags"
+      :candidates="candidates"
+      :epics="copyEpicCandidates"
+      :defaults="copyDefaults"
+      :busy="busy"
+      :field-errors="copyErrors"
+      @close="showCopy = false"
+      @save="createCopy"
     />
 
     <NewTicketModal
