@@ -57,9 +57,8 @@ async function finish(row: WorkSession) {
 }
 </script>
 <template>
- <section class="work" :aria-label="$ui('作業実績')">
-  <h3>{{ $ui('作業実績') }}</h3>
-  <p class="muted">{{ $ui('申告した待機を除くPB計時です。思考時間の実測ではありません。Pointは変更量から算出し、材料不足なら未算出です。') }}</p>
+ <section class="work" :aria-label="$ui('作業記録')">
+  <h4>{{ $ui('作業記録') }}</h4>
   <p v-if="error" role="alert">{{ error }}</p>
   <template v-if="data">
    <p v-if="!data.summary.sessions_count" class="muted">{{ $ui('作業記録はありません。過去の実績は根拠を確認して実績欄へ入力してください。') }}</p>
@@ -103,7 +102,7 @@ async function finish(row: WorkSession) {
 </template>
 <style scoped>
 .work { margin: 1rem 0; overflow-wrap: anywhere; }
-h3 { font-size: 1rem; margin-bottom: .5rem; }
+h4 { margin: 0 0 .5rem; color: var(--pb-text-muted); font-size: 13px; font-weight: 600; }
 p { margin: .5rem 0; }
 .muted { color: var(--pb-text-muted); font-size: .85rem; }
 .summary { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: .6rem; }
