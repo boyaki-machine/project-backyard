@@ -85,6 +85,11 @@ test('開始・終了は上に1行、見積・実績は最下部の作業実績�
       expect(history).not.toBeNull()
       expect(measures[0].y).toBeGreaterThan(history!.y)
       expect(dates[0].y).toBeLessThan(history!.y)
+      // スコープ境界はエージェント向けなので、履歴と作業実績のあいだに置く
+      const scope = await page.getByRole('heading', { name: locale === 'ja' ? 'スコープ境界' : 'Scope boundary', exact: true }).boundingBox()
+      expect(scope).not.toBeNull()
+      expect(scope!.y).toBeGreaterThan(history!.y)
+      expect(scope!.y).toBeLessThan(measures[0].y)
       const shot = testInfo.outputPath(`ticket-detail-${locale}-${width}.png`)
       await page.screenshot({ path: shot, fullPage: true })
       await testInfo.attach(`ticket-detail-${locale}-${width}`, { path: shot, contentType: 'image/png' })
