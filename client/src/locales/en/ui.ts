@@ -444,6 +444,7 @@ export const uiMessages: Record<string, string> = {
   "参考リンクを追加": "Add reference link",
   "チケットを編集する権限がありません": "You do not have permission to edit this ticket.",
   "このチケットを削除": "Delete this ticket",
+  "このチケットをもとに新規チケットを作成する": "Create a new ticket based on this one",
   "チケットを削除する権限がありません": "You do not have permission to delete this ticket.",
   "{value0}「{value1}」を削除します。元に戻せません。": "{value0} will delete \"{value1}\". Cannot be undone.",
   "{value0}\n{value1}件の子チケットは削除されず、親のないチケットになります。": "{value0}\n{value1} child tickets will not be deleted and will become orphaned tickets.",

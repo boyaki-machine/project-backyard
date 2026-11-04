@@ -7,6 +7,12 @@ import { uiText } from '../locales/ui'
  * 出している（同じ SFC の2ブロック構成は Vue の標準の書き方）。
  */
 export interface NewTicketDefaults {
+  /**
+   * タイトルと説明の初期値。**既存のチケットをもとに作る**ときに渡す（`GuiDesign.md` 5.5「もとにして作る」）。
+   * `body_md` を渡したら**テンプレートを入れない**——空の説明は空のまま写す。
+   */
+  title?: string
+  body_md?: string
   parent_seq?: number
   /**
    * エピック欄の初期値（5.4.3「親チケットとエピック」）。**`parent_seq` と
@@ -106,14 +112,14 @@ const MAX_TITLE = 200
 const types: TicketType[] = props.epicMode ? ['epic'] : backlogTicketTypes
 
 const type = ref<TicketType>(props.epicMode ? 'epic' : 'task')
-const title = ref('')
+const title = ref(props.defaults?.title ?? '')
 
 /**
  * **説明欄はテンプレートで始める**（5.4.3）。`placeholder` にしないのは、
  * 1文字打つと見出しごと消えてしまい、書かせたい項目に機能しないためである。
  * 触らずに作成した場合もそのまま本文として送る（初期値であるとはそういう意味）。
  */
-const bodyMd = ref(newTicketBodyTemplate())
+const bodyMd = ref(props.defaults?.body_md ?? newTicketBodyTemplate())
 const priority = ref<TicketPriority | ''>('')
 const assigneeId = ref(props.defaults?.assignee_id ?? '')
 const assigneeOptions = computed<ActorSelectOption[]>(() => [
