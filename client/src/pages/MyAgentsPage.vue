@@ -196,26 +196,40 @@ const issuing = ref(false)
 const issueError = ref<ApiError | null>(null)
 const newExpiresInDays = ref<number>(90)
 /**
- * 憲章の編集（`doc.edit`）を許すか（`ApiDesign.md` 4.5.3。手順26a）。
+ * 追加の権限の選択肢（`ApiDesign.md` 4.5.3 の許可リスト。手順26a・pb-288・pb-384）。
  *
  * **既定は外す。** `Design.md` 6.5 が「載せるかはそのエージェントが誰に
  * 付いているかで決まる」と定めており、押さなければ既定のまま（4.5.9）になる。
+ *
+ * **所有者がそのプロジェクトで持たない権限は出さない**（4.5.3。pb-384）。サーバも発行を
+ * 拒む——一般メンバー配下のエージェントに PM を支援する権限を割り当てさせない。
+ * `delegationOnly` は自律実行が無効なら出さない（`Delegation.md` 1.3。pb-353）。
  */
-const allowDocEdit = ref(false)
-const allowActualPointEdit = ref(false)
-const allowPlanEdit = ref(false)
-const canAllowPlanEdit = computed(() => agentScopes.value?.grantable.includes('ticket.plan.edit') ?? false)
-/** 自律実行の評価（`delegation.evaluate`。`Delegation.md` 15章 D5）。評価エージェントに指定するものだけが持つ */
-const allowEvaluate = ref(false)
-const canAllowEvaluate = computed(() => agentScopes.value?.grantable.includes('delegation.evaluate') ?? false)
+const grantSources: { key: string; label: string; hint?: string; delegationOnly?: boolean }[] = [
+  { key: 'doc.edit', label: 'プロジェクト文書の編集を許す', hint: '憲章を書き換えられるようになります。' },
+  { key: 'ticket.actual_point.edit', label: '実績ポイントの記録を許す' },
+  { key: 'ticket.plan.edit', label: '依存・順序・段・日程の変更を許す', hint: '承認した計画を反映するエージェントや、PM を補佐するエージェントに追加します。' },
+  { key: 'tag.edit', label: 'タグの作成・変更を許す', hint: 'PM を補佐するエージェントに追加します。' },
+  { key: 'sprint.manage', label: 'スプリントの作成・変更・開始・終了を許す', hint: 'PM を補佐するエージェントに追加します。' },
+  { key: 'schedule_baseline.create', label: '当初計画の版の保存を許す', hint: 'PM を補佐するエージェントに追加します。' },
+  { key: 'delegation.evaluate', label: '自律実行の評価を許す', hint: '評価エージェントに指定するエージェントにだけ追加します。', delegationOnly: true },
+]
+/** 押した追加の権限（キー） */
+const selectedGrants = ref<string[]>([])
 
-/** 「追加の権限」を押せるか。既定が引けていて、足せるものに `doc.edit` があるとき */
-const canAllowDocEdit = computed(
-  () => agentScopes.value !== null && agentScopes.value.grantable.includes('doc.edit'),
-)
-const canAllowActualPointEdit = computed(
-  () => agentScopes.value !== null && agentScopes.value.grantable.includes('ticket.actual_point.edit'),
-)
+/** 既定が引けているか。引けていなければ、どの追加の権限も押せない（`GuiDesign.md` 5.8.2） */
+const scopesLoaded = computed(() => agentScopes.value !== null)
+
+/** 発行先のエージェントについて、出す選択肢（サーバが足せるもの ∩ 所有者が持つもの） */
+const visibleGrants = computed(() => {
+  const target = issueTarget.value
+  if (!target) return []
+  return grantSources.filter((o) => {
+    if (o.delegationOnly && !auth.delegationEnabled) return false
+    if (agentScopes.value && !agentScopes.value.grantable.includes(o.key)) return false
+    return auth.canInProject(target.project.key, o.key)
+  })
+})
 
 /** 1回だけ出す発行結果。閉じると二度と出せない（4.5.3） */
 const issued = ref<IssuedAgentToken | null>(null)
@@ -239,10 +253,7 @@ function openIssue(agent: MyAgent) {
   newExpiresInDays.value = 90
   // **毎回外す。** 前に発行したときの選択を引き継ぐと、憲章を編集できる
   // トークンが気づかないうちに配られる。
-  allowDocEdit.value = false
-  allowActualPointEdit.value = false
-  allowPlanEdit.value = false
-  allowEvaluate.value = false
+  selectedGrants.value = []
   issueError.value = null
 }
 
@@ -258,14 +269,8 @@ async function issueToken() {
     const scopes = agentScopes.value
     const token = await meApi.issueAgentToken(target.id, {
       expires_in_days: newExpiresInDays.value,
-      ...((allowDocEdit.value || allowActualPointEdit.value || allowPlanEdit.value || allowEvaluate.value) && scopes ? {
-        scopes: [
-          ...scopes.default,
-          ...(allowDocEdit.value ? ['doc.edit'] : []),
-          ...(allowActualPointEdit.value ? ['ticket.actual_point.edit'] : []),
-          ...(allowPlanEdit.value ? ['ticket.plan.edit'] : []),
-          ...(allowEvaluate.value ? ['delegation.evaluate'] : []),
-        ],
+      ...(selectedGrants.value.length > 0 && scopes ? {
+        scopes: [...scopes.default, ...selectedGrants.value],
       } : {}),
     })
     issueTarget.value = null
@@ -649,34 +654,22 @@ function subtitle(agent: MyAgent): string {
           <span v-else class="hint">{{ newExpiryDate }} {{ $ui('まで有効です。') }}</span>
         </fieldset>
 
-        <!-- **追加の権限は `doc.edit`・`ticket.actual_point.edit`・`ticket.plan.edit`・`delegation.evaluate`**（4.5.3 の許可リスト。手順26a・pb-288）。
+        <!-- **追加の権限は 4.5.3 の許可リストのうち、所有者がこのプロジェクトで持つもの**（手順26a・pb-288・pb-384）。
              既定は外す——`Design.md` 6.5 が「載せるかはそのエージェントが誰に
              付いているかで決まる」と定めており、押さなければ既定のまま（4.5.9）になる。
              **既定が引けなかったら押せなくする**（`GuiDesign.md` 5.8.2）
              **権限キーを画面に出さない**（24b で決めた形。発行結果も日本語で出す） -->
         <fieldset class="field">
           <legend class="label">{{ $ui('追加の権限') }}</legend>
-          <label class="check">
-            <input v-model="allowDocEdit" type="checkbox" :disabled="issuing || !canAllowDocEdit" />
-            <span>{{ $ui('プロジェクト文書の編集を許す') }}</span>
+          <label v-for="o in visibleGrants" :key="o.key" class="check">
+            <input v-model="selectedGrants" :value="o.key" type="checkbox" :disabled="issuing || !scopesLoaded" />
+            <span>{{ $ui(o.label) }}</span>
           </label>
-          <label class="check">
-            <input v-model="allowActualPointEdit" type="checkbox" :disabled="issuing || !canAllowActualPointEdit" />
-            <span>{{ $ui('実績ポイントの記録を許す') }}</span>
-          </label>
-          <label class="check">
-            <input v-model="allowPlanEdit" type="checkbox" :disabled="issuing || !canAllowPlanEdit" />
-            <span>{{ $ui('依存・順序・日程の変更を許す') }}</span>
-          </label>
-          <!-- 自律実行が無効なら出さない（Delegation.md 1.3。pb-353） -->
-          <label v-if="auth.delegationEnabled" class="check">
-            <input v-model="allowEvaluate" type="checkbox" :disabled="issuing || !canAllowEvaluate" />
-            <span>{{ $ui('自律実行の評価を許す') }}</span>
-          </label>
-          <span v-if="allowPlanEdit" class="hint">{{ $ui('承認した計画を反映するエージェントに追加します。') }}</span>
-          <span v-if="allowEvaluate" class="hint">{{ $ui('評価エージェントに指定するエージェントにだけ追加します。') }}</span>
-          <span v-if="!canAllowDocEdit" class="detail">{{ $ui('既定の権限を読み込めなかったため、いまは選べません。画面を開き直してください。') }}</span>
-          <span v-else-if="allowDocEdit" class="hint">{{ $ui('憲章を書き換えられるようになります。') }}</span>
+          <template v-for="o in visibleGrants" :key="`hint-${o.key}`">
+            <span v-if="o.hint && selectedGrants.includes(o.key)" class="hint">{{ $ui(o.hint) }}</span>
+          </template>
+          <span v-if="!scopesLoaded" class="detail">{{ $ui('既定の権限を読み込めなかったため、いまは選べません。画面を開き直してください。') }}</span>
+          <span v-else-if="visibleGrants.length === 0" class="hint">{{ $ui('あなたがこのプロジェクトで持つ権限のうち、エージェントに追加できるものはありません。') }}</span>
         </fieldset>
 
         <!-- **再発行が既存を暗黙に失効させることを、押す前に出す**（4.5.3）。

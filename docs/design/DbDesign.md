@@ -1507,7 +1507,7 @@ ON CONFLICT DO NOTHING;
 
 **DoD は `body` の追加・編集・削除までで、`is_satisfied` は開けない**（`ApiDesign.md` 9.9）。**`pb_submit_result` が「盤面を動かさない」と決めた判断と正面からぶつかる**ためで、完了の判定は人が行う。
 
-`ticket.plan.edit` は依存・順序・開始と終了予定を変更する権限である。`administrator` と `project_admin` に配り、エージェントには発行時に追加できる。通常の編集や委任管理には使えない（`Design.md` 8.5.7）。
+`ticket.plan.edit` は依存・順序・段・親を外すこと・開始と終了予定・時間重複チェックとアンカーを変更する権限である（`ApiDesign.md` 9.4 / 9.5.2）。`administrator` と `project_admin` に配り、エージェントには発行時に追加できる。通常の編集や委任管理には使えない（`Design.md` 8.5.7）。
 
 **0044 の `ticket.actual_point.edit` は実績ポイントと算出式の版だけを更新する追加権限である。** `project_admin` と `administrator` に配り、PM のエージェントは発行時にこの scope を選べる。通常の `ticket.self_edit` や `ticket.edit` だけでは書けない。2項目は対で更新し、DB の CHECK で非負値と `actual-v<番号>` の版を保証する。
 
@@ -2589,6 +2589,8 @@ ON CONFLICT (key) DO UPDATE
 **`Design.md` 付録A の「`permission` カタログの粒度は28件で確定」は、0010 時点の件数である。** 0017 適用後は30件、0027 適用後は31件、0029 適用後は32件になる。
 
 **`project.delete`（0071）は `administrator` にだけ配る。** プロジェクトの物理削除（`ApiDesign.md` 5.6.1）であり、`project_admin` が持つ `project.archive` と分ける——アーカイブは解除で戻せるが、削除は戻せない。0071 適用後は38件になる。
+
+**`tag.edit` / `sprint.manage` / `schedule_baseline.create`（0072）は `administrator` と `project_admin` に配る。** `project.edit` の内側から、PM を支援するエージェントに渡してよい操作だけを切り出したもの（タグの作成・変更、スプリントの作成・変更・開始・終了、当初計画の版の保存。`Design.md` 6.5）。**削除は `project.edit` のまま**。`project.edit` を持つロールには必ず一緒に配る——人の画面は `project.edit` で出し分けており、切り出した権限だけを持つロールを想定しない。0072 適用後は41件になる。
 
 ## 7.3 ロールと権限の割り当て
 

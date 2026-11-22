@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -33,6 +34,7 @@ import (
 	"github.com/boyaki-machine/project-backyard/server/internal/audit"
 	"github.com/boyaki-machine/project-backyard/server/internal/auth"
 	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/apierr"
+	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/middleware"
 	"github.com/boyaki-machine/project-backyard/server/internal/store/gen"
 	"github.com/boyaki-machine/project-backyard/server/internal/ulidgen"
 )
@@ -177,7 +179,7 @@ var agentDefaultScopes = []string{
 // 渡せる——所有者との積で消えるとはいえ、アドミニストレータが所有者のときは
 // 消えない。
 // 計画権限は任意の追加。一般編集と委任の管理は付与しない。
-var agentGrantableScopes = []string{"doc.edit", "ticket.actual_point.edit", "delegation.evaluate", "ticket.plan.edit"}
+var agentGrantableScopes = []string{"doc.edit", "ticket.actual_point.edit", "delegation.evaluate", "ticket.plan.edit", "tag.edit", "sprint.manage", "schedule_baseline.create"}
 
 // agentAllowedScopes は発行時に受け付ける権限の全体（既定 ∪ 足せるもの）。
 func agentAllowedScopes() map[string]bool {
@@ -228,6 +230,50 @@ func resolveAgentScopes(in []string) ([]string, *apierr.Error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// ownerLackedGrant は、足せる権限（agentGrantableScopes）のうち、所有者がエージェントの
+// プロジェクトで持たないものを1つ返す。無ければ空（ApiDesign.md 4.5.3。pb-384）。
+//
+// **所有者が持たない権限はエージェントに足させない。** 実効権限は所有者との積なので
+// 足しても効かないが、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。
+// 一般メンバー配下のエージェントには PM を支援する権限を割り当てられない、を発行の口で守る。
+//
+// 所有者の権限は middleware.projectAuthz と同じ式（システムロール ∪ プロジェクトロール、
+// 呼び出し元のトークンのスコープとの積）で求める。
+func ownerLackedGrant(ctx context.Context, q gen.Querier, p *auth.Principal, projectKey pgtype.Text, scopes []string) (string, error) {
+	var grants []string
+	for _, k := range scopes {
+		if slices.Contains(agentGrantableScopes, k) {
+			grants = append(grants, k)
+		}
+	}
+	if len(grants) == 0 {
+		return "", nil
+	}
+	systemPerms, err := middleware.ComputeSystemPermissions(ctx, q, p.SystemRole, p.Scopes)
+	if err != nil {
+		return "", err
+	}
+	var projectPerms []string
+	if projectKey.Valid {
+		rows, err := q.FindProjectAuthzByKey(ctx, gen.FindProjectAuthzByKeyParams{ActorID: p.AuthzActorID(), ProjectKey: projectKey.String})
+		if err != nil {
+			return "", fmt.Errorf("所有者の権限を読めない: %w", err)
+		}
+		for _, row := range rows {
+			if row.PermissionKey.Valid {
+				projectPerms = append(projectPerms, row.PermissionKey.String)
+			}
+		}
+	}
+	owned := auth.EffectivePermissions(systemPerms, projectPerms, p.Scopes)
+	for _, k := range grants {
+		if !auth.HasPermission(owned, k) {
+			return k, nil
+		}
+	}
+	return "", nil
 }
 
 // projectRef は応答の project 部分（ApiDesign.md 4.5.1）。
@@ -1091,6 +1137,17 @@ func (h *handler) createMyAgentToken(w http.ResponseWriter, r *http.Request) {
 				WithMessage("無効化されたエージェントにはトークンを発行できません。先に有効化してください")
 		}
 		projectKey = ag.ProjectKey.String
+
+		lacked, err := ownerLackedGrant(ctx, q, p, ag.ProjectKey, scopes)
+		if err != nil {
+			return err
+		}
+		if lacked != "" {
+			return apierr.New(apierr.ValidationFailed).WithDetails(apierr.Detail{
+				Field: "scopes", Code: "not_owned",
+				Message: "あなたがこのプロジェクトで持っていない権限は、エージェントに足せません: " + lacked,
+			})
+		}
 
 		// **有効なトークンは1件につき1本**（4.5.3）。再発行のときは
 		// それまでの有効なトークンを失効させる。**同じトランザクションで

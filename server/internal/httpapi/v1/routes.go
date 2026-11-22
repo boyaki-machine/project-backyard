@@ -323,9 +323,11 @@ func Mount(r chi.Router, deps Deps) {
 		// タグを指しても「見つからない」に寄る。
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/tags", h.listTags)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		// **作成・変更は tag.edit でも通す**（9.11。pb-384）。PM を支援するエージェントに
+		// project.edit を渡さずにタグを整理させるための切り出しで、削除は project.edit のまま。
+		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "tag.edit")).
 			Post("/projects/{key}/tags", h.createTag)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "tag.edit")).
 			Patch("/projects/{key}/tags/{id}", h.patchTag)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
 			Delete("/projects/{key}/tags/{id}", h.deleteTag)
@@ -349,9 +351,10 @@ func Mount(r chi.Router, deps Deps) {
 
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/sprints", h.listSprints)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		// **作成・変更・開始・終了は sprint.manage でも通す**（9.12。pb-384）。削除は project.edit のまま。
+		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "sprint.manage")).
 			Post("/projects/{key}/sprints", h.createSprint)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "sprint.manage")).
 			Patch("/projects/{key}/sprints/{id}", h.patchSprint)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
 			Delete("/projects/{key}/sprints/{id}", h.deleteSprint)
@@ -364,9 +367,9 @@ func Mount(r chi.Router, deps Deps) {
 		// **{id}/finish より先に /start を宣言する。** chi は静的な区間を
 		// パラメータより優先して照合するので順序に依存しないが、**読む人が
 		// 「start という id があるのか」と迷わない**ように並べておく。
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "sprint.manage")).
 			Post("/projects/{key}/sprints/start", h.startSprint)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "sprint.manage")).
 			Post("/projects/{key}/sprints/{id}/finish", h.finishSprint)
 
 		// ── チケット（ApiDesign.md 9.2 / 9.3 / 9.4）──────────────
@@ -433,13 +436,14 @@ func Mount(r chi.Router, deps Deps) {
 			Delete("/projects/{key}/tickets/{seq}", h.deleteTicket)
 		// タイムライン（ApiDesign.md 9.17。pb-296）。**連鎖のずらしは PATCH と同じ OR**（予定だけを
 		// 変える口なので ticket.plan.edit だけの人も通る）。エージェントの委任範囲はハンドラが動かす
-		// 全行で見る。版の読みは ticket.view、保存と削除はプロジェクト管理者（project.edit）。
+		// 全行で見る。版の読みは ticket.view、削除はプロジェクト管理者（project.edit）。
 		r.With(middleware.RequireAnyProjectPermission(deps.Queries,
 			"ticket.edit", "ticket.self_edit", "ticket.plan.edit")).
 			Post("/projects/{key}/tickets/{seq}/reschedule", h.rescheduleTicket)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/schedule-baselines", h.listScheduleBaselines)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		// 保存は schedule_baseline.create でも通す（9.17。pb-384）。削除は project.edit のまま。
+		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "schedule_baseline.create")).
 			Post("/projects/{key}/schedule-baselines", h.createScheduleBaseline)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/schedule-baselines/{id}", h.getScheduleBaseline)

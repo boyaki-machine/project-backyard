@@ -20,7 +20,7 @@ test('agent applies an approved plan through MCP and sees dates and dependencies
     const card = page.locator('article.card').filter({ hasText: key })
     await card.getByRole('button', { name: 'トークンを発行', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'エージェント用トークンを発行', exact: true })
-    const grant = dialog.getByLabel('依存・順序・日程の変更を許す')
+    const grant = dialog.getByRole('checkbox', { name: '依存・順序・段・日程の変更を許す', exact: true })
     await expect(grant).not.toBeChecked()
     await grant.check()
     await expect(dialog.getByText('憲章を書き換えられるようになります。')).toHaveCount(0)

@@ -116,11 +116,11 @@ func (h *handler) moveTicket(w http.ResponseWriter, r *http.Request) {
 
 	p := auth.PrincipalFromContext(r.Context())
 	a := auth.ProjectAuthzFromContext(r.Context(), chi.URLParam(r, "key"))
+	// **エージェントと ticket.plan.edit だけの呼び出し元は、計画の経路を通る**（9.4）。
+	// 基準は移動先の親・段の中に限り、委任の範囲を確かめる（planning_guard.go）。
+	// 段と親（ルートにする）も変えられる（pb-384）——PM を支援するエージェントが
+	// チケットを整理するための口で、権限は ticket.plan.edit で足りる。
 	agentOrder := (p != nil && p.IsAgent()) || (a != nil && !auth.HasPermission(a.Permissions, "ticket.edit"))
-	if agentOrder && (req.Staged != nil || len(req.ParentSeq) != 0) {
-		apierr.Write(w, r, apierr.New(apierr.ValidationFailed).WithMessage("エージェントの並べ替えでは段と親を変更できません"))
-		return
-	}
 	ctx := r.Context()
 	var (
 		resp    moveTicketResponse
@@ -148,7 +148,8 @@ func (h *handler) moveTicket(w http.ResponseWriter, r *http.Request) {
 			if moveErr = preparePlanningMove(ctx, q, r, projectID, seq, &req); moveErr != nil {
 				return errTicketReference
 			}
-			if req.Position != "" { // 同じ親・段に他のチケットが無ければ位置を変える必要がない。
+			// 移動先の親・段に他のチケットが無く、段も親も変えないなら、位置を変える必要がない。
+			if req.Position != "" && req.Staged == nil && !req.unparent() {
 				resp = moveTicketResponse{Seq: seq, SortKey: row.SortKey.String, StagedAt: apiTime(row.StagedAt), Version: row.Version}
 				return nil
 			}
@@ -243,8 +244,10 @@ func (h *handler) moveTicket(w http.ResponseWriter, r *http.Request) {
 			return fmt.Errorf("チケット %d の並び順を更新できない: %w", seq, err)
 		}
 		// **オンステージに置いたら、配下ごと進行中のスプリントへ入れる**（9.12.3）。
-		// 段の中の並べ替えでも呼ぶが、既に所属していれば何も起きない
-		if targetStaged && !agentOrder {
+		// 段の中の並べ替えでも呼ぶが、既に所属していれば何も起きない。
+		// **計画の経路は、段を指定したときだけ所属させる**（pb-384）。段の中の並べ替えだけで
+		// スプリントへの所属を動かさない
+		if targetStaged && (!agentOrder || req.Staged != nil) {
 			if err := joinActiveSprint(ctx, q, projectID, row.ID); err != nil {
 				return err
 			}
