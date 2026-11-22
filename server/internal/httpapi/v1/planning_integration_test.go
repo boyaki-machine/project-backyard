@@ -120,7 +120,8 @@ func TestPlanningIntegration(t *testing.T) {
 	}
 	expect(call("POST", path(b, "/move"), `{"position":"last"}`, token), 200)
 	expect(call("POST", path(b, "/move"), `{"position":"first","staged":true}`, token), 422)
-	expect(call("POST", path(b, "/move"), `{"position":"first","parent_seq":null}`, token), 422)
+	// 委任の範囲内のチケットは、エージェントが親を外せない（pb-384）。根でない b は 403
+	expect(call("POST", path(b, "/move"), `{"position":"first","parent_seq":null}`, token), 403)
 	expect(call("POST", path(b, "/move"), fmt.Sprintf(`{"before_seq":%d}`, outside), token), 422)
 	expect(call("PATCH", path(a, ""), `{"start_at":1791212400000,"due_at":1791298800000,"all_day":true,"estimate_point":5}`, token), 200)
 	list, _ := f.gantt(t, "")

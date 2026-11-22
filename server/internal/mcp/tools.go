@@ -817,9 +817,9 @@ func writeTools() []tool {
 					"start_at":       {Type: "string", Description: "開始（時刻付き）。時差を含む ISO8601（例: 2026-09-30T09:00:00+09:00）。start_date / due_date と混ぜない"},
 					"due_at":         {Type: "string", Description: "期限（時刻付き）。時差を含む ISO8601。この瞬間を含まない（その時刻に終わる）"},
 					"no_overlap": {Type: "boolean", Description: "true で時間重複チェックの列に入れる（同じ担当の他の予定と重ならないよう、" +
-						"連鎖のずらしが後ろへ送る）。既定 false。**エージェントは後から変えられない**（人が画面で変える）"},
-					"start_pinned": {Type: "boolean", Description: "true で開始をアンカーにする（連鎖のずらしで動かさない）。既定 false。後から変えられないのは no_overlap と同じ"},
-					"due_pinned":   {Type: "boolean", Description: "true で期限をアンカーにする（連鎖のずらしで動かさない）。既定 false。後から変えられないのは no_overlap と同じ"},
+						"連鎖のずらしが後ろへ送る）。既定 false。後から変えるには pb_update_ticket（ticket.plan.edit が必要）"},
+					"start_pinned": {Type: "boolean", Description: "true で開始をアンカーにする（連鎖のずらしで動かさない）。既定 false。後から変えるのは no_overlap と同じ"},
+					"due_pinned":   {Type: "boolean", Description: "true で期限をアンカーにする（連鎖のずらしで動かさない）。既定 false。後から変えるのは no_overlap と同じ"},
 				},
 				Required: []string{"type", "title"},
 			},
@@ -832,6 +832,7 @@ func writeTools() []tool {
 				"直せないまま人に渡すと、誤った記述がチケットに残り続ける。" +
 				"**開けていない項目がある**——種別（type）の切り替え、実行モード・readiness・" +
 				"スコープ境界・実行者・実績時間・スプリントは、いずれも人が決めるものである。" +
+				"時間重複チェックとアンカー（no_overlap / start_pinned / due_pinned）は ticket.plan.edit を持つエージェントだけが変えられる。" +
 				"実績ポイントと算出式の版は、PM が追加権限を付けたエージェントだけが更新できる。" +
 				"応答は要点（seq / status / version / updated_at）だけで、本文は含まない。本文が要るなら pb_get_task で読む。",
 			InputSchema: schema{
@@ -855,6 +856,10 @@ func writeTools() []tool {
 					"due_date":             {Type: "string", Description: "期限（終日）。YYYY-MM-DD。**締切日そのもの**。空文字で外す"},
 					"start_at":             {Type: "string", Description: "開始（時刻付き）。時差を含む ISO8601。start_date / due_date と混ぜない。空文字で外す"},
 					"due_at":               {Type: "string", Description: "期限（時刻付き）。時差を含む ISO8601。空文字で外す"},
+					// 時間重複チェックとアンカー（ApiDesign.md 9.5.2。pb-384）。ticket.plan.edit で開ける。
+					"no_overlap":   {Type: "boolean", Description: "true で時間重複チェックの列に入れる。ticket.plan.edit が必要"},
+					"start_pinned": {Type: "boolean", Description: "true で開始をアンカーにする（連鎖のずらしで動かさない）。ticket.plan.edit が必要"},
+					"due_pinned":   {Type: "boolean", Description: "true で期限をアンカーにする（連鎖のずらしで動かさない）。ticket.plan.edit が必要"},
 				},
 				Required: []string{"seq"},
 			},
@@ -1169,8 +1174,8 @@ type createTicketArgs struct {
 	DueDate       string   `json:"due_date"`
 	StartAt       string   `json:"start_at"`
 	DueAt         string   `json:"due_at"`
-	// 時間重複チェックとアンカー（ApiDesign.md 9.3。pb-375）。**作るときにだけ開ける**——
-	// PATCH では ticket.self_edit が受け付けない（9.5.2。人が置く連鎖のずらしの縛り）。
+	// 時間重複チェックとアンカー（ApiDesign.md 9.3。pb-375）。作った後に変えるのは
+	// ticket.plan.edit を持つときだけ（pb_update_ticket。9.5.2。pb-384）。
 	NoOverlap   *bool `json:"no_overlap"`
 	StartPinned *bool `json:"start_pinned"`
 	DuePinned   *bool `json:"due_pinned"`
@@ -1273,6 +1278,9 @@ type updateTicketArgs struct {
 	DueDate            *string   `json:"due_date"`
 	StartAt            *string   `json:"start_at"`
 	DueAt              *string   `json:"due_at"`
+	NoOverlap          *bool     `json:"no_overlap"`
+	StartPinned        *bool     `json:"start_pinned"`
+	DuePinned          *bool     `json:"due_pinned"`
 }
 
 // callUpdateTicket は 9.5.2 の PATCH を叩く。
@@ -1327,6 +1335,11 @@ func callUpdateTicket(h *Handler, r *http.Request, key string, args json.RawMess
 		StartDate: in.StartDate, DueDate: in.DueDate, StartAt: in.StartAt, DueAt: in.DueAt,
 	}, body); rpcErr != nil {
 		return toolResult{}, rpcErr
+	}
+	for k, v := range map[string]*bool{"no_overlap": in.NoOverlap, "start_pinned": in.StartPinned, "due_pinned": in.DuePinned} {
+		if v != nil {
+			body[k] = *v
+		}
 	}
 	// **空の更新は断る。** 9.5.2 は受けても何もしないが、version だけが +1 する
 	// ので、呼んだ側は「直した」と誤解する。

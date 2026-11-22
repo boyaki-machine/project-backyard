@@ -300,6 +300,9 @@ func TestToolsListReturnsReadAndWriteTools(t *testing.T) {
 		// プロジェクトを見渡す read 系3本と、自分のコメントを直す口（pb-375）。
 		"pb_list_activity", "pb_list_sprints", "pb_get_delegation_summary", "pb_update_note",
 		"pb_get_planning_data", "pb_add_link", "pb_update_link", "pb_delete_link", "pb_move_task", "pb_reschedule_task",
+		// PM を支援する操作（pb-384）。
+		"pb_create_tag", "pb_update_tag", "pb_create_sprint", "pb_update_sprint", "pb_start_sprint", "pb_finish_sprint",
+		"pb_create_schedule_baseline",
 		"pb_get_project", "pb_list_docs", "pb_get_doc", "pb_list_tags",
 		"pb_list_tasks", "pb_get_task", "pb_list_comments", "pb_get_context",
 		"pb_create_ticket", "pb_update_ticket", "pb_put_dod",

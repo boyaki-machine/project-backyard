@@ -1110,8 +1110,15 @@ func denySelfEditFields(r *http.Request, key string, raw updateTicketRequest) *a
 		}
 		return nil
 	}
+	// **self_edit と plan.edit を両方持つなら、予定の項目は plan.edit で通す**（pb-384）。
+	// エージェントは既定で self_edit を持つので、ここで塞ぐと plan.edit を足しても
+	// 時間重複チェックとアンカーを変えられない。
+	planEdit := auth.HasPermission(a.Permissions, "ticket.plan.edit")
 	var denied []string
 	for _, field := range selfEditDeniedFields {
+		if planEdit && slices.Contains(planEditFields, field) {
+			continue
+		}
 		if _, ok := raw[field]; ok {
 			denied = append(denied, field)
 		}

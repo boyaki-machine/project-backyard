@@ -780,18 +780,18 @@ type VerifiedIdentity struct {
 
 ### 6.4.2 権限カタログ
 
-権限は38件のカタログとしてデータで定義する（原則5）。用途別の権限キーを以下に示す。登録内容とロールへの割り当ては `DbDesign.md` 7章・8.1.4・6.12.1・6.13・6.24 に従う。
+権限は41件のカタログとしてデータで定義する（原則5）。用途別の権限キーを以下に示す。登録内容とロールへの割り当ては `DbDesign.md` 7章・8.1.4・6.12.1・6.13・6.24 に従う。
 
 | カテゴリ | 権限キー |
 |---|---|
-| project | `project.view` `project.create` `project.edit` `project.archive` `project.delete` |
+| project | `project.view` `project.create` `project.edit` `project.archive` `project.delete` `tag.edit` `sprint.manage` `schedule_baseline.create` |
 | ticket | `ticket.view` `ticket.create` `ticket.edit` `ticket.transition` `ticket.close` `ticket.assign` `ticket.delete` `ticket.reference.edit` `ticket.self_edit` `ticket.actual_point.edit` `ticket.plan.edit` |
 | comment | `comment.create` `comment.edit_own` `comment.delete_any` |
 | doc | `doc.view` `doc.edit` |
 | delegation | `delegation.manage` `delegation.evaluate` |
 | knowledge | `knowledge.view` `knowledge.propose` `knowledge.approve` |
 | proposal | `proposal.review` |
-| agent | `agent.register` `agent.token.issue` `agent.run` |
+| agent | `agent.register` `agent.token.issue` `agent.run` `agent.manage` |
 | admin | `user.manage` `role.manage` `authprovider.manage` `auditlog.view` `system.settings` |
 | export | `export.excel` `share.publiclink` |
 
@@ -868,7 +868,7 @@ GET /api/v1/me
 | **権限** | **所有者から導く（委譲）。** 下の式を参照 |
 | トークン | `access_token(token_type='agent')`。プロジェクトスコープ必須、有効期限必須。接頭辞は `pb_agt_` |
 | 発行 | **本人が自分の設定から**（`/me/agents`。`ApiDesign.md` 4.5、`Requirements.md` 10.9.1 系統B）。**発行時に一度だけ全文表示** |
-| スコープ既定 | `project.view` `ticket.view` `ticket.create` `ticket.transition` `ticket.assign` `comment.create` `comment.edit_own` `doc.view` `agent.run` `ticket.reference.edit` `ticket.self_edit`。**語彙は権限カタログのキーそのものである**（6.4.1）。**発行時に `doc.edit`・`ticket.actual_point.edit`・`delegation.evaluate`・`ticket.plan.edit` を追加できる**（`ApiDesign.md` 4.5.3 の許可リスト） |
+| スコープ既定 | `project.view` `ticket.view` `ticket.create` `ticket.transition` `ticket.assign` `comment.create` `comment.edit_own` `doc.view` `agent.run` `ticket.reference.edit` `ticket.self_edit`。**語彙は権限カタログのキーそのものである**（6.4.1）。**発行時に `doc.edit`・`ticket.actual_point.edit`・`delegation.evaluate`・`ticket.plan.edit`・`tag.edit`・`sprint.manage`・`schedule_baseline.create` を追加できる**（`ApiDesign.md` 4.5.3 の許可リスト）。**追加できるのは所有者がそのプロジェクトで持つものだけ** |
 | 禁止 | `ticket.close`、`knowledge` の直接更新、他プロジェクトへのアクセス。`doc.edit` は既定では与えず、発行時に追加できる |
 | 信頼度 | `agent.trust_level` に応じて既定スコープを段階的に拡大（`Requirements.md` 10.10.3）。**実績の供給源が構想のため、既定値のまま使わない** |
 | 失効 | 本人と管理画面から即時失効。サーキットブレーカー作動時は自動失効も選択可 |
@@ -894,7 +894,11 @@ GET /api/v1/me
 
 **`doc.edit` は既定に入れないが、発行時に足せる。** `pb_put_doc` にこの権限が要る（8.2）が、載せるかは**そのエージェントが誰に付いているか**で決まる——PM のエージェントは持ち、実装だけを行うエージェントは持たない。**そもそも所有者が `doc.edit` を持たなければ、スコープに書いても積で消える**（持つのは `project_admin` だけである。`DbDesign.md` 8.1.4）。
 
-**発行の口は許可リスト（既定 ∪ `doc.edit` ∪ `ticket.actual_point.edit`）を受ける**（`ApiDesign.md` 4.5.3）。本節の「誰に付いているかで決まる」を、発行時に表せる。**`ticket.close` は許可リストにも入れない**——本節の禁止のうち、`doc.edit` だけが「決まる」と書かれている。
+**発行の口は許可リスト（既定 ∪ 追加7件）を受ける**（`ApiDesign.md` 4.5.3）。本節の「誰に付いているかで決まる」を、発行時に表せる。**`ticket.close` は許可リストにも入れない**——本節の禁止のうち、`doc.edit` だけが「決まる」と書かれている。
+
+**追加の権限は、所有者がそのプロジェクトで持つものだけを受ける**（`ApiDesign.md` 4.5.3）。積で消えるので足しても効かないが、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。**一般メンバー配下のエージェントには PM を支援する権限を割り当てられない**——追加の7件はいずれも `administrator` と `project_admin` だけが持つ（`DbDesign.md` 7.3）。
+
+**PM を支援する権限は `project.edit` から切り出す。** `tag.edit`（タグの作成・変更）・`sprint.manage`（スプリントの作成・変更・開始・終了）・`schedule_baseline.create`（当初計画の版の保存）である。`project.edit` はプロジェクト設定・暦・削除まで含み、エージェントに渡せない広さを持つ。**削除（タグ・スプリント・当初計画の版）は `project.edit` のまま残す**——戻せない操作は人が行う。渡さないのは `ticket.edit`・`ticket.close`・`ticket.delete`・`comment.delete_any`・`project.edit`・`delegation.manage` である。
 
 **`comment.edit_own` を既定に含める**（pb-375）。`pb_update_note` が要求する権限で、**自分が書いたコメントの誤記を直すのは書いた本人の通常の仕事**である。「自分が書いたものか」は REST が行を読んで判定する（6.4.4）ので、所有者や他の参加者のコメントには届かない。**REST では同じ権限で自分のコメントの削除も通る**（`ApiDesign.md` 9.8。人の画面と同じ規則）が、MCP には削除の口を置かない（8.2「MCP でできないこと」）。発行済みのトークンには入らない（下記）。
 
@@ -1406,10 +1410,14 @@ go-webauthn v0.18 も拒否する。**`http://127.0.0.1:8080` で開いた画面
 | `pb_get_delegation_summary` | `GET /projects/:key/tickets/:seq/summary` | `ticket.view` |
 | `pb_get_agent_usage` / `pb_list_agent_runs` | `GET /projects/:key/agent-usage(/runs)` | `ticket.view` |
 | `pb_create_ticket` | `POST /projects/:key/tickets` | `ticket.create` |
-| `pb_update_ticket` | `PATCH /projects/:key/tickets/:seq` | **`ticket.self_edit`** |
+| `pb_update_ticket` | `PATCH /projects/:key/tickets/:seq` | **`ticket.self_edit`**（時間重複チェックとアンカーは `ticket.plan.edit`） |
 | `pb_put_dod` | `GET|POST|PATCH|DELETE /projects/:key/tickets/:seq/dod` | **`ticket.self_edit`** |
 | `pb_add_link` / `pb_update_link` / `pb_delete_link` | `POST|PATCH|DELETE /projects/:key/tickets/:seq/links(/:id)` | `ticket.plan.edit` か `ticket.edit` |
-| `pb_move_task` | `POST /projects/:key/tickets/:seq/move`（同じ親・段の中の順序だけ） | `ticket.plan.edit` か `ticket.edit` |
+| `pb_move_task` | `POST /projects/:key/tickets/:seq/move`（順序・段・ルートにする） | `ticket.plan.edit` か `ticket.edit` |
+| `pb_create_tag` / `pb_update_tag` | `POST|PATCH /projects/:key/tags(/:id)` | `tag.edit` か `project.edit` |
+| `pb_create_sprint` / `pb_update_sprint` | `POST|PATCH /projects/:key/sprints(/:id)` | `sprint.manage` か `project.edit` |
+| `pb_start_sprint` / `pb_finish_sprint` | `POST /projects/:key/sprints/start`・`/sprints/:id/finish` | `sprint.manage` か `project.edit` |
+| `pb_create_schedule_baseline` | `POST /projects/:key/schedule-baselines` | `schedule_baseline.create` か `project.edit` |
 | `pb_reschedule_task` | `POST /projects/:key/tickets/:seq/reschedule`（8.5.7） | `ticket.plan.edit` / `ticket.self_edit` / `ticket.edit` のいずれか |
 | `pb_create_doc` | `POST /projects/:key/docs` | **`doc.edit`** |
 | `pb_put_doc` | `PATCH /projects/:key/docs/*path` | **`doc.edit`** |
@@ -1440,13 +1448,12 @@ go-webauthn v0.18 も拒否する。**`http://127.0.0.1:8080` で開いた画面
 |---|---|---|
 | チケットの削除・クローズ、他人のコメントの削除、参照の削除 | 戻せない。クローズは人が判定する（`ticket.close` はエージェントに渡せない。6.5） | — |
 | 自分のコメントの削除 | 人が読んだ後で消えると経緯が追えない。直す口（`pb_update_note`）で足りる | 誤投稿を消せないことが運用で問題になったとき |
-| タグの作成・変更・削除、スプリントの作成・変更・開始・終了・削除、段の上げ下げ・`move` での親の変更 | `project.edit` が要り、エージェントに渡せない（6.5）。`move` の段・親は REST がエージェントを一律に拒む（`ApiDesign.md` 9.4） | **PM を支援するエージェントの権限（`tag.edit` / `sprint.manage` の新設）を定めるとき**（pb-384） |
+| タグ・スプリント・当初計画の版の削除 | 戻せない。`project.edit` が要り、エージェントに渡せない（6.5） | 誤って作ったものをエージェントが片付ける手順が要るとき |
 | 実行モード・readiness・スコープ境界・種別・実行者・`actual_hours` の変更 | エージェントを縛る側が書く欄（`ticket.self_edit` が受け付けない。`ApiDesign.md` 9.5.2） | — |
-| 作成後の時間重複チェック・アンカーの変更 | 人が置く連鎖のずらしの縛り（同上） | pb-384 で `ticket.plan.edit` の範囲を見直すとき |
 | 文書の削除・版の履歴の閲覧 | 削除は戻せない。履歴は人が画面で比べる | 版を選んで戻す作業をエージェントに頼むようになったとき |
 | 委任の開始・承認・差し戻し・一時停止・再開・取り下げ、確認待ちへの回答、計画への異議・差し戻し | 人の操作（`delegation.manage`。`Delegation.md`） | — |
 | 計画の版・評価の一覧（`GET /plans`・`/evaluations`） | `pb_get_context` が委任の状態として必要な分を載せる | 評価エージェントが過去の評価を読み比べる手順が要るとき |
-| プロジェクトの設定・アーカイブ・削除、カレンダー、当初計画の版、統計・推移、エージェントの登録・監視、作業記録の整理 | プロジェクトの土台であり、人が決める | 当初計画の保存は、PM 支援の権限を広げるとき（pb-384） |
+| プロジェクトの設定・アーカイブ・削除、カレンダー、当初計画の版の閲覧、統計・推移、エージェントの登録・監視、作業記録の整理 | プロジェクトの土台であり、人が決める | — |
 
 **プロジェクトの外の REST**（`/me`・`/admin`・`/auth`、プロジェクトの一覧・作成、ロールなど）は**持たない**。MCP はプロジェクト単位の口であり（8.3）、トークンや接続情報を返すツールは持たない（下記）。
 
@@ -2049,13 +2056,13 @@ mainのトークンで動くので、mainが動いている委任の記録は浮
 
 事後試算は予測精度の証拠と区別する。着手前の見積りと同じ版の実績を段数で比較し、10〜15件で±1段に収まる割合を確かめる。時間・トークンへの換算は同じモデルと版の実測が揃った標本で行う。欠測、複数モデル、按分根拠の無い共同作業を混ぜない。
 
-**依存・優先順・日程は別の情報として扱う。** 計画の材料は `pb_get_planning_data`、依存の操作は `pb_add_link` / `pb_update_link` / `pb_delete_link`、順序の操作は `pb_move_task`、日程の更新は `pb_update_ticket`、タイムラインの連鎖のずらしは `pb_reschedule_task` が担う。読み取りは `ticket.view`、依存・順序の更新は `ticket.plan.edit` または `ticket.edit` が必要である。判定はREST側で行う。計画の材料は既存のガント一覧から読み、本文を除く。絞り込みは `pb_list_tasks` と同じ（9.2.1 のうち `view` 以外すべて。8.5.2）で、日時は時差を含む ISO8601 で受けてエポックミリ秒へ直す。ページは持たない。上限5,000件と総件数を保持し、`truncated` で打切りを示す。終日予定には基準タイムゾーンの日付も添える。
+**依存・優先順・日程は別の情報として扱う。** 計画の材料は `pb_get_planning_data`、依存の操作は `pb_add_link` / `pb_update_link` / `pb_delete_link`、順序の操作は `pb_move_task`、日程の更新は `pb_update_ticket`、タイムラインの連鎖のずらしは `pb_reschedule_task` が担う。読み取りは `ticket.view`、依存・順序・段の更新は `ticket.plan.edit` または `ticket.edit` が必要である。判定はREST側で行う。計画の材料は既存のガント一覧から読み、本文を除く。絞り込みは `pb_list_tasks` と同じ（9.2.1 のうち `view` 以外すべて。8.5.2）で、日時は時差を含む ISO8601 で受けてエポックミリ秒へ直す。ページは持たない。上限5,000件と総件数を保持し、`truncated` で打切りを示す。終日予定には基準タイムゾーンの日付も添える。
 
-**計画専用権限 `ticket.plan.edit` は、依存・順序・開始と終了予定の変更だけを許す。** `administrator` と `project_admin` に配り、エージェントには発行時に明示的に追加する。既定には含めない。実行モードや委任範囲の変更、チケットの作成・完了には使えない。既存の予定更新は `ticket.self_edit` でも行える。
+**計画専用権限 `ticket.plan.edit` は、依存・順序・段・親を外すこと・開始と終了予定・時間重複チェックとアンカーの変更だけを許す。** `administrator` と `project_admin` に配り、エージェントには発行時に明示的に追加する。既定には含めない。実行モードや委任範囲の変更、チケットの作成・完了には使えない。既存の予定更新は `ticket.self_edit` でも行える。
 
-`pb_move_task` は同じ段・同じ親の中で順序だけを変える。段、親、担当、状態、スプリントは変更しない。依存の種類とずらしは `ApiDesign.md` 9.10.1、予定の半開区間は同9.3.1に従う。ずらしは `lag_days`（暦日）と `lag_seconds`（1日未満の秒。pb-336）の2つで、実効のずらしは暦日を足してから秒を足したものである。`pb_update_link` は渡したものだけを変える。SS・FF・SFは、チケットを1件ずつ実行する順序ではない。
+`pb_move_task` は順序を変え、`staged` で段を、`unparent` で親を外す（ルートにする。REST の `parent_seq: null`）ことを同時に指定できる（`ApiDesign.md` 9.4）。順序の基準は移動先の親・段のチケットに限る。**オンステージへ上げると進行中のスプリントに入る**（`ApiDesign.md` 9.12.3）。**委任の範囲内のチケットは、エージェントが親を外せない**——承認された計画の範囲から黙って抜けるためで、委任の根だけは外してよい。担当・状態は変更しない。別の親の下へ移すのは `pb_update_ticket` の `parent_seq` である。依存の種類とずらしは `ApiDesign.md` 9.10.1、予定の半開区間は同9.3.1に従う。ずらしは `lag_days`（暦日）と `lag_seconds`（1日未満の秒。pb-336）の2つで、実効のずらしは暦日を足してから秒を足したものである。`pb_update_link` は渡したものだけを変える。SS・FF・SFは、チケットを1件ずつ実行する順序ではない。
 
-**`pb_reschedule_task` は、タイムラインの連鎖のずらし（`ApiDesign.md` 9.17.2）を試算と確定に分けて開ける**（pb-314）。`dry_run` を必須とし、まず `true` で試算する。試算の応答には、確定でそのまま渡す `expect`（きっかけを含む各行の `seq` と `version`）を MCP が添える。確定（`false`）は `expect` を必須とし、MCP がきっかけの版を `If-Match` に、残りを REST の `expect` に振り分ける。試算の後に誰かが動かしていれば `409` を isError で返し、試算からやり直させる。解けない試算（`result: blocked`）には `expect` を添えない。アンカーなどの3つの印（`no_overlap` / `start_pinned` / `due_pinned`）は `pb_get_planning_data` が返す。エージェントは印を書けない（`ApiDesign.md` 9.5.2）。
+**`pb_reschedule_task` は、タイムラインの連鎖のずらし（`ApiDesign.md` 9.17.2）を試算と確定に分けて開ける**（pb-314）。`dry_run` を必須とし、まず `true` で試算する。試算の応答には、確定でそのまま渡す `expect`（きっかけを含む各行の `seq` と `version`）を MCP が添える。確定（`false`）は `expect` を必須とし、MCP がきっかけの版を `If-Match` に、残りを REST の `expect` に振り分ける。試算の後に誰かが動かしていれば `409` を isError で返し、試算からやり直させる。解けない試算（`result: blocked`）には `expect` を添えない。アンカーなどの3つの印（`no_overlap` / `start_pinned` / `due_pinned`）は `pb_get_planning_data` が返す。印を書けるのは `ticket.plan.edit` を持つエージェントだけである（`pb_update_ticket`。`ApiDesign.md` 9.5.2）。
 
 計画には対象、依存の理由、優先順、予定、稼働条件、見積り根拠を添える。稼働条件や実績が不足する場合は仮定と未推定を示し、確定予定へ反映しない。通常の計画は人が承認した差分を適用し、自律実行では承認済みの委任の範囲でmainが適用する（`Delegation.md` 5〜6章）。対象、依存の両端、順序の基準がすべて同じ範囲に含まれる必要がある。承認前・停止中・終了後・確認待ちには適用できない。ヒアリングは適用を止めない。
 

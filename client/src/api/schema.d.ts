@@ -1786,7 +1786,7 @@ export interface paths {
         put?: never;
         /**
          * 当初計画を保存する
-         * @description プロジェクトのタイムライン全体（`timeline_epics` で選んだエピックの配下）を1つの版として積む（ApiDesign.md 9.17.3）。**必要権限は `project.edit`**。
+         * @description プロジェクトのタイムライン全体（`timeline_epics` で選んだエピックの配下）を1つの版として積む（ApiDesign.md 9.17.3）。**必要権限は `project.edit` か `schedule_baseline.create`**（pb-384）。
          *     `If-Match` は要求しない。写すチケットが 5,000件を超えれば 422 `too_many`。
          */
         post: operations["createScheduleBaseline"];
@@ -1861,9 +1861,9 @@ export interface paths {
         put?: never;
         /**
          * タグの作成
-         * @description タグを1件作る（ApiDesign.md 9.11）。**必要権限は `project.edit`**——タグの定義は
+         * @description タグを1件作る（ApiDesign.md 9.11）。**必要権限は `project.edit` か `tag.edit`**——タグの定義は
          *     「プロジェクトの分類軸を決める」行為であり、チケットへの付与（`ticket.edit`）とは
-         *     別の権限で扱う。
+         *     別の権限で扱う。`tag.edit` は PM を支援するエージェントに渡すための切り出し（pb-384）。
          *
          *     `name` は前後の空白を取り除いてから検証する。**同一プロジェクト内で一意**で、
          *     重複は 409 `already_exists`。**大文字と小文字は区別する**（`uq_tag_project_name` が
@@ -1914,7 +1914,7 @@ export interface paths {
         head?: never;
         /**
          * タグの更新
-         * @description タグの `name` / `sort_order` を変える（ApiDesign.md 9.11）。必要権限は `project.edit`。
+         * @description タグの `name` / `sort_order` を変える（ApiDesign.md 9.11）。必要権限は `project.edit` か `tag.edit`。
          *
          *     **`If-Match` を要求しない。** 2.8 の楽観ロックの対象は `project` と `app_user` で、
          *     `tag` は `version` 列を持たない。
@@ -2140,7 +2140,7 @@ export interface paths {
         put?: never;
         /**
          * スプリントの作成
-         * @description スプリントを1件作る（ApiDesign.md 9.12）。**必要権限は `project.edit`**。
+         * @description スプリントを1件作る（ApiDesign.md 9.12）。**必要権限は `project.edit` か `sprint.manage`**。
          *
          *     **スプリントの定義を扱う。** 開始・終了は 9.12.1 / 9.12.2、バーンダウン・ベロシティは
          *     進捗分析（構想。GuiDesign.md 10章）が持つ。定義を作る口が要るのは、作る手段が無いと
@@ -2175,7 +2175,7 @@ export interface paths {
         /**
          * スプリントの開始
          * @description スプリントを新しく作り、`active` にし、**オンステージに載っているものを対象に
-         *     入れる**（ApiDesign.md 9.12.1）。必要権限は `project.edit`。
+         *     入れる**（ApiDesign.md 9.12.1）。必要権限は `project.edit` か `sprint.manage`。
          *     3つを1つのトランザクションで行う。
          *
          *     対象は **`staged_at IS NOT NULL` の行とその子孫**である。`staged_at` だけで
@@ -2217,7 +2217,7 @@ export interface paths {
         put?: never;
         /**
          * スプリントの終了
-         * @description スプリントを終える（ApiDesign.md 9.12.2）。必要権限は `project.edit`。
+         * @description スプリントを終える（ApiDesign.md 9.12.2）。必要権限は `project.edit` か `sprint.manage`。
          *     **本文を取らない。**
          *
          *     `status` を `completed` にし、`end_at` が空なら終わった時点（終日は基準タイムゾーンの翌日の0時）を入れる。所属
@@ -2272,7 +2272,7 @@ export interface paths {
         head?: never;
         /**
          * スプリントの更新
-         * @description スプリントの各項目を変える（ApiDesign.md 9.12）。必要権限は `project.edit`。
+         * @description スプリントの各項目を変える（ApiDesign.md 9.12）。必要権限は `project.edit` か `sprint.manage`。
          *     タグと同じく **`If-Match` は要求しない**（`sprint` は `version` 列を持たない）。
          *
          *     送られなかった項目は据え置く。**`goal` / `start_at` / `end_at` は `null` を
@@ -2453,7 +2453,8 @@ export interface paths {
          * チケットの更新
          * @description 担当・実行者の実際の変更は、人または承認済みで確認待ちのない委任mainが木内で行う。
          *     部分更新（ApiDesign.md 9.5.2）。**必要権限は `ticket.edit` または
-         *     `ticket.self_edit`。`ticket.plan.edit` だけを持つ場合は start_at・due_at・all_day のみ変更できる。
+         *     `ticket.self_edit`。`ticket.plan.edit` だけを持つ場合は start_at・due_at・all_day・no_overlap・start_pinned・due_pinned のみ変更できる。
+         *     `ticket.self_edit` と `ticket.plan.edit` を両方持つなら no_overlap・start_pinned・due_pinned も変更できる（pb-384）。
          *     ただし `assignee_id` / `working_agent_id` を変える場合は
          *     `ticket.assign` も必要**——この追加分だけはリクエスト本文の内容で決まるため、
          *     ルート定義の宣言ではなくハンドラ内で見ている。
@@ -4076,8 +4077,10 @@ export interface paths {
          * @description バックログのドラッグ&ドロップによる並べ替え（ApiDesign.md 9.4、GuiDesign.md 5.4）。
          *     **必要権限は `ticket.edit` または `ticket.plan.edit`**。
          *
-         *     エージェントと計画専用権限だけの呼び出し元は、同じ親・段の中で順序だけを変える。
-         *     staged・parent_seq の指定は422。スプリントへの所属を変えない。
+         *     エージェントと計画専用権限だけの呼び出し元は、計画の経路を通る（pb-384）。
+         *     staged と parent_seq: null も指定できる。基準（after_seq / before_seq）は移動先の
+         *     親・段のチケットに限り、違えば 422。スプリントへの所属は staged を指定したときだけ
+         *     9.12.3 に従って変わる。エージェントは委任の範囲内のチケットの親を外せない（403。根を除く）。
          *
          *     **`PATCH` で `sort_key` を直接書かせない。** LexoRank の桁生成規則をクライアントに
          *     持たせると、Web・MCP・将来の CLI がそれぞれ同じ規則を実装することになり、1つでも
@@ -5541,9 +5544,15 @@ export interface components {
              */
             default: string[];
             /**
-             * @description 既定に足せる権限。
+             * @description 既定に足せる権限。所有者を問わない一覧で、4.5.3 は所有者がエージェントのプロジェクトで持つものだけを受ける。
              * @example [
-             *       "doc.edit"
+             *       "doc.edit",
+             *       "ticket.actual_point.edit",
+             *       "delegation.evaluate",
+             *       "ticket.plan.edit",
+             *       "tag.edit",
+             *       "sprint.manage",
+             *       "schedule_baseline.create"
              *     ]
              */
             grantable: string[];
@@ -5887,8 +5896,9 @@ export interface components {
              *     `ticket.assign` `ticket.create` `ticket.reference.edit`
              *     `ticket.self_edit` `ticket.transition` `ticket.view`）。
              *
-             *     渡すときは**許可リストの中だけ**——既定11件に `doc.edit` を加えた
-             *     11件である。それ以外のキーは 422。`ticket.close` は許可リストにも
+             *     渡すときは**許可リストの中だけ**——既定11件に追加の7件（`doc.edit`
+             *     `ticket.actual_point.edit` `delegation.evaluate` `ticket.plan.edit` `tag.edit`
+             *     `sprint.manage` `schedule_baseline.create`）を加えたものである。それ以外のキーは 422。`ticket.close` は許可リストにも
              *     入れない（Design.md 6.5 の禁止。ワークフローの
              *     `is_agent_reachable=false` でも担保される）。
              *
@@ -5905,8 +5915,9 @@ export interface components {
              *     「絞り込みなし」と定めており、同じ意味に取ると**既定より広い
              *     トークンが黙って出る**。語彙が同じで意味が逆になる欄は作らない。
              *
-             *     **所有者の権限との積になる**ので、許可リストの中でも所有者が
-             *     持たない権限は付かない（`doc.edit` を持つのは `project_admin` だけ）。
+             *     **追加の権限は、所有者がエージェントのプロジェクトで持つものだけを受ける**（pb-384）。
+             *     持たないものを含めると 422（`details[].code = "not_owned"`）で、トークンは発行しない。
+             *     追加の7件はいずれも `administrator` と `project_admin` だけが持つ。
              */
             scopes?: string[];
         };

@@ -1030,14 +1030,17 @@ GET           /api/v1/agent-client-kinds        （カタログ。必要権限�
 
 **画面は既定と許可リストを 4.5.9 から引く**。`scopes` が絶対指定なので、「既定に `doc.edit` を足す」を送るには既定の中身が要るが、**画面に写しを持たせない。**
 
-**許可リストは、既定11件と任意の追加4件である。** 追加できるのは `doc.edit`・`ticket.actual_point.edit`・`delegation.evaluate`・`ticket.plan.edit`。所有者自身の権限も必要である。
+**許可リストは、既定11件と任意の追加7件である。** 追加できるのは `doc.edit`・`ticket.actual_point.edit`・`delegation.evaluate`・`ticket.plan.edit`・`tag.edit`・`sprint.manage`・`schedule_baseline.create`。
 
 ```
 agent.run  comment.create  comment.edit_own  doc.view  project.view
 ticket.assign  ticket.create  ticket.transition  ticket.view
 ticket.reference.edit  ticket.self_edit                         ← 既定の11件
-doc.edit  ticket.actual_point.edit  delegation.evaluate  ticket.plan.edit ← 任意の追加
+doc.edit  ticket.actual_point.edit  delegation.evaluate  ticket.plan.edit
+tag.edit  sprint.manage  schedule_baseline.create               ← 任意の追加
 ```
+
+**追加の権限は、所有者がエージェントのプロジェクトで持つものだけを受ける**（pb-384）。持たないものを含めると `422`（`details[].field = "scopes"`、`code = "not_owned"`）で、トークンは発行せず、既存のトークンも失効させない。所有者の権限は 6.4.1 の式（システムロール ∪ プロジェクトロール。呼び出し元のトークンのスコープとの積）で求める。**実効権限は所有者との積なので、持たない権限を足しても効かない**が、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。追加の7件はいずれも `administrator` と `project_admin` だけが持つので、**一般メンバー配下のエージェントには割り当てられない**（`Design.md` 6.5）。**既定の11件は問わない**——積で効く範囲が所有者に合わせて決まるのが既定の役目である。
 
 **`comment.edit_own` も既定に入れる**（pb-375）。`pb_update_note`（自分のコメントを直す）が要求する権限で、**書いた本人が誤記を直すのは付く相手で変わらない**。他人のコメントには届かない——「自分が書いたものか」は 9.8 の PATCH が行を読んで判定する。
 
@@ -1503,7 +1506,8 @@ Codex では `transport=direct` と `transport=bridge` で手引きも分ける�
   "default": ["agent.run", "comment.create", "doc.view", "project.view", "ticket.assign",
               "ticket.create", "ticket.reference.edit", "ticket.self_edit",
               "ticket.transition", "ticket.view"],
-  "grantable": ["doc.edit", "ticket.actual_point.edit"]
+  "grantable": ["doc.edit", "ticket.actual_point.edit", "delegation.evaluate", "ticket.plan.edit",
+                "tag.edit", "sprint.manage", "schedule_baseline.create"]
 }
 ```
 
@@ -1514,7 +1518,7 @@ Codex では `transport=direct` と `transport=bridge` で手引きも分ける�
 
 **画面に既定スコープの写しを持たせないために在る。** 4.5.3 の `scopes` は絶対指定なので、画面が「既定に `doc.edit` を足す」を送るには既定の中身が要る。画面が写しを持つと、**権限を既定に足すたびに腐る。** 写しが古いと、**`doc.edit` つきで発行したトークンだけが足した権限を欠き**、エージェントが 403 を踏むまで誰も気づかない。クライアント種別（4.5.7）とロールの表示名（7.1）を写しからサーバへ寄せたのと同じ形である。
 
-**ページネーションも `ETag` も持たない**（4.5.7 と同じ）。**トークンが実際に持つ権限は所有者との積**なので（4.5.3）、ここに並ぶ権限がすべて付くとは限らない。
+**ページネーションも `ETag` も持たない**（4.5.7 と同じ）。**`grantable` は所有者を問わない一覧である。** 4.5.3 は所有者がエージェントのプロジェクトで持つものだけを受けるので、画面は自分のプロジェクトの権限（`GET /me` のメンバーシップ）と突き合わせて、出す選択肢を絞る（`GuiDesign.md` 5.8.2）。
 
 **採らなかった案**
 
@@ -3282,7 +3286,7 @@ ETag: W/"tkt-a3f19c2b-48-1723372992000000000-lnk-12-9f3a6c01d24e7b58"
 
 **必要権限**：`ticket.edit` または `ticket.plan.edit`
 
-`ticket.plan.edit` のみの呼び出し元とエージェントは、同じ親・段の中で順序だけを変更できる。`staged`・`parent_seq` の指定は422。`first`・`last` は同じ親・段の先頭・末尾を指す。スプリントへの所属を変えない。委任の制約は `Design.md` 8.5.7 に従う。
+`ticket.plan.edit` のみの呼び出し元とエージェントは、計画の経路を通る。`staged` と `parent_seq: null` も指定できる（pb-384）。**基準（`after_seq` / `before_seq`）は移動先の親・段のチケットに限り**、違えば `422`。`first`・`last` は移動先の親・段の先頭・末尾を指す。**スプリントへの所属は、`staged` を指定したときだけ 9.12.3 に従って変わる**——段の中の並べ替えだけでは変えない。委任の制約は `Design.md` 8.5.7 に従い、**エージェントは委任の範囲内のチケットの親を外せない**（`403`。委任の根を除く。外すと承認された計画の範囲から抜けるため）。
 
 バックログのドラッグ&ドロップによる並べ替えと、メニュー・複数選択によるオンステージ移動（`GuiDesign.md` 5.4、pb-272）。
 
@@ -3344,7 +3348,7 @@ ETag: W/"tkt-a3f19c2b-48-1723372992000000000-lnk-12-9f3a6c01d24e7b58"
 
 **`parent_seq: null` と `staged` は同時に送ってよい。** 同じトランザクションで確定するので、片方だけ成功する状態は生まれない。**段に置けるかの判定（9.4.1 の `not_stageable`）は、親を外した後の状態で行う**——外せばトップレベルになるので、外す前の親を見て弾いてはならない。
 
-**`ticket.edit` で足りる。** 親の付け替えは 9.5.2 も `ticket.edit` なので、権限の要求は変わらない。
+**`ticket.edit` か `ticket.plan.edit` で足りる。** ルートにするのは位置と同時に決まる計画の一部である（9.4）。別の親の下へ移すのは 9.5.2 の `PATCH` で、`ticket.plan.edit` だけでは通らない。
 
 ### 9.3.1 予定日時（`start_at` / `due_at` / `all_day`）
 
@@ -3415,7 +3419,7 @@ readinessスコア」を挙げ、`Requirements.md` 10.8.6 の `/pb-implement` �
 
 ### 9.5.2 `PATCH`
 
-**必要権限**：`ticket.edit` または `ticket.self_edit`。`ticket.plan.edit` だけを持つ場合は `start_at`・`due_at`・`all_day`・`no_overlap`・`start_pinned`・`due_pinned` のみ変更できる（時間重複チェックとアンカーは予定の一部である）。ただし `assignee_id` / `working_agent_id` を変える場合は `ticket.assign` も必要
+**必要権限**：`ticket.edit` または `ticket.self_edit`。`ticket.plan.edit` だけを持つ場合は `start_at`・`due_at`・`all_day`・`no_overlap`・`start_pinned`・`due_pinned` のみ変更できる（時間重複チェックとアンカーは予定の一部である）。**`ticket.self_edit` と `ticket.plan.edit` を両方持つなら、`no_overlap`・`start_pinned`・`due_pinned` も変更できる**（pb-384。エージェントは既定で `ticket.self_edit` を持つため）。ただし `assignee_id` / `working_agent_id` を変える場合は `ticket.assign` も必要
 
 **`ticket.self_edit` でも通る**（0029）。ただし**開けるのは下の絞り込んだ集合だけ**で、それ以外の項目を送ると `403` になる。**エージェントに渡す権限であり、自分の縛りを緩められては意味がない**（`DbDesign.md` 6.13）。
 
@@ -3423,7 +3427,7 @@ readinessスコア」を挙げ、`Requirements.md` 10.8.6 の `/pb-implement` �
 |---|---|
 | `title` `body_md` `priority` `parent_seq` `assignee_id` `tag_ids` `estimate_point` `estimate_hours` `start_at` `due_at` `all_day` | **`type`** `execution_mode` `readiness` `readiness_note` `scope` `working_agent_id` `actual_hours` **`no_overlap` `start_pinned` `due_pinned`** |
 
-**時間重複チェックとアンカーを `ticket.self_edit` で開けない**。どちらも人が置く連鎖のずらしの縛りで、**エージェントが書き換えると、人の連鎖の結果が変わる**——`scope` を開けないのと同じ理由である。
+**時間重複チェックとアンカーを `ticket.self_edit` だけでは開けない**。どちらも連鎖のずらしの縛りで、**書き換えると連鎖の結果が変わる**。計画を任された側（`ticket.plan.edit`）だけが書く。
 
 **`type` は `ticket.edit` を持つ人だけが変えられる**。**種別の切り替えは盤面の見え方を変える**——タスクをエピックへ変えると、その行はバックログから消えてフィルタの選択肢になる（`GuiDesign.md` 5.4）。
 
@@ -4233,7 +4237,8 @@ PATCH|DELETE /api/v1/projects/:key/tags/:id
 | メソッド | 必要権限 |
 |---|---|
 | `GET` | `ticket.view` |
-| `POST` / `PATCH` / `DELETE` | **`project.edit`** |
+| `POST` / `PATCH` | **`project.edit` か `tag.edit`** |
+| `DELETE` | **`project.edit`** |
 
 ```json
 {
@@ -4271,7 +4276,7 @@ PATCH|DELETE /api/v1/projects/:key/tags/:id
 
 **タグは「チケットの横断的な分類」を担う。** 「どの大きな仕事の一部か」は親子関係（`parent_seq`）が答え、「どういう性質の仕事か」はタグが答える。1つのチケットは親を1つしか持てないが、タグは複数持てる。この2軸の分離が、`Requirements.md` 2章の「アジャイル/ウォーターフォール/ハイブリッドを単一の体系で扱う」を支える。
 
-**権限を増やさない。** タグの定義は「プロジェクトの分類軸を決める」行為であり `project.edit`、チケットへの付与は「チケットの属性を変える」行為であり `ticket.edit`（9.5.2 の `tag_ids`）で足りる。**既存権限の内側に収まるものでカタログを増やさない。** 10章の `doc.view` / `doc.edit` は逆に足した側だが、**あちらは新しい資源そのもの**であり、タグのように既存資源の属性ではない。この線引きが `Design.md` 付録A の「粒度は確定」の意味である。
+**タグの作成・変更は `tag.edit` でも通す**（pb-384）。タグの定義は「プロジェクトの分類軸を決める」行為で `project.edit` の内側にあるが、**`project.edit` はプロジェクト設定・暦・削除まで含み、エージェントに渡せない広さを持つ**。PM を支援するエージェントにタグの整理を任せるために切り出した（`Design.md` 6.5）。**削除は `project.edit` のまま**——使用中のタグを消すとチケットから外れ、戻せない。チケットへの付与は「チケットの属性を変える」行為であり、`ticket.edit`（9.5.2 の `tag_ids`）で足りる。
 
 **`ticket_count` を一覧に含める。** プロジェクト設定のタグタブ（`GuiDesign.md` 5.9）が削除時に「12件のチケットで使われています」を出す（設計原則：破壊的操作の確認、6.3）。
 
@@ -4291,7 +4296,8 @@ POST         /api/v1/projects/:key/sprints/:id/finish
 | メソッド | 必要権限 |
 |---|---|
 | `GET` | `ticket.view` |
-| `POST` / `PATCH` / `DELETE` / `start` / `finish` | **`project.edit`** |
+| `POST` / `PATCH` / `start` / `finish` | **`project.edit` か `sprint.manage`**（pb-384。PM を支援するエージェントに渡すための切り出し。9.11 と同じ理由） |
+| `DELETE` | **`project.edit`** |
 
 ```json
 {
@@ -4935,7 +4941,7 @@ GET /api/v1/projects/:key/agent-usage/runs
 | `POST /api/v1/projects/:key/tickets/:seq/reschedule` | `ticket.edit` / `ticket.self_edit` / `ticket.plan.edit` の**いずれか**（`PATCH` 9.5.2 と同じ OR） | 9.17.2 |
 | `GET /api/v1/projects/:key/schedule-baselines` | `ticket.view` | 9.17.3 |
 | `GET /api/v1/projects/:key/schedule-baselines/:id` | `ticket.view` | 9.17.3 |
-| `POST /api/v1/projects/:key/schedule-baselines` | **`project.edit`**（プロジェクト管理者以上） | 9.17.3 |
+| `POST /api/v1/projects/:key/schedule-baselines` | **`project.edit` か `schedule_baseline.create`**（pb-384） | 9.17.3 |
 | `DELETE /api/v1/projects/:key/schedule-baselines/:id` | **`project.edit`** | 9.17.3 |
 
 ### 9.17.1 連鎖のずらしの規則
@@ -5084,7 +5090,7 @@ If-Match: "4"
 
 #### `POST /api/v1/projects/:key/schedule-baselines`
 
-**必要権限**：`project.edit`
+**必要権限**：`project.edit` か `schedule_baseline.create`（pb-384。PM を支援するエージェントに渡すための切り出し。削除は `project.edit` のまま）
 
 ```json
 { "label": "当日朝" }

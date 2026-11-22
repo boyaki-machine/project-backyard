@@ -912,7 +912,16 @@ func TestUpdateMyAgentSkipsDuplicateCheckWhenKeyUnchanged(t *testing.T) {
 // issueWithScopes は scopes つきで発行し、応答を返す。
 func issueWithScopes(t *testing.T, body string) (*httptest.ResponseRecorder, *fakeQuerier) {
 	t.Helper()
+	return issueAsOwnerRole(t, "project_admin", agentGrantableScopes, body)
+}
+
+// issueAsOwnerRole は、所有者が demo で role を持ち、そのロールが perms を持つ状態で発行する
+// （所有者が持たない追加の権限は足せない。ApiDesign.md 4.5.3。pb-384）。
+func issueAsOwnerRole(t *testing.T, role string, perms []string, body string) (*httptest.ResponseRecorder, *fakeQuerier) {
+	t.Helper()
 	q := agentFake(t)
+	q.permissions[role] = append(append([]string{}, agentDefaultScopes...), perms...)
+	q.withProjectMember("demo", role)
 	rec := httptest.NewRecorder()
 	agentHandler(q).createMyAgentToken(rec, agentReq(http.MethodPost,
 		"/api/v1/me/agents/01AGENT0000000000000000000/tokens", body,
@@ -1196,5 +1205,64 @@ func TestDeleteMyAgentNotFoundWhenRaced(t *testing.T) {
 
 	if rec := deleteAgentReq(t, q); rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", rec.Code)
+	}
+}
+
+// TestCreateMyAgentTokenRejectsGrantOwnerLacks は、所有者がプロジェクトで持たない追加の権限を
+// 拒むことを見る（ApiDesign.md 4.5.3。pb-384）。一般メンバー配下のエージェントには PM を
+// 支援する権限を割り当てられない。**トークンは発行されない**（既存のトークンも失効しない）。
+func TestCreateMyAgentTokenRejectsGrantOwnerLacks(t *testing.T) {
+	for _, grant := range agentGrantableScopes {
+		t.Run(grant, func(t *testing.T) {
+			scopes, err := json.Marshal(append(append([]string{}, agentDefaultScopes...), grant))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec, q := issueAsOwnerRole(t, "project_member", nil, `{"expires_in_days":90,"scopes":`+string(scopes)+`}`)
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, want 422（本文: %s）", rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), `"code":"not_owned"`) || !strings.Contains(rec.Body.String(), grant) {
+				t.Errorf("本文に not_owned と %s が無い: %s", grant, rec.Body.String())
+			}
+			if slices.Contains(q.opLog, "CreateAccessToken") {
+				t.Errorf("拒んだのにトークンを作った: %v", q.opLog)
+			}
+		})
+	}
+}
+
+// TestCreateMyAgentTokenAcceptsPMSupportGrants は、所有者が持つ PM 支援の権限を足せることを見る。
+func TestCreateMyAgentTokenAcceptsPMSupportGrants(t *testing.T) {
+	grants := []string{"tag.edit", "sprint.manage", "schedule_baseline.create"}
+	scopes, err := json.Marshal(append(append([]string{}, agentDefaultScopes...), grants...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := issueAsOwnerRole(t, "project_admin", grants, `{"expires_in_days":90,"scopes":`+string(scopes)+`}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201（本文: %s）", rec.Code, rec.Body.String())
+	}
+	var got issuedAgentTokenJSON
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range grants {
+		if !slices.Contains(got.Scopes, g) {
+			t.Errorf("scopes に %s が無い: %v", g, got.Scopes)
+		}
+	}
+}
+
+// TestCreateMyAgentTokenDefaultScopesNeedNoOwnership は、既定だけなら所有者の権限を問わないことを見る。
+// 既定は所有者との積で効くので、一般メンバーの所有者でも既定のトークンは出せる。
+func TestCreateMyAgentTokenDefaultScopesNeedNoOwnership(t *testing.T) {
+	scopes, err := json.Marshal(agentDefaultScopes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := issueAsOwnerRole(t, "project_member", nil, `{"expires_in_days":90,"scopes":`+string(scopes)+`}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201（本文: %s）", rec.Code, rec.Body.String())
 	}
 }
