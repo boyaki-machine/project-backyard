@@ -248,30 +248,10 @@ async function save() {
         uiText("押さないまま300秒が過ぎると、元の設定へ戻ります。")
       : uiText("{value0}件の設定を保存しました。", { value0: payload.length })
   } catch (e: unknown) {
-    actionError.value = conflictOnDisablingDelegation(e) ?? asApiError(e)
+    actionError.value = asApiError(e)
   } finally {
     saving.value = false
   }
-}
-
-/**
- * 自律実行を無効にしようとして 409 が返ったときの文面（`ApiDesign.md` 11.2）。
- *
- * **サーバの文面（件数入り）は、共通のエラー処理が `conflict` の決まり文句へ差し替えて
- * しまう**（`api/client.ts`）。「再読み込みしてください」では次の一手を誤るので、
- * ここで分かっていることだけを書く。
- */
-function conflictOnDisablingDelegation(e: unknown): ApiError | null {
-  if (!(e instanceof ApiError) || e.status !== 409) return null
-  const disabling = changed.value.some(
-    (s) => s.key === 'delegation_enabled' && (draft.value[s.key] ?? s.default_value) !== 'true',
-  )
-  if (!disabling) return null
-  return new ApiError({
-    status: 409,
-    code: 'conflict',
-    message: uiText('終了していない自律実行があるため、無効にできません。取り下げるか完了させてから無効にしてください'),
-  })
 }
 
 /**

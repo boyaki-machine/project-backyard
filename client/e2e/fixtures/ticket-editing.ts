@@ -50,7 +50,7 @@ export async function mockEditingTicket(page: Page, locale: 'ja' | 'en', options
         await options.beforePatch?.()
         if (state.failures > 0) {
           state.failures--
-          return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'conflict', message: '保存を確認してください', details: [] } }) })
+          return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'conflict', message: '他の変更と競合しました。最新の状態を読み込んでからやり直してください', details: [] } }) })
         }
         Object.assign(item, body, { version: item.version + 1 })
       }

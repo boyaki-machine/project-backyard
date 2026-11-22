@@ -9,7 +9,7 @@
  * フィールドは snake_case のまま扱う（2.2）。変換層を挟まない。
  */
 import type { components } from './schema'
-import { uiText } from '../locales/ui'
+import { uiLocaleTag, uiText } from '../locales/ui'
 
 /**
  * API のベースパス（`ApiDesign.md` 2.1）。
@@ -139,22 +139,33 @@ async function toApiError(res: Response): Promise<ApiError> {
   })
 }
 
+/**
+ * サーバの**既定文言**（`server/internal/httpapi/apierr` の `messages`）の写し。
+ *
+ * **英語表示で、届いた文面がこの既定文言と一致したときだけ訳す**（`GuiDesign.md`「表示言語」）。
+ * サーバが `WithMessage` で上書きした具体的な理由（環境変数名・件数入りの 409、
+ * 委任の段階を載せた 403 など）は一致しないので、原文のまま出す——訳すために
+ * 「どこを直せばよいか」を捨てない。**日本語表示では照合せず、いつもサーバの文面を出す。**
+ *
+ * サーバ側の既定文言を直したら、ここも直す。ずれても、英語表示で日本語の原文が出るだけで
+ * 情報は失われない。
+ */
 const errorMessageSources: Partial<Record<ErrorCode, string>> = {
-  bad_request: 'リクエストの内容が正しくありません',
-  unauthenticated: 'ログインが必要です',
-  invalid_credentials: '認証情報が正しくありません',
+  bad_request: 'リクエストの形式が正しくありません',
+  unauthenticated: 'ログインしてください',
+  invalid_credentials: 'メールアドレスまたはパスワードが正しくありません',
   forbidden: 'この操作を行う権限がありません',
-  csrf_failed: '画面の有効期限が切れました。再読み込みしてください',
+  csrf_failed: 'セッションが無効です。画面を再読み込みしてからやり直してください',
   not_found: '対象が見つかりません',
-  method_not_allowed: 'この操作は利用できません',
-  conflict: 'ほかの変更と競合しました。再読み込みしてください',
-  already_exists: '同じ内容がすでに登録されています',
-  last_administrator: '最後の管理者は変更または削除できません',
-  self_modification_forbidden: '自分自身にはこの操作を行えません',
-  validation_failed: '入力内容を確認してください',
-  account_locked: 'アカウントがロックされています',
-  rate_limited: '操作が多すぎます。しばらく待ってから再試行してください',
-  internal_error: 'サーバでエラーが発生しました',
+  method_not_allowed: 'この操作は許可されていません',
+  conflict: '他の変更と競合しました。最新の状態を読み込んでからやり直してください',
+  already_exists: 'その値は既に使われています。別の値を指定してください',
+  last_administrator: '最後のアドミニストレータのため、この操作はできません',
+  self_modification_forbidden: '自分自身に対してこの操作はできません',
+  validation_failed: '入力内容に誤りがあります',
+  account_locked: 'ログインの失敗が続いたため、アカウントを一時的にロックしました。しばらくしてからやり直してください',
+  rate_limited: 'リクエストが多すぎます。しばらくしてからやり直してください',
+  internal_error: 'サーバ内部でエラーが発生しました',
 }
 
 const detailMessageSources: Record<string, string> = {
@@ -187,14 +198,25 @@ const detailMessageSources: Record<string, string> = {
   use_transition_endpoint: '状態変更操作を使用してください',
 }
 
-function localizedErrorMessage(code: ErrorCode, fallback: string): string {
-  const source = errorMessageSources[code]
-  return source ? uiText(source) : fallback
+/** 日本語表示か。サーバの文面は日本語なので、日本語表示では訳さずにそのまま出す */
+function serverTextIsDisplayLanguage(): boolean {
+  return uiLocaleTag() === 'ja-JP'
 }
 
-function localizedDetailMessage(code: string, fallback: string): string {
+function localizedErrorMessage(code: ErrorCode, serverMessage: string): string {
+  if (serverTextIsDisplayLanguage()) return serverMessage
+  const source = errorMessageSources[code]
+  return source === serverMessage ? uiText(source) : serverMessage
+}
+
+/**
+ * `details[].message` は既定文言を持たず、いつもサーバが書いた具体的な文面である。
+ * 日本語表示ではそのまま出し、英語表示ではコードから意味を訳す。
+ */
+function localizedDetailMessage(code: string, serverMessage: string): string {
+  if (serverTextIsDisplayLanguage()) return serverMessage
   const source = detailMessageSources[code]
-  return source ? uiText(source) : fallback
+  return source ? uiText(source) : serverMessage
 }
 
 /**

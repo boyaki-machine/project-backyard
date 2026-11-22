@@ -149,11 +149,11 @@ test('onstage block handles failure, retry, unknown statuses, zero and English',
   const sample = await response.json() as ProjectStats
   let fail = true
   await page.route('**/api/v1/projects/demo/stats', async route => {
-    if (fail) return route.fulfill({ status: 500, json: { error: { code: 'internal_error', message: 'Regression error' } } })
+    if (fail) return route.fulfill({ status: 500, json: { error: { code: 'internal_error', message: 'サーバ内部でエラーが発生しました' } } })
     return route.fulfill({ json: { ...sample, onstage: { by_category: { todo: 0, in_progress: 0, review: 0, done: 0 }, total: 1, unknown: 1 } } })
   })
   await page.goto('/p/demo')
-  await expect(page.locator('.dash-cards [role="alert"]')).toContainText('サーバでエラーが発生しました')
+  await expect(page.locator('.dash-cards [role="alert"]')).toContainText('サーバ内部でエラーが発生しました')
   fail = false
   await page.locator('.dash-cards .dash-retry').click()
   await expect(page.locator('.dash-cards')).toContainText('状態を分類できない1件')

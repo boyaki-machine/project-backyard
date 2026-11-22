@@ -71,7 +71,7 @@ async function setup(page: Page, opts: { delayMs?: number } = {}) {
         // 他の誰かの更新：タイムラインを出し、吸着を5分にした
         server.settings = { ...server.settings, views: { timeline: true }, timeline_snap_seconds: 300 }
         server.version += 1
-        return reply({ error: { code: 'conflict', message: '他のユーザーが先に更新しました', details: [] } }, 409)
+        return reply({ error: { code: 'conflict', message: '他の変更と競合しました。最新の状態を読み込んでからやり直してください', details: [] } }, 409)
       }
       if (body.name !== undefined) server.name = body.name
       if (body.settings !== undefined) server.settings = body.settings
@@ -176,7 +176,7 @@ test('保存に失敗したら画面の値をサーバの値に戻す。409 は�
   server.conflictNext = true
   await timelineBox(page).check()
   const alert = viewsBlock(page).getByRole('alert')
-  await expect(alert).toContainText('ほかの変更と競合しました')
+  await expect(alert).toContainText('他の変更と競合しました')
   // 保存されていない選択を残さない（手元のサーバの値＝タイムラインを出さない）
   await expect(timelineBox(page)).not.toBeChecked()
   await viewsBlock(page).screenshot({ path: test.info().outputPath('views-conflict.png') })
