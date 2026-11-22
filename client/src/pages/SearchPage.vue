@@ -1042,6 +1042,14 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
   padding: var(--pb-space-4) var(--pb-space-3);
 }
 
+/* **窓が 600px 未満なら、詳細を開いているときと同じ余白に詰める**（5.13「狭い窓」）。
+   左右 24px ずつの余白は、390px の窓ではタイトル列の幅の 4割に当たる */
+@media (max-width: 599px) {
+  .page-body {
+    padding: var(--pb-space-4) var(--pb-space-3);
+  }
+}
+
 /* ── 検索の条件 ─────────────────────────────────────────── */
 
 .search-conditions-toggle {
@@ -1267,6 +1275,21 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
   .search-priority-col,
   .search-due-col {
     display: none;
+  }
+}
+
+/* **一覧の幅が 600px 未満のときは、担当と完了日の列も出さない**（5.13「狭い窓」）。
+   ID・状態の固定幅だけでタイトル列の幅を食い、390px の窓ではタイトルが幅0になった。
+   残すのは ID・タイトル・状態——詳細を開いているときの一覧と同じ3列である */
+@container (max-width: 599px) {
+  .search-assignee-col,
+  .search-closed-col {
+    display: none;
+  }
+
+  /* 種別アイコンと `demo-373` 程度の ID が入る幅まで詰める。長いキーは末尾が省略される（全幅でも同じ） */
+  .search-id-col {
+    width: 120px;
   }
 }
 
