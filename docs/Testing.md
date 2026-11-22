@@ -293,11 +293,15 @@ print("全文掲載の合計:", sum(n for p, n in size.items() if p not in outli
 Makefile が `-C` でツールのモジュールと解析対象のモジュールを分けているのはこのためである。
 
 **標準ライブラリの脆弱性は「ビルドに使う Go」で決まる。** その版は `go.mod` の
-`toolchain` 行が固定しており（`server/go.mod` と `server/tools/go.mod`）、
-**`GOTOOLCHAIN=auto`（既定）の go コマンドが、手元の Go より新しければ自動で取ってくる**。
+`toolchain` 行が決める（`server/go.mod` と `server/tools/go.mod`）。**この行は下限である**——
+`GOTOOLCHAIN=auto`（既定）の go コマンドは、手元の Go が古ければ `toolchain` の版を自動で取ってくるが、
+新しければ手元の Go をそのまま使う。**配布物に入る版は、`make build` と native の `make release` が
+`GOTOOLCHAIN` で `toolchain` の版に固定している**（`Design.md` 4.5）。
 
 - **端末の Go を上げる必要はない。** `brew` の Go が古いままでも、`toolchain` が指す版で
   ビルドも試験も走る（初回だけダウンロード、以降はキャッシュ）
+- **端末の Go が `toolchain` より新しいと、`make test` と `make vuln-check` は手元の Go で走る。**
+  `make vuln-check` が照合する標準ライブラリは手元の版のものになる
 - **`deploy/Dockerfile` の `golang:` と揃えること。** ずれると、手元と Docker で
   違う版のバイナリができる
 - **標準ライブラリの脆弱性が出たら、Goモジュールの `toolchain` 行とDockerのビルド用イメージを揃えて更新する**（依存ライブラリなら `go get`）

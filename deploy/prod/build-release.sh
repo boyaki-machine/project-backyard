@@ -151,6 +151,11 @@ put_licenses() {
 # ── native─────────────────────────────────────────
 build_native() {
 	local exe=""
+	# **go.mod の toolchain の版でビルドする**（Makefile の GO_TOOLCHAIN と同じ）。toolchain 行は
+	# 下限でしかなく、手元の Go が新しければ手元のものが使われる。build-bridges.sh にも効く。
+	GOTOOLCHAIN=$(sed -n 's/^toolchain //p' "${repo_root}/server/go.mod")
+	[ -n "${GOTOOLCHAIN}" ] || { echo "エラー: server/go.mod から toolchain の版を読めない" >&2; exit 1; }
+	export GOTOOLCHAIN
 	if [ "${os}" = windows ]; then
 		exe=".exe"
 	fi

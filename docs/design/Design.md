@@ -553,7 +553,7 @@ native の一式、コンテナイメージには `darwin/arm64`、`windows/amd6
 | 対象 | 拾い方 |
 |---|---|
 | Go のモジュール | 配布する実行ファイル（`pb`・`pb-mcp-bridge`・`goose`）ごとに `go list -deps` で、**リンクされるもの**を拾う。OS で依存が変わりうるので、配布する3つの OS の和を取る。本文はモジュールの直下の LICENSE・NOTICE・PATENTS（`server/tools/notices`） |
-| Go の標準ライブラリ | ツールチェーンの `LICENSE`・`PATENTS` |
+| Go の標準ライブラリ | ツールチェーン（GOROOT）の `LICENSE`・`PATENTS`。**`LICENSE` が無ければ失敗する** |
 | npm のパッケージ | **バンドルに実際に入ったものだけ**を、Vite 8 の `build.license` で拾う（`client/scripts/npm-licenses.mjs`） |
 | ビルドの道具が注入するコード | `build.license` が数えない仮想モジュール（ID が `\0` で始まる）を集め、持ち主（vite・`@vitejs/plugin-vue`・rolldown）の LICENSE を足す。**持ち主を対応づけていない仮想モジュールが現れたら失敗する** |
 
@@ -566,6 +566,7 @@ native の一式、コンテナイメージには `darwin/arm64`、`windows/amd6
 | **Vite の LICENSE.md は先頭の節（Vite 自身の MIT）だけを載せる** | 後ろに続くのは Vite が内部に抱える依存のライセンスで、ビルド時に動くコードでありバンドルに入らない（約11万字） |
 | **PB 自身の著作権表示は `NOTICE` の2行（`Project Backyard` と `Copyright 2026 boyaki-machine`）に置き、`LICENSE` と同じく全 TARGET とイメージに同梱する** | Apache-2.0 の 4(d) により、`NOTICE` は再配布する人が残す対象になる。**残させるものなので短く保つ**（第三者の表示は `THIRD_PARTY_NOTICES.txt` に分ける）。README 8章にも同じ1行を書く |
 | **goose のビルドタグは `build-release.sh` から読み出す** | タグで goose の依存が変わる。正本を増やさない |
+| **`make build`・`make licenses`・`make licenses-check`・native の `make release` は、`server/go.mod` の `toolchain` の版で動かす**（`GOTOOLCHAIN` に渡す。版は `go.mod` から読み出し、Makefile に持たない） | `toolchain` 行は下限で、手元の Go が新しければ手元のものが使われる。それではバイナリに入る標準ライブラリと、表示に載せるその本文が端末次第になる。**公式配布のツールチェーンは GOROOT に `LICENSE` を持つ**が、Homebrew の Go は GOROOT の外に置く |
 | **画面からはユーザーメニューの版の行のリンクで読む**（`GuiDesign.md` 4.2） | 静的なテキストを別タブで開くだけで、画面を作らない |
 
 **`CGO_ENABLED=0` で静的バイナリになる。** pgx が pure Go 実装であるため C ライブラリに依存せず、`scratch` や distroless イメージで動作する。開発端末（arm64 macOS）から Linux/amd64 向けを出すのもフラグ指定のみで済む。
