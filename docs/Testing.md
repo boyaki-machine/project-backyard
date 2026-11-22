@@ -210,9 +210,11 @@
 
 ```bash
 curl -s --cacert <証明書> -H "Authorization: Bearer $PB_TOKEN_<接尾>" -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call",
        "params":{"name":"pb_get_context","arguments":{"seq":<番号>}}}' \
   https://<ホスト名>:8081/mcp/<key> \
+| sed -n 's/^data: //p' \
 | python3 -c '
 import sys,json,re
 t=json.load(sys.stdin)["result"]["content"][0]["text"]
@@ -230,6 +232,9 @@ print("全文掲載の合計:", sum(n for p, n in size.items() if p not in outli
 ```
 
 **`charter_versions` を渡さずに叩く。** 渡すと版が一致した文書の本文が省かれ、字数が測れない（`Design.md` 8.5.5）。
+
+**応答は SSE（`text/event-stream`）で、JSON は `data: ` の行に載る**（`Development.md` 12.3）。
+`sed` で取り出さずに `json.load` へ渡すと `JSONDecodeError` で落ちる。
 
 **TLS で動いているインスタンスは**、`https` と `--cacert` で叩く（証明書の渡し方は `Development.md` 14.2）。
 `http://` で叩くと 400 が返り、JSON を読めずに落ちる。

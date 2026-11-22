@@ -1195,19 +1195,28 @@ export PB_TOKEN_<接尾>=pb_agt_...     # ~/.zshrc か direnv
 **MCP クライアントを立てずに、`curl` で JSON-RPC を1往復できる。**
 実装を直したときの当たりを取るのはこちらが速い。
 
+**応答は SSE（`content-type: text/event-stream`）で返り、JSON は `data: ` の行に載る。**
+`Accept` ヘッダの有無にかかわらずこの形なので、`sed` で `data: ` の行を取り出してから読む
+（そのまま `json.tool` に渡すと `Expecting value` で落ちる）。`Accept` は MCP の仕様
+（Streamable HTTP）がクライアントに求める値を付ける。
+
 ```
 TOKEN=pb_agt_...   # 履歴に残したくないなら read -s TOKEN
 
 # ツールの一覧
 curl -s http://127.0.0.1:8080/mcp/demo \
   -H "Authorization: Bearer ${TOKEN}" -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -m json.tool
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
+| sed -n 's/^data: //p' | python3 -m json.tool
 
 # ツールを1つ呼ぶ
 curl -s http://127.0.0.1:8080/mcp/demo \
   -H "Authorization: Bearer ${TOKEN}" -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call",
-       "params":{"name":"pb_get_doc","arguments":{"path":"rules"}}}' | python3 -m json.tool
+       "params":{"name":"pb_get_doc","arguments":{"path":"rules"}}}' \
+| sed -n 's/^data: //p' | python3 -m json.tool
 ```
 
 **dev のトークンは画面から作れる**（`http://127.0.0.1:8080` → `/me/agents`）。
@@ -1221,7 +1230,7 @@ curl -s http://127.0.0.1:8080/mcp/demo \
 | `401 unauthenticated` | `PB_TOKEN` が空か、失効しているか、**所有者が無効化されている**（`Design.md` 6.5）。`/me/agents` で発行し直す |
 | `404 not_found` | URL のプロジェクトキーが、トークンのプロジェクトと違う（同 8.3）。`.mcp.json` の URL を見る |
 | `403 forbidden` がツールの結果に出る | トークンのスコープか所有者の権限が足りない（同 6.4.1）。`/me/agents` で発行時のスコープを見る |
-| `405 method_not_allowed` | `GET` で叩いている。**PB は `POST` だけを受ける**（SSE ストリームを持たない。同 8.4） |
+| `405 method_not_allowed` | `GET` で叩いている。**PB は `POST` だけを受ける**（`GET` で開く SSE ストリームを持たない。`POST` の応答は SSE の形で返る。同 8.4） |
 | ツールが1つも見えない | クライアントは接続時に一覧をキャッシュする。**クライアントを開き直す** |
 
 ## 12.5 手順外で気づいた問題を起票する
