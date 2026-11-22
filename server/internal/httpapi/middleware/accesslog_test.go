@@ -102,6 +102,8 @@ func TestAccessLogLevelByStatus(t *testing.T) {
 		{200, "INFO"},
 		{404, "INFO"},
 		{422, "INFO"},
+		// クライアントが取り消した要求（apierr.StatusClientClosedRequest）は不具合ではない
+		{499, "INFO"},
 		{500, "ERROR"},
 	}
 	for _, tt := range cases {

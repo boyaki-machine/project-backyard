@@ -14,6 +14,7 @@ package apierr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -273,6 +274,24 @@ func Write(w http.ResponseWriter, r *http.Request, e *Error) {
 
 	status := e.Status()
 
+	// **クライアントが要求を取り消したなら、サーバの不具合として記録しない**（Design.md 10.1）。
+	// ページを閉じた・遷移したなどで要求のコンテキストが取り消されると、DB の読み出しが
+	// 途中で打ち切られて 500 になる。応答はもう届かないので本文は書かず、ステータスだけを
+	// 499 にしてアクセスログに INFO で残す。**サーバ側の期限切れ（DeadlineExceeded）は
+	// 不具合の可能性があるので対象外**にし、これまでどおり 500・ERROR で出す。
+	if status >= http.StatusInternalServerError && errors.Is(r.Context().Err(), context.Canceled) {
+		slog.Info("クライアントが要求を取り消した",
+			slog.String("request_id", e.RequestID),
+			slog.String("code", string(e.Code)),
+			slog.Int("status", StatusClientClosedRequest),
+			slog.String("method", r.Method),
+			slog.String("path", r.URL.Path),
+			slog.String("cause", causeText(e)),
+		)
+		w.WriteHeader(StatusClientClosedRequest)
+		return
+	}
+
 	// 内部原因を持つものだけを別行で出す（Design.md 10.1 エラーログ）。
 	// ステータスとパスはアクセスログ側が1リクエスト1行で記録しているため、
 	// ここで出すのは応答本文に含められない情報がある場合に限る。
@@ -300,6 +319,20 @@ func Write(w http.ResponseWriter, r *http.Request, e *Error) {
 	w.WriteHeader(status)
 	// 応答本文の書き込み失敗（クライアント切断など）は回復手段がないため握りつぶす。
 	_ = json.NewEncoder(w).Encode(envelope{Error: e})
+}
+
+// StatusClientClosedRequest は、クライアントが応答を待たずに要求を取り消したことを表す。
+//
+// **HTTP の規格には無く、nginx の慣習に倣った値である**（Design.md 10.1）。応答としては
+// 届かないので、2.5.1 の表には載せない。アクセスログで取り消しを見分けるためだけに使う。
+const StatusClientClosedRequest = 499
+
+// causeText は取り消しの行に載せる原因を返す。内部原因が無ければ code を返す。
+func causeText(e *Error) string {
+	if e.cause != nil {
+		return e.cause.Error()
+	}
+	return string(e.Code)
 }
 
 // WriteCode は New(code) をそのまま Write する短縮形。
