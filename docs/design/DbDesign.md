@@ -2870,6 +2870,20 @@ users:
   - email: viewer@example.com
     display_name: 開発閲覧者
     system_role: operator
+  # e2e の全件実行用（Development.md 8.8）。Playwright のワーカーごとに1人を使い、
+  # アクターあたり 600回/分（ApiDesign.md 2.9）を分け合う。どのプロジェクトにも入れない。
+  - email: e2e-admin-1@example.com
+    display_name: e2e管理者1
+    system_role: administrator
+  - email: e2e-admin-2@example.com
+    display_name: e2e管理者2
+    system_role: administrator
+  - email: e2e-admin-3@example.com
+    display_name: e2e管理者3
+    system_role: administrator
+  - email: e2e-admin-4@example.com
+    display_name: e2e管理者4
+    system_role: administrator
 
 projects:
   - key: demo
@@ -2898,6 +2912,7 @@ projects:
 | `pm@example.com` | operator | project_admin | 管理セクションが出ない。プロジェクト設定が触れる |
 | `member@example.com` | operator | project_member | プロジェクト設定が触れない |
 | `viewer@example.com` | operator | project_viewer | 閲覧のみ |
+| `e2e-admin-1`〜`4@example.com` | administrator | — | **e2e の全件実行用**（`Development.md` 8.8）。ワーカーごとに1人を使い、アクターあたりの上限（`ApiDesign.md` 2.9）を分け合う |
 
 **プロジェクトロールのUIは構想だが、`project_member` テーブルは存在し `GET /me` の `projects[].role` に反映される**（`ApiDesign.md` 4.1）。したがってメニューの権限による出し分けの検証にそのまま使える。
 
