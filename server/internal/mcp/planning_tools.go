@@ -12,13 +12,10 @@ func planningTools() []tool {
 	seq := property{Type: "integer", Description: "プロジェクト内のチケット番号", Minimum: intPtr(1)}
 	lag := property{Type: "integer", Description: "依存の日数のずらし。負数も可", Minimum: intPtr(-365), Maximum: intPtr(365)}
 	lagSeconds := property{Type: "integer", Description: "1日未満の秒のずらし（例: 転換10分は600）。負数も可。実効のずらしは lag_days の暦日を足してから lag_seconds を足したもの", Minimum: intPtr(-86399), Maximum: intPtr(86399)}
-	readProps := map[string]property{}
-	for _, k := range []string{"parent", "tag", "status", "status_category", "priority", "assignee", "staged", "open", "sprint", "planned_from", "planned_to", "q"} {
-		readProps[k] = property{Type: "string", Description: "ガント一覧と同じ絞り込み。parentは親番号。staged/openは真偽値"}
-	}
-	readProps["staged"] = property{Type: "boolean", Description: "オンステージに絞る"}
-	readProps["open"] = property{Type: "boolean", Description: "trueで未完了、falseで完了に絞る"}
-	tools := []tool{{Name: "pb_get_planning_data", Description: "計画用にチケットの状態・順序・見積り・日程とFS/SS/FF/SF/blocksの依存を読む。本文を省く。最大5000件、totalとtruncatedで取りこぼしを示す。ticket.view が必要。", InputSchema: schema{Type: "object", Properties: readProps}, call: callPlanningData}}
+	// 絞り込みは 9.2.1 の view 以外すべて（ticket_filters.go。pb-375）。ページは持たない——
+	// view=gantt は上限5000件を1回で返し、ページで区切ると取得の途中の変更で行が抜ける（ApiDesign.md 9.2.6）。
+	readProps := ticketFilterProps()
+	tools := []tool{{Name: "pb_get_planning_data", Description: "計画用にチケットの状態・順序・見積り・日程とFS/SS/FF/SF/blocksの依存を読む。本文を省く。最大5000件、totalとtruncatedで取りこぼしを示す。絞り込みは pb_list_tasks と同じで、日時は時差を含む ISO8601 で渡す。ticket.view が必要。", InputSchema: schema{Type: "object", Properties: readProps}, call: callPlanningData}}
 	for _, op := range []struct {
 		name, method, description string
 		props                     map[string]property
@@ -231,24 +228,12 @@ func callPlanningData(h *Handler, r *http.Request, key string, args json.RawMess
 	if in["page"] != nil || in["per_page"] != nil {
 		return toolResult{}, newError(codeInvalidParams, "計画の取得ではページを指定せず、対象を絞ってください")
 	}
-	q := url.Values{"view": {"gantt"}}
-	for _, k := range []string{"parent", "tag", "status", "status_category", "priority", "assignee", "staged", "open", "sprint", "planned_from", "planned_to", "q"} {
-		if raw, ok := in[k]; ok {
-			var v string
-			if k == "staged" || k == "open" {
-				var b bool
-				if err := json.Unmarshal(raw, &b); err != nil {
-					return toolResult{}, newError(codeInvalidParams, k+"は真偽値で指定してください")
-				}
-				v = string(raw)
-			} else if err := json.Unmarshal(raw, &v); err != nil {
-				return toolResult{}, newError(codeInvalidParams, k+"は文字列で指定してください")
-			}
-			if v != "" {
-				q.Set(k, v)
-			}
-		}
+	// 絞り込みは pb_list_tasks と共有する（ticket_filters.go。pb-375）。view だけはここで決める。
+	q, rpcErr := ticketFilterQuery(r, in)
+	if rpcErr != nil {
+		return toolResult{}, rpcErr
 	}
+	q.Set("view", "gantt")
 	res, err := h.getREST(r, "/projects/"+url.PathEscape(key)+"/tickets", q)
 	if err != nil || !res.ok() {
 		return passThrough(r, res, err)

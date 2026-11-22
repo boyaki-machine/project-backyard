@@ -5804,7 +5804,7 @@ export interface components {
             token_prefix: string;
             /**
              * @description **このトークンが持つ権限キーの全部。** 要求で `scopes` を省けば
-             *     Design.md 6.5 の既定10件、送ればその並びがそのまま入る。
+             *     Design.md 6.5 の既定11件、送ればその並びがそのまま入る。
              *     `ticket.close` は許可リストの外なので
              *     決して含まれない。
              *
@@ -5882,12 +5882,12 @@ export interface components {
              */
             expires_in_days: number;
             /**
-             * @description 省略可。**省略すると Design.md 6.5 の既定10件**
+             * @description 省略可。**省略すると Design.md 6.5 の既定11件**
              *     （`agent.run` `comment.create` `doc.view` `project.view`
              *     `ticket.assign` `ticket.create` `ticket.reference.edit`
              *     `ticket.self_edit` `ticket.transition` `ticket.view`）。
              *
-             *     渡すときは**許可リストの中だけ**——既定10件に `doc.edit` を加えた
+             *     渡すときは**許可リストの中だけ**——既定11件に `doc.edit` を加えた
              *     11件である。それ以外のキーは 422。`ticket.close` は許可リストにも
              *     入れない（Design.md 6.5 の禁止。ワークフローの
              *     `is_agent_reachable=false` でも担保される）。
@@ -13825,6 +13825,8 @@ export interface operations {
                 /** @description **`created_at` のみ**（9.8）。他の値は 422。 */
                 sort?: "created_at";
                 order?: "asc" | "desc";
+                /** @description 種類で絞る。カンマ区切りで複数指定すると OR。discussion / decision / artifact / caveat / reference / progress 以外は 422（9.8）。 */
+                kind?: string;
             };
             header?: never;
             path: {

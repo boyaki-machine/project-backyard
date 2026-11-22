@@ -129,6 +129,11 @@ func validateAgentEnvSuffix(v string) (string, *apierr.Detail) {
 // readiness / scope まで開けるので、**エージェントが自分の縛りを緩められる**
 // （DbDesign.md 6.13）。
 //
+// **comment.edit_own も入れる**（pb-375）。pb_update_note が要求する権限で、
+// **自分が書いたコメントの誤記を直すのは書いた本人の通常の仕事**である。
+// 「自分が書いたものか」は REST が行を読んで判定する（comments.go）ので、
+// 所有者や他の参加者のコメントには届かない。
+//
 // **既に発行済みのトークンには入らない。** scopes は access_token の jsonb 列として
 // 発行時に固定されるので（0002）、既定を増やしても遡って効かない。使うには
 // トークンを発行し直す（4.5.3 の「有効なトークンは1件につき1本」）。
@@ -138,6 +143,7 @@ func validateAgentEnvSuffix(v string) (string, *apierr.Detail) {
 var agentDefaultScopes = []string{
 	"agent.run",
 	"comment.create",
+	"comment.edit_own",
 	"doc.view",
 	"project.view",
 	"ticket.assign",
@@ -187,7 +193,7 @@ func agentAllowedScopes() map[string]bool {
 
 // resolveAgentScopes は 4.5.3 の scopes を検証して並べ替える。
 //
-// **省略（nil）は既定8件。** 空配列 [] は「絞り込みなし」ではなく**空のスコープ**
+// **省略（nil）は既定11件。** 空配列 [] は「絞り込みなし」ではなく**空のスコープ**
 // として扱い、422 で弾く——4.4.2 の個人トークンは [] を「絞り込みなし」と
 // 定めており（本人の全権が乗る）、エージェントで同じ意味に取ると
 // **既定より広いトークンが黙って出る**。語彙が同じで意味が逆になる欄は作らない。
@@ -1000,7 +1006,7 @@ func (h *handler) updateMyAgent(w http.ResponseWriter, r *http.Request) {
 
 type createAgentTokenRequest struct {
 	ExpiresInDays *int `json:"expires_in_days"`
-	// Scopes は省略可（ApiDesign.md 4.5.3。手順26a）。省略すると既定8件。
+	// Scopes は省略可（ApiDesign.md 4.5.3。手順26a）。省略すると既定11件。
 	Scopes []string `json:"scopes"`
 }
 
