@@ -315,22 +315,6 @@ func (q *Queries) GetLiveWorkPointInputs(ctx context.Context, ticketID string) (
 	return items, nil
 }
 
-const getOpenWorkSession = `-- name: GetOpenWorkSession :one
-SELECT id FROM work_session WHERE project_id= $1 AND actor_id= $2 AND state <> 'finished'
-`
-
-type GetOpenWorkSessionParams struct {
-	ProjectID string
-	ActorID   string
-}
-
-func (q *Queries) GetOpenWorkSession(ctx context.Context, arg GetOpenWorkSessionParams) (string, error) {
-	row := q.db.QueryRow(ctx, getOpenWorkSession, arg.ProjectID, arg.ActorID)
-	var id string
-	err := row.Scan(&id)
-	return id, err
-}
-
 const getTicketEffort = `-- name: GetTicketEffort :one
 SELECT t.actual_hours,t.actual_point,t.actual_point_version,
 COALESCE(e.manual_hours,t.actual_hours IS NOT NULL)::boolean AS manual_hours,
@@ -523,6 +507,26 @@ func (q *Queries) GetWorkTotals(ctx context.Context, ticketID string) (GetWorkTo
 	return i, err
 }
 
+const hasOtherOpenWorkOnTicket = `-- name: HasOtherOpenWorkOnTicket :one
+SELECT EXISTS(SELECT 1 FROM work_session s JOIN work_allocation a ON a.session_id=s.id
+WHERE a.ticket_id= $1 AND s.actor_id= $2 AND s.state<>'finished' AND s.id<> $3)
+`
+
+type HasOtherOpenWorkOnTicketParams struct {
+	TicketID  string
+	ActorID   string
+	SessionID string
+}
+
+// HasOtherOpenWorkOnTicket は、同じ実行者の別の開いた記録が、そのチケットへ配分しているかを返す。
+// 開いた記録はチケットごとに1件まで（Design.md 8.5.7。pb-374）。配分先も数え、二重計上を防ぐ。
+func (q *Queries) HasOtherOpenWorkOnTicket(ctx context.Context, arg HasOtherOpenWorkOnTicketParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOtherOpenWorkOnTicket, arg.TicketID, arg.ActorID, arg.SessionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasTicketOpenWork = `-- name: HasTicketOpenWork :one
 SELECT EXISTS(SELECT 1 FROM work_session s JOIN work_allocation a ON a.session_id=s.id
 WHERE a.ticket_id= $1 AND s.actor_id= $2 AND s.state<>'finished')
@@ -615,7 +619,7 @@ type ListOpenWorkSessionTicketsRow struct {
 
 // ListOpenWorkSessionTickets は自分の開いている記録と、その開始元のチケット番号を返す。
 // 案内に ID だけを出すと、別のチケットで開いた記録を今のチケットの計時と取り違える（pb-306）。
-// 委任の main は木の中で複数開ける（Design.md 8.5.7。pb-344）ので、すべてを開始の古い順に返す。
+// 開いた記録はチケットごとに1件ずつ同時に持てる（Design.md 8.5.7。pb-374）ので、すべてを開始の古い順に返す。
 func (q *Queries) ListOpenWorkSessionTickets(ctx context.Context, arg ListOpenWorkSessionTicketsParams) ([]ListOpenWorkSessionTicketsRow, error) {
 	rows, err := q.db.Query(ctx, listOpenWorkSessionTickets, arg.ProjectID, arg.ActorID)
 	if err != nil {

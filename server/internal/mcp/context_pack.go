@@ -1288,7 +1288,7 @@ func writeWorkInstructions(b *strings.Builder, t packTicket) {
 	p := t.WorkContext.Policy
 	fmt.Fprintf(b, "算出契約：%s、版 `%s`、運営ノート版 %d、時間の選択 `%s`、登録必須 %t。開始時に契約を固定する。設定不足・変更量欠測はPoint未算出となる。変更量はチケット全体の累積値をchange_metricsで報告し、取得元を添える。\n\n", p.Status, p.Version, p.DocumentVersion, p.TimeSource, p.RequireRegistration)
 	// **どのチケットの記録かを出す**（pb-306）。ID だけだと、別のチケットで開いた記録を
-	// 今のチケットの計時と取り違える。委任の main は木の中で複数開ける（pb-344）ので、全部を並べる。
+	// 今のチケットの計時と取り違える。チケットごとに1件ずつ同時に開ける（pb-374）ので、全部を並べる。
 	var opened []string
 	describe := func(id string, seq *int32) string {
 		if seq == nil {
@@ -1308,6 +1308,6 @@ func writeWorkInstructions(b *strings.Builder, t packTicket) {
 		opened = append(opened, describe(*t.WorkContext.OpenWorkID, t.WorkContext.OpenWorkSeq))
 	}
 	if len(opened) > 0 {
-		fmt.Fprintf(b, "自身の未終了作業：%s。pb_list_workで開始元を確認して継続するか、理由付きaction=abandonで未確認時間を加算せず終了する。同じチケットで新しいタイマーを重複開始しない（委任の main は、木の中の別のチケットなら同時に開ける）。\n\n", strings.Join(opened, "、"))
+		fmt.Fprintf(b, "自身の未終了作業：%s。pb_list_workで開始元を確認して継続するか、理由付きaction=abandonで未確認時間を加算せず終了する。同じチケットで新しいタイマーを重複開始しない（別のチケットなら同時に開ける）。\n\n", strings.Join(opened, "、"))
 	}
 }

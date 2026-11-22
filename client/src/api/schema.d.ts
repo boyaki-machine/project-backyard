@@ -81,7 +81,7 @@ export interface paths {
                             open_work_id: string | null;
                             /** @description 開いている記録の開始元のチケット番号。 */
                             open_work_seq: number | null;
-                            /** @description 自分の開いている記録すべて（開始の古い順）。委任のmainは木の中で複数開ける。 */
+                            /** @description 自分の開いている記録すべて（開始の古い順）。チケットごとに1件ずつ同時に開ける。 */
                             open_works: {
                                 id: string;
                                 /** @description 開始元のチケット番号 */
@@ -214,7 +214,7 @@ export interface paths {
         put?: never;
         /**
          * 共通作業タイマーを開始
-         * @description agent.run と ticket.transition が必要。Agentは所有者担当・委任境界を守る。同じPJ/Actorの開いた作業は1つ。
+         * @description agent.run と ticket.transition が必要。Agentは所有者担当・委任境界を守る。開いた作業はActorのチケットごとに1つ（配分先も含めて重ねない）。
          */
         post: {
             parameters: {
@@ -8719,7 +8719,7 @@ export interface components {
                 open_work_id: string | null;
                 /** @description 開いている記録の開始元のチケット番号。 */
                 open_work_seq: number | null;
-                /** @description 自分の開いている記録すべて（開始の古い順）。委任のmainは木の中で複数開ける。 */
+                /** @description 自分の開いている記録すべて（開始の古い順）。チケットごとに1件ずつ同時に開ける。 */
                 open_works: {
                     id: string;
                     /** @description 開始元のチケット番号 */

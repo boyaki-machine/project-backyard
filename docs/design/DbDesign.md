@@ -3987,7 +3987,7 @@ PB は `pb_app` で繋いでいる。**手順は `deploy/prod/MANUAL.md` にあ�
 
 ## 共通作業記録
 
-`work_session`はPJ・開始元チケット・実行者・実行時モデルと、running/waiting/finished、PB時刻、稼働/待機ミリ秒を保持する。reported_active_msは取得元付きの任意申告値、tokensは欠測を許す補助値である。1アクターはPJ内で同時に1件だけ開ける。`work_allocation`は同PJのチケットへの正のshareを保持し、APIで合計1と開始元を含むことを検証する。
+`work_session`はPJ・開始元チケット・実行者・実行時モデルと、running/waiting/finished、PB時刻、稼働/待機ミリ秒を保持する。reported_active_msは取得元付きの任意申告値、tokensは欠測を許す補助値である。1アクターはチケットごとに1件ずつ同時に開け、開いた記録どうしで配分先のチケットを重ねない（`Design.md` 8.5.7。判定はAPIで行い、索引では守らない）。`work_allocation`は同PJのチケットへの正のshareを保持し、APIで合計1と開始元を含むことを検証する。
 
 `work_event`はPJ・操作者・request_idを一意にし、正規化した要求のdigestと応答を保存する。同じ内容の再送は保存済み応答を返し、異なる内容は拒否する。訂正もイベントとして残る。`ticket_effort`は時間・Pointの手入力フラグを別々に持ち、自動更新を止める。既存の非NULL値は手入力として扱う。明示的な手入力は同値やNULLへの更新でも自動管理を解除する。
 

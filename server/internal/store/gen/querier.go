@@ -964,7 +964,6 @@ type Querier interface {
 	GetLiveWorkPointInputs(ctx context.Context, ticketID string) ([]GetLiveWorkPointInputsRow, error)
 	// GetMyNotification は1件を返す（4.8.3 の応答）。
 	GetMyNotification(ctx context.Context, arg GetMyNotificationParams) (GetMyNotificationRow, error)
-	GetOpenWorkSession(ctx context.Context, arg GetOpenWorkSessionParams) (string, error)
 	// GetParentForCascade は「子が動いたら親を進行中にする」で祖先をたどる1段ぶん
 	// （9.6）。子の id を渡すと、その親の seq とステータスのカテゴリが返る。
 	//
@@ -1159,6 +1158,9 @@ type Querier interface {
 	//
 	// **hearing（8.1 の8）は関門に数えない**（8.2「ヒアリングは止めない」）。
 	HasOpenConfirmation(ctx context.Context, delegationID string) (bool, error)
+	// HasOtherOpenWorkOnTicket は、同じ実行者の別の開いた記録が、そのチケットへ配分しているかを返す。
+	// 開いた記録はチケットごとに1件まで（Design.md 8.5.7。pb-374）。配分先も数え、二重計上を防ぐ。
+	HasOtherOpenWorkOnTicket(ctx context.Context, arg HasOtherOpenWorkOnTicketParams) (bool, error)
 	HasReportForRun(ctx context.Context, agentRunID string) (bool, error)
 	HasTicketOpenWork(ctx context.Context, arg HasTicketOpenWorkParams) (bool, error)
 	// 業務履歴（ApiDesign.md 9.1.1、DbDesign.md 6.8 の activity）。
@@ -1498,7 +1500,7 @@ type Querier interface {
 	ListOpenWorkForSweep(ctx context.Context, onlyID pgtype.Text) ([]ListOpenWorkForSweepRow, error)
 	// ListOpenWorkSessionTickets は自分の開いている記録と、その開始元のチケット番号を返す。
 	// 案内に ID だけを出すと、別のチケットで開いた記録を今のチケットの計時と取り違える（pb-306）。
-	// 委任の main は木の中で複数開ける（Design.md 8.5.7。pb-344）ので、すべてを開始の古い順に返す。
+	// 開いた記録はチケットごとに1件ずつ同時に持てる（Design.md 8.5.7。pb-374）ので、すべてを開始の古い順に返す。
 	ListOpenWorkSessionTickets(ctx context.Context, arg ListOpenWorkSessionTicketsParams) ([]ListOpenWorkSessionTicketsRow, error)
 	// ListOwnedAgentActorIDs は、その人が所有するエージェントを列挙する。
 	//

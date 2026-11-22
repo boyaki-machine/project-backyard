@@ -3586,8 +3586,8 @@ func (q *fakeQuerier) GetWorkPolicyDocument(context.Context, pgtype.Text) (gen.G
 func (q *fakeQuerier) HasTicketOpenWork(context.Context, gen.HasTicketOpenWorkParams) (bool, error) {
 	return false, nil
 }
-func (q *fakeQuerier) GetOpenWorkSession(context.Context, gen.GetOpenWorkSessionParams) (string, error) {
-	return "", pgx.ErrNoRows
+func (q *fakeQuerier) HasOtherOpenWorkOnTicket(context.Context, gen.HasOtherOpenWorkOnTicketParams) (bool, error) {
+	return false, nil
 }
 func (q *fakeQuerier) GetPausedDelegationRootForActor(context.Context, gen.GetPausedDelegationRootForActorParams) (int32, error) {
 	return 0, pgx.ErrNoRows
