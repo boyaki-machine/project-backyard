@@ -151,6 +151,7 @@ func TestDelegationMainClosesOutsideWorkIntegration(t *testing.T) {
 //
 // サブエージェントは main のトークンで動くので、子を並行して消化すると同じエージェントの記録が
 // 重なる。「PJ内1件」のままでは2件目が 409 で拒まれ、子に実績時間が入らなかった（#226）。
+// pb-374 で委任の有無によらずチケットごとに1件へ広げた（TestParallelWorkIntegration）。
 // 子ごとに記録を分けるので、合計の作業時間は壁時計の時間を超えうる。
 func TestDelegationMainParallelWorkIntegration(t *testing.T) {
 	url := os.Getenv("PB_TEST_DATABASE_URL")
