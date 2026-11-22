@@ -283,7 +283,8 @@ func TestToolsListReturnsReadAndWriteTools(t *testing.T) {
 	// ＋ コンテキストパック1件（手順27。/pb-implement が「契約を読む → 前提を読む」の
 	// 順で呼ぶので pb_get_task の直後）＋ write 7件（10.7.1 の開発フローの順。
 	// pb_update_ticket と pb_put_dod は起票したあと直すので pb_create_ticket の隣、
-	// pb_add_reference は「実装中に分かったことを書く」の隣＝作業の跡を積む位置。
+	// pb_add_reference は「実装中に分かったことを書く」の隣＝作業の跡を積む位置、
+	// pb_update_reference はその隣（積んだ跡を直す。pb-361）。
 	// pb_submit_plan は自律実行の main が計画の版を出す口、pb_submit_evaluation は
 	// 評価エージェントが計画・成果を評価する口、pb_raise_confirmation は main が
 	// 人への確認待ちを立てる口、pb_update_handoff は main が引き継ぎノートを更新する口
@@ -300,7 +301,7 @@ func TestToolsListReturnsReadAndWriteTools(t *testing.T) {
 		"pb_get_project", "pb_list_docs", "pb_get_doc", "pb_list_tags",
 		"pb_list_tasks", "pb_get_task", "pb_list_comments", "pb_get_context",
 		"pb_create_ticket", "pb_update_ticket", "pb_put_dod",
-		"pb_post_note", "pb_add_reference", "pb_submit_plan", "pb_submit_evaluation",
+		"pb_post_note", "pb_add_reference", "pb_update_reference", "pb_submit_plan", "pb_submit_evaluation",
 		"pb_raise_confirmation", "pb_update_handoff", "pb_record_metric",
 		"pb_create_doc", "pb_put_doc",
 		"pb_list_transitions", "pb_transition_task",

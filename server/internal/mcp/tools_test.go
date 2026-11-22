@@ -666,6 +666,109 @@ func TestAddReferenceRequiresSeq(t *testing.T) {
 	}
 }
 
+// ── pb_update_reference（Design.md 8.5.1。pb-361）─────────
+
+// TestUpdateReferencePatchesReference は 9.10.2 の PATCH を叩き、渡した欄だけを送ることを見る。
+func TestUpdateReferencePatchesReference(t *testing.T) {
+	rest := &fakeREST{status: http.StatusOK, body: `{"id":"01R1","kind":"code","commit_sha":"b2c3d4e"}`}
+	h := New(rest, "v0")
+
+	out := callTool1(t, h, toolCallBody("pb_update_reference",
+		`{"seq":31,"id":"01R1","commit_sha":"b2c3d4e","branch":""}`))
+
+	if rest.gotMethod != http.MethodPatch {
+		t.Errorf("メソッド = %q, want PATCH", rest.gotMethod)
+	}
+	if rest.gotPath != "/api/v1/projects/demo/tickets/31/references/01R1" {
+		t.Errorf("叩いた REST = %q", rest.gotPath)
+	}
+	var sent map[string]any
+	_ = json.Unmarshal([]byte(rest.gotBody), &sent)
+	if sent["commit_sha"] != "b2c3d4e" {
+		t.Errorf("commit_sha = %v（本文: %s）", sent["commit_sha"], rest.gotBody)
+	}
+	// **空文字は「空にする」として送る**（9.10.2 の PATCH が null と同じに読む）。
+	if v, ok := sent["branch"]; !ok || v != "" {
+		t.Errorf("branch の空文字が送られていない: %s", rest.gotBody)
+	}
+	// **渡していない欄は送らない。** 送ると REST が上書きする。
+	if _, ok := sent["repository"]; ok {
+		t.Errorf("repository を送っている（渡していない）: %s", rest.gotBody)
+	}
+	if out.IsError {
+		t.Errorf("成功のはずが isError: %s", out.Content[0].Text)
+	}
+}
+
+// TestUpdateReferenceOnlyOpensSummaryFields は url / label / note / kind / sort_order を
+// 送らないことを見る。
+//
+// **変更履歴（activity）の要約に載るのは repository / branch / commit_sha だけ**で、
+// それ以外を直しても履歴に残らない（ApiDesign.md 9.10.2）。エージェントの修正が
+// 必ず辿れるように、MCP の口は3欄に絞る（Design.md 8.5.1）。
+func TestUpdateReferenceOnlyOpensSummaryFields(t *testing.T) {
+	rest := &fakeREST{status: http.StatusOK, body: `{"id":"01R1"}`}
+	h := New(rest, "v0")
+
+	callTool1(t, h, toolCallBody("pb_update_reference",
+		`{"seq":31,"id":"01R1","commit_sha":"b2c3d4e","url":"https://example.com/x",
+		  "label":"x","note":"x","kind":"doc","sort_order":5}`))
+
+	if rest.calls != 1 {
+		t.Fatalf("REST の呼び出し = %d回, want 1（届いていなければ下の検査が空振りする）", rest.calls)
+	}
+	var sent map[string]any
+	_ = json.Unmarshal([]byte(rest.gotBody), &sent)
+	for _, k := range []string{"url", "label", "note", "kind", "sort_order"} {
+		if _, ok := sent[k]; ok {
+			t.Errorf("%s を送っている（口を開けていない欄）: %s", k, rest.gotBody)
+		}
+	}
+}
+
+// TestUpdateReferenceRejectsMissingArgs は seq / id / 直す欄が無い呼び出しを
+// REST へ送らずに弾くことを見る。
+//
+// **直す欄が1つも無い呼び出しは、送っても何も変わらない。** 呼んだ側が
+// 直したつもりになるのを防ぐ（Design.md 8.5.1）。
+func TestUpdateReferenceRejectsMissingArgs(t *testing.T) {
+	rest := &fakeREST{}
+	h := New(rest, "v0")
+
+	for _, args := range []string{
+		`{"id":"01R1","commit_sha":"a"}`,
+		`{"seq":31,"commit_sha":"a"}`,
+		`{"seq":31,"id":"  ","commit_sha":"a"}`,
+		`{"seq":31,"id":"01R1"}`,
+		`{"seq":31,"id":"01R1","label":"x"}`,
+	} {
+		res := decodeRPC(t, callMCP(t, h, agentPrincipal(), toolCallBody("pb_update_reference", args)))
+		if res.Error == nil || res.Error.Code != codeInvalidParams {
+			t.Errorf("args=%s のエラー = %+v, want %d", args, res.Error, codeInvalidParams)
+		}
+	}
+	if rest.calls != 0 {
+		t.Errorf("REST の呼び出し = %d回, want 0", rest.calls)
+	}
+}
+
+// TestUpdateReferencePassesRESTErrors は REST の 422 / 404 を isError で返すことを見る。
+//
+// **repository を空にする・doc の行に送るといった判定は REST に任せる**（8.1）。
+func TestUpdateReferencePassesRESTErrors(t *testing.T) {
+	for _, st := range []int{http.StatusUnprocessableEntity, http.StatusNotFound} {
+		rest := &fakeREST{status: st, body: `{"error":{"code":"x"}}`}
+		out := callTool1(t, New(rest, "v0"), toolCallBody("pb_update_reference",
+			`{"seq":31,"id":"01R1","repository":""}`))
+		if !out.IsError {
+			t.Errorf("REST の %d が isError で返っていない: %+v", st, out)
+		}
+		if rest.calls != 1 {
+			t.Errorf("REST の呼び出し = %d回, want 1", rest.calls)
+		}
+	}
+}
+
 // TestPutDocReadsVersionThenPatches は 2往復して If-Match を付けることを見る
 // （Design.md 8.5.1）。
 //

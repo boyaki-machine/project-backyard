@@ -4186,7 +4186,7 @@ PATCH|DELETE /api/v1/projects/:key/tickets/:seq/references/:id
 「このコミットを積んだ」を残していくため、1チケットに複数行が並ぶ
 （`Requirements.md` 10.6.1 の `artifacts` にあたる）。
 
-**書き手は、MCP の `pb_add_reference` を使うエージェントと、`/me/tokens` の API トークンを持つ
+**書き手は、MCP の `pb_add_reference`（直すのは `pb_update_reference`）を使うエージェントと、`/me/tokens` の API トークンを持つ
 クライアントである**（4.4）。画面は `code` の追加を持たず、表示と削除だけを行う
 （`GuiDesign.md` 5.5）——誤って積まれた行を人が始末できる必要があるためである。
 

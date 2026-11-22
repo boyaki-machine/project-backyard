@@ -1407,6 +1407,7 @@ go-webauthn v0.18 も拒否する。**`http://127.0.0.1:8080` で開いた画面
 | `pb_put_doc` | `PATCH /projects/:key/docs/*path` | **`doc.edit`** |
 | `pb_post_note` | `POST /projects/:key/tickets/:seq/comments` | `comment.create` |
 | `pb_add_reference` | `POST /projects/:key/tickets/:seq/references` | **`ticket.reference.edit`** |
+| `pb_update_reference` | `PATCH /projects/:key/tickets/:seq/references/:id` | **`ticket.reference.edit`** |
 | `pb_submit_plan` | `POST /projects/:key/tickets/:seq/plan`（`Delegation.md` 6章。pb-247） | `ticket.create`（+ main の身元確認） |
 | `pb_submit_evaluation` | `POST /projects/:key/tickets/:seq/evaluation`（`Delegation.md` 7章。pb-248） | **`delegation.evaluate`**（+ 評価エージェントの身元確認） |
 | `pb_raise_confirmation` | `POST /projects/:key/tickets/:seq/confirmation`（`Delegation.md` 8章。pb-249） | `ticket.create`（+ main の身元確認） |
@@ -1504,6 +1505,7 @@ SDK はリクエストごとにサーバを組み立てる関数を呼ぶので�
 | `pb_put_doc` | `path`, `body_md`, `change_reason?` | `GET` してから `PATCH /projects/:key/docs/*path` | **要点だけ**（`path` / `version` / `updated_at`） |
 | `pb_post_note` | `seq`, `body_md`, `kind?` | `POST /projects/:key/tickets/:seq/comments` | **要点だけ**（`id` / `kind` / `created_at`） |
 | `pb_add_reference` | `seq`, `repository`, `branch?`, `commit_sha?`, `url?`, `label?`, `note?`, `kind?` | `POST /projects/:key/tickets/:seq/references` | 9.10.2 の1件をそのまま |
+| `pb_update_reference` | `seq`, `id`, `repository?`, `branch?`, `commit_sha?`（**どれか1つは必須**） | `PATCH /projects/:key/tickets/:seq/references/:id` | 9.10.2 の1件をそのまま |
 | `pb_submit_plan` | `seq`, `skeleton`, `body_md`, `reason_md`, `scope?`, `declared_class?` | `POST /projects/:key/tickets/:seq/plan`（`Delegation.md` 6章） | 提出した計画の版をそのまま（`measured_class` / `status` を含む） |
 | `pb_submit_evaluation` | `seq`, `target_kind`, `verdict`, `findings`, `plan_version?`, `class_check?`, `tokens_used?` | `POST /projects/:key/tickets/:seq/evaluation`（`Delegation.md` 7章） | 作成した評価をそのまま（`round` を含む） |
 | `pb_raise_confirmation` | `seq`, `reason`, `question_md`, `options?` | `POST /projects/:key/tickets/:seq/confirmation`（`Delegation.md` 8章） | 立てた確認待ちをそのまま |
@@ -1590,7 +1592,15 @@ SDK はリクエストごとにサーバを組み立てる関数を呼ぶので�
 
 **`sort_order` は開けない。** 9.10.2 が省略時に末尾（現在の最大値 + 10）へ置き、6.12 が「並びは `sort_order` ではなく `created_at` が実質の軸」と述べている。**積む順がそのまま並びになるので、エージェントが決める値が無い。**
 
-**更新と削除の口は作らない。** 6.12 が「画面が持つのは**表示と削除**だけで、誤って積まれた行を人が始末できるようにする」と定めており、**エージェント側は追記専用**にする。積み間違いを人が消せる形を保つほうが、エージェントが自分の跡を消せることより価値がある。
+**削除の口は作らない。** 6.12 が「画面が持つのは**表示と削除**だけで、誤って積まれた行を人が始末できるようにする」と定めている。積み間違いを人が消せる形を保つほうが、エージェントが自分の跡を消せることより価値がある。
+
+#### `pb_update_reference` — 積んだ跡を直す
+
+**rebase や amend でコミット ID が変わると、積んだ跡が実物を指さなくなる。** 消して積み直す口はエージェントに無いので、**直す口だけを開ける**。叩くのは 9.10.2 の `PATCH` で、REST は変えていない。`id` は `pb_get_task` の `references[].id` から取る。
+
+**直せる欄は `repository` / `branch` / `commit_sha` の3つに絞る。** 9.10.2 は更新を変更履歴（`activity`）に旧値と新値の要約で残すが、`code` の要約はこの3欄でできており、**`url` / `label` / `note` だけを変えた更新は履歴に残らない。** 3欄に絞れば、**エージェントの修正は必ず後から辿れる**（誰がいつ何から何へ直したか）。
+
+**渡した欄だけを送る。** 空文字は 9.10.2 が「空にする」と読む（`repository` は空にできず 422）。**どの欄も渡さない呼び出しは MCP 層で弾く**——送っても何も変わらず、呼んだ側は直したつもりになる。`kind='doc'` の行に送ったときの扱いを含め、ほかの判定は REST に任せる。
 
 **読む口も作らない。** `pb_get_task` の応答（9.5.1）が `references` を実数で含むため、**既に読めている**。
 
