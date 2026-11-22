@@ -921,8 +921,8 @@ func writeTools() []tool {
 			Name: "pb_add_reference",
 			Description: "チケットに、作業の跡（リポジトリ・ブランチ・コミット）を1件積む。" +
 				"「このブランチで始めた」「このコミットを積んだ」を、次に同じ場所を触る人が" +
-				"辿れる形で残すために使う。**追記専用である**——積んだ行を直す・消す口は無く、" +
-				"誤って積んだものは人が画面から始末する。仕様書などの URL を指すときは kind に doc を渡す。",
+				"辿れる形で残すために使う。積んだ行のコミットIDなどは pb_update_reference で直せる。" +
+				"消す口は無く、誤って積んだものは人が画面から始末する。仕様書などの URL を指すときは kind に doc を渡す。",
 			InputSchema: schema{
 				Type: "object",
 				Properties: map[string]property{
@@ -942,6 +942,26 @@ func writeTools() []tool {
 				Required: []string{"seq"},
 			},
 			call: callAddReference,
+		},
+		{
+			Name: "pb_update_reference",
+			Description: "チケットに積んだ作業の跡（kind=code）のリポジトリ・ブランチ・コミットIDを直す。" +
+				"rebase や amend でコミットIDが変わったとき、積み間違えたときに使う。" +
+				"id は pb_get_task の references[].id を渡す。**渡した欄だけを変え**、空文字を渡すとその欄を空にする" +
+				"（repository は空にできない）。**変更前と変更後はチケットの変更履歴に残る。** " +
+				"削除の口は無い——誤って積んだ行は人が画面から始末する。",
+			InputSchema: schema{
+				Type: "object",
+				Properties: map[string]property{
+					"seq":        {Type: "integer", Description: "チケット番号（seq）", Minimum: intPtr(1)},
+					"id":         {Type: "string", Description: "直す参照の ID（pb_get_task の references[].id）"},
+					"repository": {Type: "string", Description: "リポジトリを識別する文字列。200文字まで"},
+					"branch":     {Type: "string", Description: "ブランチ名。255文字まで"},
+					"commit_sha": {Type: "string", Description: "コミットID。64文字まで。git rev-parse --short の短縮形でよい"},
+				},
+				Required: []string{"seq", "id"},
+			},
+			call: callUpdateReference,
 		},
 		{
 			Name: "pb_submit_plan",
@@ -1530,6 +1550,65 @@ func callAddReference(h *Handler, r *http.Request, key string, args json.RawMess
 		return toolResult{}, newError(codeInternalError, "本文の組み立てに失敗した: "+err.Error())
 	}
 	res, err := h.callREST(r, http.MethodPost, ticketPath(key, seq)+"/references", nil, raw, nil)
+	return passThrough(r, res, err)
+}
+
+// updateReferenceArgs は pb_update_reference の引数（Design.md 8.5.1。pb-361）。
+//
+// **欄はポインタで受ける。** 「渡さなかった」と「空文字を渡した（空にする）」を
+// 分けるためで、9.10.2 の PATCH が空文字を null と同じに扱う。
+type updateReferenceArgs struct {
+	Seq        flexInt `json:"seq"`
+	ID         string  `json:"id"`
+	Repository *string `json:"repository"`
+	Branch     *string `json:"branch"`
+	CommitSHA  *string `json:"commit_sha"`
+}
+
+// callUpdateReference は ticket_reference の1行を直す（ApiDesign.md 9.10.2 の PATCH）。
+//
+// **開けるのは repository / branch / commit_sha だけである**（Design.md 8.5.1）。
+// 9.10.2 が変更履歴（activity）に残す要約は「repository : branch : commit_sha」で、
+// url / label / note だけを変えた更新は履歴に残らない。**エージェントの修正が
+// 必ず後から辿れる**ように、要約に載る3欄に絞る。
+//
+// **削除の口は作らない。** 誤って積まれた行を人が始末する形（GuiDesign.md 5.5）を保つ。
+// 必要権限は pb_add_reference と同じ ticket.reference.edit で、kind=doc の行に
+// 送ったときの扱いも含めて、判定は REST に任せる（8.1）。
+func callUpdateReference(h *Handler, r *http.Request, key string, args json.RawMessage) (toolResult, *rpcError) {
+	var in updateReferenceArgs
+	if rpcErr := decodeArgs(args, &in); rpcErr != nil {
+		return toolResult{}, rpcErr
+	}
+	seq, rpcErr := requireSeq(in.Seq)
+	if rpcErr != nil {
+		return toolResult{}, rpcErr
+	}
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
+		return toolResult{}, newError(codeInvalidParams, "id は必須である（pb_get_task の references[].id）")
+	}
+
+	body := map[string]any{}
+	for k, v := range map[string]*string{
+		"repository": in.Repository,
+		"branch":     in.Branch,
+		"commit_sha": in.CommitSHA,
+	} {
+		if v != nil {
+			body[k] = *v
+		}
+	}
+	if len(body) == 0 {
+		return toolResult{}, newError(codeInvalidParams,
+			"repository / branch / commit_sha のどれかを渡すこと")
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return toolResult{}, newError(codeInternalError, "本文の組み立てに失敗した: "+err.Error())
+	}
+	res, err := h.callREST(r, http.MethodPatch,
+		ticketPath(key, seq)+"/references/"+url.PathEscape(id), nil, raw, nil)
 	return passThrough(r, res, err)
 }
 
