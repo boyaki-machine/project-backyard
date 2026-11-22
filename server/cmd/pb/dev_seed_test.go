@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,8 +19,9 @@ func TestLoadDevDataRepositoryFile(t *testing.T) {
 		t.Fatalf("定義ファイルを読めない: %v", err)
 	}
 
-	if len(data.Users) != 4 {
-		t.Errorf("デモアカウントは4件のはず（7.6.5）。実際は %d 件", len(data.Users))
+	// 権限を見分ける4件と、e2e 用の管理者4件（7.6.5）。
+	if len(data.Users) != 8 {
+		t.Errorf("デモアカウントは8件のはず（7.6.5）。実際は %d 件", len(data.Users))
 	}
 	if len(data.Projects) != 1 || data.Projects[0].Key != "demo" {
 		t.Fatalf("demo プロジェクトが定義されていない: %+v", data.Projects)
@@ -37,6 +39,14 @@ func TestLoadDevDataRepositoryFile(t *testing.T) {
 	for _, email := range []string{"pm@example.com", "member@example.com", "viewer@example.com"} {
 		if roles[email] != "operator" {
 			t.Errorf("%s は operator のはず。実際は %q", email, roles[email])
+		}
+	}
+	// e2e の全件実行がワーカーごとに使う管理者（Development.md 8.8、pb-367）。
+	// 欠けると client/e2e/fixtures/session.ts のログインが落ちる。
+	for i := 1; i <= 4; i++ {
+		email := fmt.Sprintf("e2e-admin-%d@example.com", i)
+		if roles[email] != "administrator" {
+			t.Errorf("%s は administrator のはず。実際は %q", email, roles[email])
 		}
 	}
 

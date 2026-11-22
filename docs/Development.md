@@ -145,7 +145,7 @@ make migrate   # goose で 0001〜 を適用する。前進のみ（DbDesign.md 
 
 ```
 make dev-reset   # DBを作り直して migrate → デモデータ投入（確認を求める）
-make dev-info    # URL と4アカウントを表示する
+make dev-info    # URL とデモアカウントを表示する
 ```
 
 デモを使わず管理者を1人だけ作る場合は `make admin-create`（対話。パスワードは2回入力する）。
@@ -339,6 +339,7 @@ lsof -nP -iTCP:8080 -sTCP:LISTEN                 # サーバが残っていな�
 | `pm@example.com` | operator | project_admin | 管理セクションが出ない。プロジェクト設定が触れる |
 | `member@example.com` | operator | project_member | プロジェクト設定が触れない |
 | `viewer@example.com` | operator | project_viewer | 閲覧のみ |
+| `e2e-admin-1`〜`4@example.com` | administrator | — | e2e の全件実行用（8.8）。手で使わない |
 
 **`admin@example.com` は `demo` のメンバーではない。** `pb dev seed` は**プロジェクトの作成者をメンバーとして登録しない**（`server/cmd/pb/dev_seed.go`）。登録するのは `POST /projects`（画面から作ったとき）だけで、そちらは作成者が `project_admin` になる（`ApiDesign.md` 5.2）。**この非対称を忘れると「管理者だが非メンバー」の前提を取り違える。`make dev-info` は定義ファイルを読むので、DB を引いた結果とは別物である。**
 
@@ -837,22 +838,23 @@ WebAuthn.clearCredentials {authenticatorId}                    ← やり直す�
 
 `client/e2e/` の spec は2種類ある。**API をモックして画面だけを見るもの**と、**実サーバに繋ぐもの**
 （ログインし、プロジェクトやエージェントを作って最後に消す）。**全件を1回で走らせるなら実サーバに向ける。**
-手元で約3分。
+手元で約2分（4並列）。
 
 ```
 make dev-reset    # 前の検証の残りを消す（8.4）。dev の DB を作り直すので、要らなければ省く
 make build        # 画面を embed する（gantt-excel は本番ビルドのチャンク名を見る）
 make run          # :8080。別の端末で
-cd client && PB_E2E_PASSWORD='<make dev-info の共通パスワード>' npx playwright test --workers=1 --retries=1
+cd client && PB_E2E_PASSWORD='<make dev-info の共通パスワード>' npx playwright test
 make clean-webui  # 終わったら embed 対象を戻す（7.1）
 ```
 
 | 前提 | 理由 |
 |---|---|
 | **接続先は既定の `http://127.0.0.1:8080`。** 変えるなら `PB_E2E_BASE_URL` | spec は Playwright の `baseURL` を使う |
-| **アカウントはデモの admin と pm**（`PB_E2E_EMAIL` / `PB_E2E_PM_EMAIL` で差し替えられる） | プロジェクトを作る spec は admin、demo の参加者が要る spec（エージェントの接続案内・アイコン）は pm |
+| **admin はワーカーごとに `e2e-admin-1`〜`4@example.com`、pm はデモの pm**（4.1。`PB_E2E_EMAIL` / `PB_E2E_PM_EMAIL` で差し替えられる） | プロジェクトを作る spec は admin、demo の参加者が要る spec（エージェントの接続案内・アイコン）は pm。**admin を分けるのは、アクターあたり 600回/分（`ApiDesign.md` 2.9）を分け合うため**——1人に集めると並列で 429 が出る。`PB_E2E_EMAIL` を渡すと全ワーカーがその1人を使うので、`--workers=1` と組む |
 | **ログインは `e2e/fixtures/session.ts` を通す** | アカウントごとに1回だけ画面からログインし、Cookie を使い回す。ログインは IP あたり 10回/分で、spec ごとに画面からログインすると 429 で落ちる |
-| **`--workers=1 --retries=1`** | 要求がほぼ admin 1人に集まり、アクターあたり 600回/分（`ApiDesign.md` 2.9）に並列では当たる。直列でも稀に当たるので1回だけ再試行する。**再試行で通ったものは flaky として別に報告される** |
+| **ワーカーは既定で4**（`playwright.config.ts`） | e2e 用の admin の人数と揃えてある。増やすと同じ admin を2ワーカーで分け合う。**admin の人数を変えるなら seed（`DbDesign.md` 7.6.5）と `E2E_ADMIN_COUNT`（`e2e/fixtures/session.ts`）を一緒に変える** |
+| **e2e 用の admin が DB にあること** | `make dev-reset` か `make dev-seed`（冪等）で入る。無いとログインで落ちる |
 | **`make psql` が動くこと**（repo の場所は `PB_DEV_ROOT`。既定は `client` の1つ上） | 後始末の一部を SQL で行う spec がある |
 
 **spec を足すときの約束。** どれも、破ると別の spec が落ちるか、黙ってスキップされる。
