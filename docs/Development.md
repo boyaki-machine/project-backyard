@@ -63,7 +63,7 @@
 |---|---|---|---|
 | コンテナランタイム | `docker info` | エラーにならない（起動している） | 付録 A.1 |
 | Go | `go version` | **`go1.26` 以上**（`Design.md` 3.1） | 付録 A.2 |
-| | | ↑ これは**入口の版**である。**実際にビルドへ使う版は `go.mod` の `toolchain` が固定**しており、手元がそれより古ければ **go コマンドが自動で取ってくる**（`GOTOOLCHAIN=auto`） | |
+| | | ↑ これは**入口の版**である。`go.mod` の `toolchain` は**下限**で、手元がそれより古ければ **go コマンドが自動で取ってくる**（`GOTOOLCHAIN=auto`）が、**新しければ手元の Go がそのまま使われる**。そこで **`make build` / `make licenses` / `make licenses-check` だけは Makefile が `GOTOOLCHAIN` に `toolchain` の版を渡して固定する**（`Design.md` 4.5） | |
 | Node.js / npm | `node -v && npm -v` | 表示される（client のビルドに必要） | 付録 A.3 |
 | Google Chrome | `ls "/Applications/Google Chrome.app"` | 存在する（**画面の動作確認（8章）に使うだけ。任意**） | 付録 A.4 |
 
