@@ -354,7 +354,7 @@ Vue 3 を使うことは確定。**自前の軽量実装で通している**。*
 | `/p/:key/backlog` | **バックログ**（5.4） | `ticket.view` | 実装済み |
 | `/p/:key/tickets` | **`/p/:key/backlog` へリダイレクト**（画面を持たない） | 不要 | 実装済み |
 | `/p/:key/tickets/:seq` | チケット詳細（**バックログか、チケット検索の右に開く**。2.2.1。**ガントとタイムラインでは本体の上に浮かせて開く**。5.14・5.15） | `ticket.view` | 実装済み |
-| `/p/:key/settings` | プロジェクト設定（一般／メンバー／タグ／スプリント） | `project.edit` | 実装済み |
+| `/p/:key/settings` | プロジェクト設定（一般／メンバー／タグ／スプリント） | `project.edit`・`project.planning.manage`・`project.membership.manage` のいずれか（オーナーと PM） | 実装済み |
 | `/p/:key/docs` | **プロジェクト文書（5.10）** | `doc.view` | 実装済み |
 | `/p/:key/docs/:path*` | 文書の本文（5.10） | `doc.view` | 実装済み |
 | `/admin/users` | アカウント/権限管理 | `user.manage` | 実装済み |
@@ -557,7 +557,7 @@ Vue 3 を使うことは確定。**自前の軽量実装で通している**。*
 | **ガント** | `ticket.view`、**かつプロジェクトの設定 `views.gantt` が `false` でない**（既定は出す。`DbDesign.md` 6.4） |
 | **タイムライン** | `ticket.view`、**かつ `views.timeline` が `true`**（既定は出さない） |
 | 進捗分析 | `project.view`（チケット個々を見ずに集計だけを読む画面のため） |
-| プロジェクト設定 | `project.edit`（プロジェクト管理者以上） |
+| プロジェクト設定 | `project.edit`・`project.planning.manage`・`project.membership.manage` のいずれか（オーナーと PM。5.9） |
 | 承認キュー | `proposal.review` |
 | Docs | `doc.view` |
 | 管理セクション | `user.manage` `auditlog.view` `system.settings` のいずれかを持つ場合にセクション見出しごと表示 |
@@ -3646,7 +3646,9 @@ ZIP には選択した1種類の実行ファイルだけが入り、選択した
 
 ## 5.9 プロジェクト設定 `/p/:key/settings`
 
-**必要権限**：`project.edit`（プロジェクト管理者以上。4.3 の出し分けと同じ）
+**必要権限**：`project.edit`・`project.planning.manage`・`project.membership.manage` のいずれか（オーナーと PM。4.3 の出し分けと同じ）
+
+**PM は一般タブを読むだけ**——基本情報・リポジトリ・表示するビューの入力と `[保存]` は `project.edit`（オーナー）を要し、持たなければ `disabled` で出す。メンバータブは `project.membership.manage`（5.9.2）、カレンダーの変更とタグ・スプリントの削除は `project.planning.manage`（`DbDesign.md` 6.36）で出し分ける。
 
 （本節は画面の遷移順では 5.5 の次に来るが、**節番号は末尾に採った。** 5.6〜5.8 を繰り下げると
 `ApiDesign.md`・`Design.md`・実装のルート定義にある参照が一斉にずれるためである。）
@@ -3655,7 +3657,7 @@ ZIP には選択した1種類の実行ファイルだけが入り、選択した
 
 **タグとスプリントは `ApiDesign.md` 9章の確定にともなって加わった**（5.9.4 / 5.9.5）。どちらも「プロジェクトの分類軸・区切りを決める」行為であり、個々のチケットではなくプロジェクト全体の語彙を決める点でワークフローと同じ性格を持つ。**運用（バーンダウンを含むスプリント管理、10章）とは別画面**であり、ここは定義だけを扱う。
 
-**タブはURLを持たない。** 3.2 のルーティング表が持つのは `/p/:key/settings` の1行だけであり、5.6 のタブ（ユーザー／ロールと権限）も同じ扱いである。**`/p/:key/settings/agents` だけが別ルートで、タブではなく独立したページである**（5.11。必要権限も `project.edit` ではなく `agent.register`）。
+**タブはURLを持たない。** 3.2 のルーティング表が持つのは `/p/:key/settings` の1行だけであり、5.6 のタブ（ユーザー／ロールと権限）も同じ扱いである。**`/p/:key/settings/agents` だけが別ルートで、タブではなく独立したページである**（5.11。必要権限も設定画面とは違い `agent.register`）。
 
 | 用途 | 呼ぶAPI |
 |---|---|
