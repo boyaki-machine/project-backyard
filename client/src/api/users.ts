@@ -218,16 +218,16 @@ export function resetUserPasskeys(id: string): Promise<void> {
 /**
  * プロジェクトメンバーシップの付与・変更（`ApiDesign.md` 6.8）。
  *
- * **追加と変更を兼ねる（冪等）。** 既にメンバーならロールを上書きし、
- * `joined_at` は最初の1回のまま動かない。応答は 6.3 の
- * `project_memberships[]` の要素と同形。
+ * **`roles` でそのプロジェクトのロールを丸ごと置き換える（冪等）。** 1人が複数を持てる。
+ * `joined_at` は最初の1回のまま動かない。応答は 6.3 の `project_memberships[]` の要素と同形。
+ * **この口には付与の上限が無い**（オペレータが PM を指定する口。`Design.md` 6.4.3）。
  */
 export function putMembership(
   id: string,
   projectKey: string,
-  role: string,
+  roles: string[],
 ): Promise<UserMembership> {
-  const body: MembershipRequest = { role }
+  const body: MembershipRequest = { roles }
   return api.put<UserMembership>(
     `/admin/users/${encodeURIComponent(id)}/memberships/${encodeURIComponent(projectKey)}`,
     body,

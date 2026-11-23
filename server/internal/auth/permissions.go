@@ -128,8 +128,9 @@ type ProjectAuthz struct {
 	Key string
 	// Status は project.status（active / archived）。
 	Status string
-	// RoleKey は project_member.role_key。**空文字は非メンバー**。
-	RoleKey string
+	// Roles は持つプロジェクトロール（project_member.role_key）。**空は非メンバー**。
+	// 1人が複数を持てる（DbDesign.md 6.36）。
+	Roles []string
 	// Reachable はメンバーとしてこのプロジェクトに届くか（所属していて、
 	// トークンがこのプロジェクトに触れてよい）。
 	//

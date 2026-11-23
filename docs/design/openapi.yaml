@@ -1895,7 +1895,7 @@ paths:
         （アドミニストレータのみ）。
 
         サーバ側は `project` 作成・`project_counter` 初期化・テンプレートからの
-        ワークフロー複製・**テンプレートからの文書複製**・作成者の `project_admin` 登録・
+        ワークフロー複製・**テンプレートからの文書複製**・作成者の `project_owner` 登録・
         `audit_log` への記録を**単一トランザクション**で行う。
 
         文書テンプレートは `template_key = 'default'` 固定で、入力フィールドを持たない
@@ -2152,6 +2152,136 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/projects/{key}/member-candidates:
+    parameters:
+      - $ref: '#/components/parameters/ProjectKey'
+    get:
+      tags: [projects]
+      summary: メンバーに加えられる人を探す
+      operationId: listMemberCandidates
+      description: |
+        有効な人間のユーザーで、まだこのプロジェクトに所属していない人を返す（ApiDesign.md 6.8.1）。
+        必要権限は `project.membership.manage`（プロジェクトの層）。**`q` は必須**——名簿を
+        丸ごと引けないようにするため。最大20件。
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: 表示名・メールの部分一致（1文字以上）。`%` と `_` は文字として扱う。
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: 候補。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberCandidateList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: プロジェクトが存在しない、または届かない（`not_found`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/projects/{key}/members/{actor_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectKey'
+      - name: actor_id
+        in: path
+        required: true
+        description: 人間のユーザーのアクター ID（ULID）。
+        schema:
+          type: string
+    put:
+      tags: [projects]
+      summary: メンバーのロールを付与・変更する
+      operationId: putProjectMember
+      description: |
+        プロジェクト側の所属の口（ApiDesign.md 6.8.1）。必要権限は `project.membership.manage`
+        （プロジェクトの層。オーナーと PM）。`roles` で持つロールを丸ごと置き換える。
+
+        **付与の上限を掛ける**（Design.md 6.4.3）。増えるロール・減るロールのそれぞれについて、
+        その権限が呼び出し元のこのプロジェクトでの実効権限に含まれなければ 403。
+        **`project_owner` を持つ呼び出し元は `project_evaluator` を付与・剥奪できる。**
+        監査は `role.change`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MembershipRequest'
+      responses:
+        '200':
+          description: 付与・変更後のメンバー（5.4 の `members[]` の1要素）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMember'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: |
+            権限不足・付与の上限（`forbidden`）または CSRF トークンの不一致（`csrf_failed`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: プロジェクトまたはユーザーが存在しない、届かない、人間ではない（`not_found`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [projects]
+      summary: メンバーをプロジェクトから外す
+      operationId: deleteProjectMember
+      description: |
+        持つロールをすべて外す（ApiDesign.md 6.8.1）。必要権限と付与の上限は PUT と同じ
+        （外すロールそれぞれに上限を掛ける）。**冪等**で、元から居なくても 204。
+      responses:
+        '204':
+          description: 外した（または元から居なかった）。本文は無い。
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: |
+            権限不足・付与の上限（`forbidden`）または CSRF トークンの不一致（`csrf_failed`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: プロジェクトまたはユーザーが存在しない、届かない（`not_found`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '429':
           $ref: '#/components/responses/RateLimited'
         '500':
@@ -3935,7 +4065,7 @@ paths:
         **必要権限は `ticket.delete`**。
 
         **「持たない人」が実在するチケット権限である**——持つのは `pb_administrator` と
-        `project_admin` だけである（migration 0010 / 0073）。
+        `project_owner` と `project_manager` だけである（migration 0010 / 0073 / 0074）。
 
         **子チケットは削除しない。** `ticket.parent_id` は `ON DELETE SET NULL` であり、
         子は親を失って表示上のトップレベルへ上がる。**この挙動を確認ダイアログに明示する**
@@ -4843,7 +4973,7 @@ paths:
       operationId: createDelegation
       description: |
         自律実行（Delegated）の委任を1件始める（Delegation.md 4章・12.2、
-        pb-246）。**必要権限は `delegation.manage`**（`project_admin` が持つ）。
+        pb-246）。**必要権限は `delegation.manage`**（オーナーと PM が持つ）。
 
         **`{seq}` は委任の根となるチケットを指す**（終了していない委任は
         1チケットにつき1件。取り下げた根では作り直せる。pb-281）。**根になれるのは、親を持たないか、
@@ -7040,16 +7170,15 @@ paths:
         ユーザーにプロジェクトロールを与える（ApiDesign.md 6.8）。必要権限は `project.membership.manage`。
         `GuiDesign.md` 5.6.2 の「プロジェクトごとの権限」ブロックに対応する。
 
-        **追加と変更を兼ねる（冪等）。** 既にメンバーならロールを上書きし、
-        `joined_at` は最初の1回のまま動かない。
+        **追加と変更を兼ねる（冪等）。** `roles` で持つロールを丸ごと置き換え、
+        残したロールの `joined_at` は動かさない。**付与の上限は掛けない**（pb_operator の保守の口）。
 
         ロールの妥当性はDB（`role.scope='project'`）に問い合わせる。
         メンバーシップは実効権限の第2層であるため、変更後に権限キャッシュを
         無効化する（Design.md 6.4.1 / 6.4.5）。監査は `role.change`
         （`target_type='project_member'`）。
 
-        **未実装の `POST /projects/:key/members` も同じ状態を変える。**
-        6.8 が定めるとおり、内部実装は共通の1関数に集約すること。
+        **プロジェクト側の口（6.8.1）も同じ状態を変える。** 内部実装は共通の1関数に集約する。
       requestBody:
         required: true
         content:
@@ -9202,7 +9331,7 @@ components:
 
             **追加の権限は、所有者がエージェントのプロジェクトで持つものだけを受ける**（pb-384）。
             持たないものを含めると 422（`details[].code = "not_owned"`）で、トークンは発行しない。
-            追加の7件はいずれも `pb_administrator` と `project_admin` だけが持つ。
+            追加の7件はいずれも `pb_administrator`・`project_owner`・`project_manager` だけが持つ。
 
     MfaChallenge:
       description: |
@@ -9716,7 +9845,7 @@ components:
 
     SessionProject:
       type: object
-      required: [id, key, name, role, permissions]
+      required: [id, key, name, roles, permissions]
       properties:
         id:
           type: string
@@ -9725,12 +9854,16 @@ components:
           examples: ['my-app']
         name:
           type: string
-        role:
-          description: プロジェクトロールのキー（DbDesign.md 7.3）。
-          type: string
-          examples: ['project_admin']
+        roles:
+          description: |
+            当該プロジェクトで持つロールのキー（`role.sort_order` の順）。1人が複数を持てる
+            （Design.md 6.4.3）。
+          type: array
+          items:
+            type: string
+          examples: [['project_owner', 'project_evaluator']]
         permissions:
-          description: 当該プロジェクトでの実効権限。
+          description: 当該プロジェクトでの実効権限（持つロールすべての和集合）。
           type: array
           items:
             type: string
@@ -9754,7 +9887,7 @@ components:
         key:
           description: ロールのキー（DbDesign.md 7.3）。
           type: string
-          examples: ['project_admin']
+          examples: ['project_owner']
         scope:
           description: |
             権限の効く範囲（Design.md 6.4.1 の三層構造）。`system` はインスタンス全体、
@@ -10141,7 +10274,7 @@ components:
         プロジェクトメンバーシップ1件（ApiDesign.md 6.3 の `project_memberships[]`）。
         6.8 の `PUT` もこの形を返す。
       type: object
-      required: [project_id, project_key, project_name, role, joined_at]
+      required: [project_id, project_key, project_name, roles, joined_at]
       properties:
         project_id:
           type: string
@@ -10149,13 +10282,15 @@ components:
           type: string
         project_name:
           type: string
-        role:
+        roles:
           description: |
-            プロジェクトロールのキー（`project_member.role_key`。
-            `project_admin` / `project_member` / `project_viewer`。DbDesign.md 7.3）。
-          type: string
+            当該プロジェクトで持つロールのキー（`role.sort_order` の順。DbDesign.md 6.36）。
+            1件以上。
+          type: array
+          items:
+            type: string
         joined_at:
-          description: '**ロールを変えても動かない。**'
+          description: '最初に参加した日。**ロールを変えても動かない。**'
           type: integer
           format: int64
 
@@ -10253,17 +10388,45 @@ components:
           type: string
 
     MembershipRequest:
-      description: プロジェクトメンバーシップの付与・変更（ApiDesign.md 6.8）。
+      description: |
+        プロジェクトメンバーシップの付与・変更（ApiDesign.md 6.8 / 6.8.1）。
+        **`roles` はそのプロジェクトで持つロールの全体で、丸ごと置き換える。**
       type: object
-      required: [role]
+      additionalProperties: false
+      required: [roles]
       properties:
-        role:
+        roles:
           description: |
-            プロジェクトロールのキー。妥当性はDB（`role.scope='project'`）に
+            プロジェクトロールのキー（1件以上）。妥当性はDB（`role.scope='project'`）に
             問い合わせるため、ここでは列挙しない——`enum` に書き写すと
-            DbDesign.md 7.3 のシードと二重管理になる。
+            DbDesign.md 7.3 / 6.36 のシードと二重管理になる。空配列は 422（外すのは DELETE）。
+          type: array
+          minItems: 1
+          items:
+            type: string
+          examples: [['project_member']]
+
+    MemberCandidate:
+      description: メンバーに加えられる人（ApiDesign.md 6.8.1）。
+      type: object
+      required: [id, display_name, email]
+      properties:
+        id:
           type: string
-          examples: ['project_admin']
+        display_name:
+          type: string
+        email:
+          type: string
+
+    MemberCandidateList:
+      description: 最大20件。ページネーションも ETag も持たない（ApiDesign.md 6.8.1）。
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberCandidate'
 
     ProjectList:
       description: 一覧の共通エンベロープ（ApiDesign.md 2.6）。
@@ -10288,7 +10451,7 @@ components:
       type: object
       required:
         [id, key, name, description, status, ticket_count, closed_count, progress,
-         my_role, updated_at]
+         my_roles, updated_at]
       properties:
         id:
           type: string
@@ -10313,12 +10476,14 @@ components:
             `ticket_count = 0` のときは `0`（null にしない。ApiDesign.md 5.1）。
           type: number
           examples: [0.75]
-        my_role:
+        my_roles:
           description: |
-            当該プロジェクトでのプロジェクトロール。
-            **メンバーでないアドミニストレータでは null**（5.1 の「管理者は全件」で返る行）。
-          type: [string, 'null']
-          examples: ['project_admin']
+            当該プロジェクトで持つロール（`role.sort_order` の順）。
+            **所属しない行では空配列**（5.1 の「全件が見える人」で返る行）。
+          type: array
+          items:
+            type: string
+          examples: [['project_owner']]
         updated_at:
           type: integer
           format: int64
@@ -10399,7 +10564,7 @@ components:
         GETで配置手順の版を確認したときだけworkflow_versionとwarningを追加する。
       type: object
       required:
-        [id, key, name, description, status, timezone, workflow, members, my_role,
+        [id, key, name, description, status, timezone, workflow, members, my_roles,
          my_permissions, settings, version, created_at, updated_at]
       properties:
         id:
@@ -10425,11 +10590,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProjectMember'
-        my_role:
+        my_roles:
           description: |
-            メンバーでないアドミニストレータでは null。
+            メンバーでないアドミニストレータでは空配列。
             **エージェントのトークンでは所有者のロールが出る**（委譲。Design.md 6.5）。
-          type: [string, 'null']
+          type: array
+          items:
+            type: string
         my_permissions:
           description: |
             当該プロジェクトでの実効権限
@@ -10628,7 +10795,7 @@ components:
 
     ProjectMember:
       type: object
-      required: [actor_id, kind, display_name, email, role, joined_at]
+      required: [actor_id, kind, display_name, email, roles, joined_at]
       properties:
         actor_id:
           type: string
@@ -10644,10 +10811,15 @@ components:
             `app_user` の行を持たないため null**。キーは常に返す。
           type: [string, 'null']
           examples: ['tanaka@example.com']
-        role:
-          type: string
-          examples: ['project_admin']
+        roles:
+          description: |
+            持つロールすべて（`role.sort_order` の順）。**評価者も出す**（ApiDesign.md 5.4）。
+          type: array
+          items:
+            type: string
+          examples: [['project_owner', 'project_evaluator']]
         joined_at:
+          description: 最初に参加した日。
           type: integer
           format: int64
 

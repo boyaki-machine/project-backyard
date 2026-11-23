@@ -12,7 +12,7 @@ async function setup(page: Page, locale: 'ja' | 'en', theme: 'light' | 'dark', t
       actor: { id: 'test-admin', kind: 'user', display_name: 'Test User', email: 'test@example.com',
         system_role: 'pb_administrator', locale, timezone: 'Asia/Tokyo', theme, hue: 'blue', must_change_password: false },
       permissions: ['project.view', 'user.manage', 'auditlog.view', 'system.settings'],
-      projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions }], expires_at: 4070908800000,
+      projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions }], expires_at: 4070908800000,
     }
     if (path === '/api/v1/projects/demo') body = {
       key: 'demo', name: 'Demo', description: null, status: 'active', timezone: 'Asia/Tokyo', version: 1,

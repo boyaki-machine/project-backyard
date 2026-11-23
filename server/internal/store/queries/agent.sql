@@ -266,8 +266,8 @@ SELECT EXISTS (
 -- name: FindMyProjectByKey :one
 SELECT p.id, p.key, p.name
 FROM project p
-JOIN project_member pm ON pm.project_id = p.id AND pm.actor_id = @actor_id
-WHERE p.key = @project_key;
+WHERE p.key = @project_key
+  AND EXISTS (SELECT 1 FROM project_member pm WHERE pm.project_id = p.id AND pm.actor_id = @actor_id);
 
 -- ── エージェント用トークン（ApiDesign.md 4.5.3 / 4.5.5） ──────────────
 

@@ -24,6 +24,8 @@ import DeleteUserDialog from '../components/DeleteUserDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
 import GeneratedPasswordDialog from '../components/GeneratedPasswordDialog.vue'
 import MembershipModal from '../components/MembershipModal.vue'
+import Modal from '../components/Modal.vue'
+import RoleChecklist from '../components/RoleChecklist.vue'
 import type { ProjectChoice } from '../components/MembershipModal.vue'
 import PageHeader from '../components/PageHeader.vue'
 import UserActionsMenu from '../components/UserActionsMenu.vue'
@@ -125,7 +127,6 @@ async function load(): Promise<void> {
  */
 const rolesStore = useRolesStore()
 const systemRoles = computed(() => rolesStore.systemRoles)
-const projectRoles = computed(() => rolesStore.projectRoles)
 
 onMounted(() => {
   void load()
@@ -345,14 +346,14 @@ async function openAdd(): Promise<void> {
   }
 }
 
-async function addMembership(value: { projectKey: string; role: string }): Promise<void> {
+async function addMembership(value: { projectKey: string; roles: string[] }): Promise<void> {
   const u = user.value
   if (u === null || addBusy.value) return
 
   addBusy.value = true
   addError.value = null
   try {
-    await usersApi.putMembership(u.id, value.projectKey, value.role)
+    await usersApi.putMembership(u.id, value.projectKey, value.roles)
     addOpen.value = false
     membershipError.value = null
     membershipNotice.value = uiText("{value0} の権限を追加しました", { value0: value.projectKey })
@@ -365,16 +366,28 @@ async function addMembership(value: { projectKey: string; role: string }): Promi
   }
 }
 
-async function changeMembershipRole(projectKey: string, role: string): Promise<void> {
+/**
+ * ロールの変更（5.6.2）。**1人が複数を持てる**ので、チェックボックスのモーダルで丸ごと選ぶ。
+ * **この口（管理者側。`ApiDesign.md` 6.8）には付与の上限が無い**ので、5つとも押せる。
+ */
+const editingMembership = ref<{ projectKey: string } | null>(null)
+const editingRoles = ref<string[]>([])
+function openEditMembership(projectKey: string, roles: string[]): void {
+  editingRoles.value = [...roles]
+  editingMembership.value = { projectKey }
+}
+
+async function changeMembershipRole(projectKey: string, roles: string[]): Promise<void> {
   const u = user.value
   if (u === null) return
+  editingMembership.value = null
 
   membershipBusy.value = projectKey
   membershipError.value = null
   membershipNotice.value = null
   try {
-    await usersApi.putMembership(u.id, projectKey, role)
-    membershipNotice.value = uiText("{value0} のロールを {value1} に変更しました", { value0: projectKey, value1: rolesStore.roleLabel(role) })
+    await usersApi.putMembership(u.id, projectKey, roles)
+    membershipNotice.value = uiText("{value0} のロールを {value1} に変更しました", { value0: projectKey, value1: roles.map((r) => rolesStore.roleLabel(r)).join('・') })
     await reloadDetail()
   } catch (e: unknown) {
     membershipError.value = toApiError(e)
@@ -888,22 +901,14 @@ function onMenuSelect(key: string): void {
                   <span class="project-name">{{ m.project_name }}</span>
                 </td>
                 <td class="role-col">
-                  <!-- 選んだ時点で送る（6.8 は冪等） -->
-                  <select
-                    :value="m.role"
+                  <span class="role-names">{{ m.roles.map((r) => rolesStore.roleLabel(r)).join('・') }}</span>
+                  <button
+                    type="button"
+                    class="secondary small"
                     :disabled="membershipBusy !== null"
                     :aria-label="$ui('{value0} のロール', { value0: m.project_key })"
-                    @change="
-                      changeMembershipRole(
-                        m.project_key,
-                        ($event.target as HTMLSelectElement).value,
-                      )
-                    "
-                  >
-                    <option v-for="r in projectRoles" :key="r.key" :value="r.key">
-                      {{ rolesStore.roleLabel(r.key) }}
-                    </option>
-                  </select>
+                    @click="openEditMembership(m.project_key, m.roles)"
+                  > {{ $ui('変更') }} </button>
                 </td>
                 <td class="joined">{{ formatDate(m.joined_at) }}</td>
                 <td class="row-actions">
@@ -1101,6 +1106,23 @@ function onMenuSelect(key: string): void {
       @confirm="runDelete"
       @cancel="closeDelete"
     />
+
+    <Modal
+      v-if="editingMembership"
+      :title="$ui('{value0} のロール', { value0: editingMembership.projectKey })"
+      @close="editingMembership = null"
+    >
+      <RoleChecklist v-model="editingRoles" />
+      <template #footer>
+        <button type="button" class="secondary" @click="editingMembership = null">{{ $ui('キャンセル') }}</button>
+        <button
+          type="button"
+          class="primary"
+          :disabled="editingRoles.length === 0"
+          @click="changeMembershipRole(editingMembership.projectKey, editingRoles)"
+        >{{ $ui('保存') }}</button>
+      </template>
+    </Modal>
 
     <MembershipModal
       v-if="addOpen"

@@ -222,6 +222,8 @@ const canPlan = computed(
 const canCreate = computed(() => auth.canInProject(projectKey.value, 'ticket.create'))
 /** `現在のタイムラインを記録`・`タイムライン対象エピック…`・版を消す */
 const canProjectEdit = computed(() => auth.canInProject(projectKey.value, 'project.edit'))
+/** 版の記録と削除（本部。オーナーと PM。GuiDesign.md 5.15「見る人による違い」） */
+const canManageBaselines = computed(() => auth.canInProject(projectKey.value, 'project.planning.manage'))
 
 const settings = computed(() => projectStore.current?.settings)
 const snapSec = computed(() => readSnapSeconds(settings.value))
@@ -693,10 +695,8 @@ const moreItems = computed<ActionItem[]>(() => {
       ? { key: 'step', label: uiText('タイムライン変更推移'), disabled: baselineList.value.length === 0, reason: uiText('保存した版がありません') }
       : { key: 'step', label: uiText('タイムライン変更推移を終える') },
   )
-  if (canProjectEdit.value) {
-    items.push({ key: 'save', label: uiText('現在のタイムラインを記録') })
-    items.push({ key: 'epics', label: uiText('タイムライン対象エピック…'), separated: true })
-  }
+  if (canManageBaselines.value) items.push({ key: 'save', label: uiText('現在のタイムラインを記録') })
+  if (canProjectEdit.value) items.push({ key: 'epics', label: uiText('タイムライン対象エピック…'), separated: true })
   return items
 })
 
@@ -2148,7 +2148,7 @@ watch(projectKey, (key, prev) => {
                   <span class="tl-who">{{ b.created_by.display_name }}</span>
                 </label>
                 <UserActionsMenu
-                  v-if="canProjectEdit"
+                  v-if="canManageBaselines"
                   compact
                   :items="baselineMenuItems()"
                   :label="$ui('{value0} の版の操作', { value0: nameOf(b) })"

@@ -423,7 +423,7 @@ GET /healthcheck
   "permissions": ["project.view", "project.create", "ticket.view", "..."],
   "projects": [
     { "id": "01K2...", "key": "my-app", "name": "社内タスク管理の刷新",
-      "role": "project_admin", "permissions": ["ticket.close", "..."] }
+      "roles": ["project_owner"], "permissions": ["ticket.close", "..."] }
   ],
   "features": { "delegation": false },
   "expires_at": 1787648592000
@@ -659,7 +659,7 @@ Set-Cookie: pb_csrf=...; SameSite=Lax; Path=/; Max-Age=1209600
 
 **`features` は成熟途上の機能が有効かどうか**（`Design.md` 10.3「成熟途上の機能は、設定で有効にしたときだけ出す」）。`delegation` は設定 `delegation_enabled` の実効値で、`false` なら画面は自律実行の入口を出さない。**設定 API（11章）は `system.settings` が要るので、全員が読める口としてここに載せる。**
 
-**`permissions` はシステムロール由来の実効権限**、`projects[].permissions` は当該プロジェクトでの実効権限。`Design.md` 6.4.1 の式に従い、トークンスコープによる縮小を適用済みの値を返す。
+**`permissions` はシステムロール由来の実効権限**、`projects[].permissions` は当該プロジェクトでの実効権限（**持つロールすべての和集合**）。`projects[].roles` はそのプロジェクトで持つロールのキーで、`role.sort_order` の順に並ぶ（1人が複数を持てる。`Design.md` 6.4.3）。`Design.md` 6.4.1 の式に従い、トークンスコープによる縮小を適用済みの値を返す。
 
 **`access_token.project_id` があるとき、`projects[]` はそのプロジェクトだけを返す。** 所有者がほかのプロジェクトに参加していても、プロジェクト専用トークンへ名前や権限を漏らさない。
 
@@ -1040,7 +1040,7 @@ doc.edit  ticket.actual_point.edit  delegation.evaluate  ticket.plan.edit
 tag.edit  sprint.manage  schedule_baseline.create               ← 任意の追加
 ```
 
-**追加の権限は、所有者がエージェントのプロジェクトで持つものだけを受ける**（pb-384）。持たないものを含めると `422`（`details[].field = "scopes"`、`code = "not_owned"`）で、トークンは発行せず、既存のトークンも失効させない。所有者の権限は 6.4.1 の式（システムロール ∪ プロジェクトロール。呼び出し元のトークンのスコープとの積）で求める。**実効権限は所有者との積なので、持たない権限を足しても効かない**が、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。追加の7件はいずれも `pb_administrator` と `project_admin` だけが持つので、**一般メンバー配下のエージェントには割り当てられない**（`Design.md` 6.5）。**既定の11件は問わない**——積で効く範囲が所有者に合わせて決まるのが既定の役目である。
+**追加の権限は、所有者がエージェントのプロジェクトで持つものだけを受ける**（pb-384）。持たないものを含めると `422`（`details[].field = "scopes"`、`code = "not_owned"`）で、トークンは発行せず、既存のトークンも失効させない。所有者の権限は 6.4.1 の式（システムロール ∪ プロジェクトロール。呼び出し元のトークンのスコープとの積）で求める。**実効権限は所有者との積なので、持たない権限を足しても効かない**が、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。追加の7件はいずれも `pb_administrator`・`project_owner`・`project_manager` だけが持つので、**一般メンバー配下のエージェントには割り当てられない**（`Design.md` 6.5）。**既定の11件は問わない**——積で効く範囲が所有者に合わせて決まるのが既定の役目である。
 
 **`comment.edit_own` も既定に入れる**（pb-375）。`pb_update_note`（自分のコメントを直す）が要求する権限で、**書いた本人が誤記を直すのは付く相手で変わらない**。他人のコメントには届かない——「自分が書いたものか」は 9.8 の PATCH が行を読んで判定する。
 
@@ -1078,7 +1078,7 @@ DB レベルでも担保される。`DbDesign.md` 7.4）。
 消えるとはいえ、アドミニストレータが所有者のときは消えない。
 
 **トークンは所有者の権限との積になる**ため、許可リストの中でも所有者が持たない権限は付かない
-——`doc.edit` を持つのは `project_admin` だけである（0017。`DbDesign.md` 8.1.4）。
+——`doc.edit` を持つのはオーナー・PM・メンバーで、閲覧者は持たない（`DbDesign.md` 8.1.4・6.36）。
 
 **発行するトークンは `project_id` を持つ**（`access_token.project_id` にエージェントの
 プロジェクトを入れる）。他プロジェクトへのアクセスは `404` になる（`Design.md` 6.4.5）。
@@ -1948,7 +1948,7 @@ GET /api/v1/me/notifications?filter=unread&page=1&per_page=25
 
 **`project.view` を要求しない。** システムロールを持たない一般の利用者は、システムロールの層に権限を1つも持たないためである（`Design.md` 6.4.1）。見える範囲は所属で絞るので、権限で入口を閉じる意味が無い。
 
-**全件が見える人にも、所属しないプロジェクトの中身は見えない。** 一覧に出るのは名前・説明・状態・件数と進捗であり、チケットと文書は個別の口（5.4 以降）が `404` で拒む（`Design.md` 6.4.5）。所属しない行の `my_role` は `null` である。
+**全件が見える人にも、所属しないプロジェクトの中身は見えない。** 一覧に出るのは名前・説明・状態・件数と進捗であり、チケットと文書は個別の口（5.4 以降）が `404` で拒む（`Design.md` 6.4.5）。所属しない行の `my_roles` は空配列である。
 
 ```
 GET /api/v1/projects?status=active&sort=updated_at&order=desc&page=1&per_page=25
@@ -1972,7 +1972,7 @@ GET /api/v1/projects?status=active&sort=updated_at&order=desc&page=1&per_page=25
       "ticket_count": 48,
       "closed_count": 36,
       "progress": 0.75,
-      "my_role": "project_admin",
+      "my_roles": ["project_owner"],
       "updated_at": 1786439564000
     }
   ],
@@ -2031,7 +2031,7 @@ GET /api/v1/projects/check-key?key=my-app
 
 `201 Created`（`Location: /api/v1/projects/my-app`）。応答は 5.4 と同形式。
 
-**サーバ側の処理**：`project` 作成、`project_counter` 初期化、テンプレートから `workflow` / `workflow_status` / `workflow_transition` を複製、**テンプレートから `document` を複製**（`DbDesign.md` 8.1.2）、作成者を `project_member`（`project_admin`）として登録。**これらは単一トランザクションで行う。**
+**サーバ側の処理**：`project` 作成、`project_counter` 初期化、テンプレートから `workflow` / `workflow_status` / `workflow_transition` を複製、**テンプレートから `document` を複製**（`DbDesign.md` 8.1.2）、作成者を `project_member`（`project_owner`）として登録。**これらは単一トランザクションで行う。**
 
 **文書テンプレートは `template_key = 'default'` 固定である。** `workflow_template` に対応する入力フィールドを持たない——テンプレートが1種類しかないうちは、選ばせる意味がないため。2種類目を持つときに 5.3 の本体へ足すかを判断する。
 
@@ -2057,8 +2057,8 @@ GET /api/v1/projects/check-key?key=my-app
                                 "is_agent_reachable": true } ] },
   "members": [ { "actor_id": "01K2...", "kind": "user", "display_name": "田中",
                  "email": "tanaka@example.com",
-                 "role": "project_admin", "joined_at": "..." } ],
-  "my_role": "project_admin",
+                 "roles": ["project_owner", "project_evaluator"], "joined_at": "..." } ],
+  "my_roles": ["project_owner", "project_evaluator"],
   "my_permissions": ["ticket.close", "..."],
   "settings": { "max_concurrent_agents": 2 },
   "version": 3,
@@ -2072,7 +2072,9 @@ GET /api/v1/projects/check-key?key=my-app
 
 `settings` は `project.settings`（jsonb）をそのまま返す。**定義するキーは `repositories`・`gantt_snap_minutes`**（ガントの吸着の単位。pb-221）**・`views`**（メニューに出すビュー）**・`timeline_snap_seconds`**（タイムラインの吸着の単位）**・`timeline_epics`**（タイムラインの行にするエピック）で、構造の正本は `DbDesign.md` 6.4 にある（上の例の `max_concurrent_agents` は未実装）。
 
-**`my_role` と `my_permissions` は、エージェントのトークンでは所有者のものが出る**（`Design.md` 6.5 の委譲）。エージェントは `project_member` の行を持たないため、自分自身で引くと `my_role` が常に `null` になり、**`my_permissions` からプロジェクトロールの層が丸ごと落ちる**——認可は所有者のロールで通る（6.4.1）ので、「できるのに、できないと応答している」状態になる。`GET /me`（4.1）も同じ規則である。
+**`members[].roles` と `my_roles` は `role.sort_order` の順に並ぶ。** 1人が複数のロールを持てる（`Design.md` 6.4.3）。**評価者を持つ人も一覧に出る**——オーナーが自分を評価者にしたことを、メンバーが見て気づけるようにするためである。`members[].joined_at` は最初に参加した日（ロールごとの行のうち最も古いもの）。
+
+**`my_roles` と `my_permissions` は、エージェントのトークンでは所有者のものが出る**（`Design.md` 6.5 の委譲）。エージェントは `project_member` の行を持たないため、自分自身で引くと `my_roles` が常に空になり、**`my_permissions` からプロジェクトロールの層が丸ごと落ちる**——認可は所有者のロールで通る（6.4.1）ので、「できるのに、できないと応答している」状態になる。`GET /me`（4.1）も同じ規則である。
 
 `members[].email` は `app_user.email`（`DbDesign.md` 6.2）。**エージェントとシステムアクターは `app_user` の行を持たないため `null`** になる。キーは常に返す（省略しない）。`display_name` とは別物で、画面はログイン名として並べて表示する（`GuiDesign.md` 5.9.2）。
 
@@ -2178,7 +2180,7 @@ GET /api/v1/projects/:key/agent-setup?client=claude_code&client=codex
 GET /api/v1/projects/:key/agent-setup.zip?client=claude_code&client=codex
 ```
 
-**必要権限**：`agent.register`（`project_admin` のみ。`GuiDesign.md` 3.2）
+**必要権限**：`agent.register`（オーナーと PM。`GuiDesign.md` 3.2）
 
 **リポジトリにコミットする配置ファイルを組み立てて返す**（`Requirements.md` 10.9.1 の系統A）。
 **接続設定は含まない**——10.8.1 が履歴管理の対象外と定めたので、リポジトリに置くものを作る
@@ -2542,7 +2544,7 @@ GET /api/v1/admin/users?kind=all&is_active=all&sort=display_name&order=asc&page=
   ],
   "project_memberships": [
     { "project_id": "01K2...", "project_key": "my-app",
-      "project_name": "社内タスク管理の刷新", "role": "project_admin", "joined_at": "..." }
+      "project_name": "社内タスク管理の刷新", "roles": ["project_owner"], "joined_at": "..." }
   ],
   "sessions": [
     { "id": "01K2...", "client_info": "Chrome / macOS",
@@ -2689,15 +2691,43 @@ FK の向きは `agent.actor_id → actor(id)` なので、**エージェント�
 ## 6.8 プロジェクトメンバーシップ
 
 ```
-PUT    /api/v1/admin/users/:id/memberships/:project_key   { "role": "project_admin" }
+PUT    /api/v1/admin/users/:id/memberships/:project_key   { "roles": ["project_owner"] }
 DELETE /api/v1/admin/users/:id/memberships/:project_key
 ```
 
+**`roles` はそのプロジェクトで持つロールの全体であり、丸ごと置き換える**（`tag_ids` と同じ方針。9.5.2）。1件以上、プロジェクトのロール（`role.scope = 'project'`）だけ。空配列は `422`——所属から外すのは `DELETE` である。応答は 6.3 の `project_memberships[]` の1要素（`roles` を含む）。**残したロールの `joined_at` は動かさない。**
+
 **必要権限**：`project.membership.manage`（システムロールの層。`pb_operator` と `pb_administrator` が持つ）
 
-`PUT` は追加と変更を兼ねる（冪等）。`GuiDesign.md` 5.6.2 の「プロジェクトごとの権限」ブロックと、5.9.2 のメンバータブから使用する。**所属の付与は `pb_operator` の日々の保守に入る**（PM の指定を含む）。プロジェクト管理者への権限拡張は、まだしない。
+`PUT` は追加と変更を兼ねる（冪等）。`GuiDesign.md` 5.6.2 の「プロジェクトごとの権限」ブロックから使用する。**所属の付与は `pb_operator` の日々の保守に入る**（PM の指定を含む）。**この口には付与の上限（`Design.md` 6.4.3）を掛けない**——`pb_operator` はプロジェクトの権限を持たずに保守するためである。
 
-プロジェクト側からも同じ操作ができるよう、`POST /api/v1/projects/:key/members` を追加する（未実装）。**同一の状態を2経路で変更することになるため、内部実装は共通の1関数に集約する。**
+**監査は `role.change`**（`target_type = "app_user"`、`detail` に `project_key` と `roles` の変更前後）。**評価者の付与・剥奪もこれで残る。** `DELETE` は変更後を空配列として記録する。
+
+### 6.8.1 プロジェクト側の所属の口
+
+```
+GET    /api/v1/projects/:key/member-candidates?q=山田
+PUT    /api/v1/projects/:key/members/:actor_id   { "roles": ["project_member"] }
+DELETE /api/v1/projects/:key/members/:actor_id
+```
+
+**必要権限**：`project.membership.manage`（プロジェクトの層。オーナーと PM が持つ）。`GuiDesign.md` 5.9.2 のメンバータブから使う。
+
+**PUT / DELETE には付与の上限を掛ける**（`Design.md` 6.4.3）。変える前後で増えるロールと減るロールのそれぞれについて、そのロールの権限（`role_permission`）が呼び出し元のこのプロジェクトでの実効権限に含まれなければ `403 forbidden`（`message` に、付けられないロールの表示名を出す）。**例外として、`project_owner` を持つ呼び出し元は `project_evaluator` を付与・剥奪できる。** 判定は送った値で決まるのでハンドラが行う（`Design.md` 6.4.4）。
+
+`roles` の意味・検証・応答・監査は 6.8 と同じで、**内部実装は 6.8 と共通の1関数に集約する**（同一の状態を2経路で変えるため）。応答は 5.4 の `members[]` の1要素。対象は人間（`actor.kind = 'user'`）だけで、エージェントやシステムアクターを指すと `404`。
+
+**`member-candidates` は、メンバーに加えられる人を探す口である。** PM は `GET /admin/users`（`user.manage`）を持たないため、追加の相手を選ぶ口が別に要る。
+
+| パラメータ | 説明 |
+|---|---|
+| `q` | **必須**（1文字以上）。表示名・メールの部分一致（`%` と `_` は文字として扱う） |
+
+```json
+{ "items": [ { "id": "01K2...", "display_name": "山田 太郎", "email": "yamada@example.com" } ] }
+```
+
+返すのは**有効な人間のユーザーで、まだこのプロジェクトに所属していない人**だけ。**最大20件**で、ページネーションも `ETag` も持たない。**`q` を必須にするのは、名簿を丸ごと引けないようにするため**である——PM に要るのは「加えたい人を見つける」ことで、全利用者の一覧ではない。
 
 
 ## 6.9 `POST /api/v1/admin/users/:id/mfa/reset`
@@ -3287,7 +3317,7 @@ ETag: W/"tkt-a3f19c2b-48-1723372992000000000-lnk-12-9f3a6c01d24e7b58"
 | `title` | 必須。1〜200文字 |
 | `body_md` | 任意 |
 | `priority` | 任意。`lowest` 〜 `highest` |
-| `assignee_id` | 任意。**当該プロジェクトの `project_member` であること**。違えば `422`（`details[].code = "not_a_member"`） |
+| `assignee_id` | 任意。**当該プロジェクトの `project_member` であること**。違えば `422`（`details[].code = "not_a_member"`）。指定するには `ticket.assign` が要る——**ただし呼び出し元自身を担当にするだけなら要らない**（9.5.2） |
 | `parent_seq` | 任意。同一プロジェクトに存在すること |
 | `tag_ids` | 任意。すべて当該プロジェクトのタグであること |
 | `estimate_point` / `estimate_hours` | 任意。0以上 |
@@ -3457,7 +3487,7 @@ readinessスコア」を挙げ、`Requirements.md` 10.8.6 の `/pb-implement` �
 
 ### 9.5.2 `PATCH`
 
-**必要権限**：`ticket.edit` または `ticket.self_edit`。`ticket.plan.edit` だけを持つ場合は `start_at`・`due_at`・`all_day`・`no_overlap`・`start_pinned`・`due_pinned` のみ変更できる（時間重複チェックとアンカーは予定の一部である）。**`ticket.self_edit` と `ticket.plan.edit` を両方持つなら、`no_overlap`・`start_pinned`・`due_pinned` も変更できる**（pb-384。エージェントは既定で `ticket.self_edit` を持つため）。ただし `assignee_id` / `working_agent_id` を変える場合は `ticket.assign` も必要
+**必要権限**：`ticket.edit` または `ticket.self_edit`。`ticket.plan.edit` だけを持つ場合は `start_at`・`due_at`・`all_day`・`no_overlap`・`start_pinned`・`due_pinned` のみ変更できる（時間重複チェックとアンカーは予定の一部である）。**`ticket.self_edit` と `ticket.plan.edit` を両方持つなら、`no_overlap`・`start_pinned`・`due_pinned` も変更できる**（pb-384。エージェントは既定で `ticket.self_edit` を持つため）。ただし `assignee_id` / `working_agent_id` を変える場合は `ticket.assign` も必要（**`assignee_id` を呼び出し元自身にするだけなら要らない**。下記）。`execution_mode` / `readiness` / `readiness_note` / `scope` を変える場合は `ticket.execution.edit` も必要（下記）
 
 **`ticket.self_edit` でも通る**（0029）。ただし**開けるのは下の絞り込んだ集合だけ**で、それ以外の項目を送ると `403` になる。**エージェントに渡す権限であり、自分の縛りを緩められては意味がない**（`DbDesign.md` 6.13）。
 
@@ -3469,9 +3499,13 @@ readinessスコア」を挙げ、`Requirements.md` 10.8.6 の `/pb-implement` �
 
 **`type` は `ticket.edit` を持つ人だけが変えられる**。**種別の切り替えは盤面の見え方を変える**——タスクをエピックへ変えると、その行はバックログから消えてフィルタの選択肢になる（`GuiDesign.md` 5.4）。
 
-**判定はハンドラで行う。** `Design.md` 6.4.4 の宣言では表せない——**どの項目を送ったか**で可否が決まるためである。**9.6 の検証6・9.8 の `comment.edit_own` に続いて3例目**であり、`Design.md` 付録A 論点①（権限の全体像の再整理）をここで行う。
+**判定はハンドラで行う。** `Design.md` 6.4.4 の宣言では表せない——**どの項目を送ったか**で可否が決まるためである。ハンドラに置く判定の一覧と、ハンドラに残す理由は `Design.md` 6.4.4 にある。
 
 **`assignee_id` を変えるときに `ticket.assign` も要るのは `ticket.edit` のときと同じ**である（エージェントの既定スコープは両方を持つ）。
+
+**自分を担当にするだけなら `ticket.assign` は要らない**（`Design.md` 6.4.3。メンバーは「自分を担当にするだけ」）。`assignee_id` が呼び出し元自身（エージェントのトークンでは所有者。6.5 の委譲）のときに限る。**外す（`null`）・他人にするには `ticket.assign` が要る**——担当が決まっているチケットを、取り上げられないようにするためである。作成（9.3）も同じ規則である。
+
+**`execution_mode` / `readiness` / `readiness_note` / `scope` を変えるには `ticket.execution.edit` が要る**（0074。オーナー・PM が持ち、メンバーは持たない）。どれもエージェントを縛る側の欄で、縛られる側に近いメンバーが緩められると意味が無い（`ticket.self_edit` がこれらを開けないのと同じ理由。`DbDesign.md` 6.13）。持たずに送ると `403`（`message` に項目名を出す）。
 
 `If-Match: "3"` による楽観ロック（2.8）。**省略時は `422`**。成功すると `version` が +1 される。送られたフィールドだけを更新する。
 
@@ -3622,7 +3656,7 @@ readinessスコア」を挙げ、`Requirements.md` 10.8.6 の `/pb-implement` �
 
 **呼び出し元が人（`actor.kind='user'`）のときは適用しない。** 全員に掛けると画面が壊れる——`ticket.transition` を持つ人が他人の担当を進められなくなり、`GuiDesign.md` 5.5 の状態ドロップダウンが自分の担当でしか使えなくなる。**MCP 経由の人にだけ掛ける形も採らない**——同じ操作の可否が経路で変わり、`Design.md` 8.1 の「同じ規則を2か所に書かない」に反する。**種別で分けることで、検証3・4 と同じ土俵に乗る。**
 
-**この判定は `Design.md` 6.4.4 の宣言では表せない。** ミドルウェアはプロジェクトまでしか知らず、「どのチケットか」を見ないためである。**行を読んでから決まる判定をハンドラに置くのは、9.8 のコメント（`comment.edit_own`）に続いて2例目である。** 3例目が現れたら、`Design.md` 付録A 論点①（権限の全体像の再整理）をそこで行う。
+**この判定は `Design.md` 6.4.4 の宣言では表せない。** ミドルウェアはプロジェクトまでしか知らず、「どのチケットか」を見ないためである。行を読んでから決まる判定をハンドラに置く例の一覧は `Design.md` 6.4.4 にある。
 
 **検証6 を最後に置くのは、これが行に依存する唯一の検証だからである。** 行を読まずに決まる障害（順路が無い・種別が違う・権限が無い）を先に返したほうが、利用者が取り除く順序と一致する。
 
@@ -6314,7 +6348,7 @@ POST /projects/{key}/tickets/{seq}/work-cleanup はproject.editで、dry_run（�
 
 ### 担当・実行者の変更における承認境界
 
-担当指定には作成時もticket.assignを要する。エージェントは委任外で担当・実行者を変更できない。承認済みで確認待ちのない委任のmainだけが、自分の管理する木の中で変更できる。作成時の担当指定も親の所属する木を同じ方法で検証する。同じ値の再送は変更として扱わない。人の割当と所有者担当の通常遷移は維持し、拒否は403とする。
+担当指定には作成時もticket.assignを要する（自分を担当にするだけなら要らない。9.5.2）。エージェントは委任外で担当・実行者を変更できない。承認済みで確認待ちのない委任のmainだけが、自分の管理する木の中で変更できる。作成時の担当指定も親の所属する木を同じ方法で検証する。同じ値の再送は変更として扱わない。人の割当と所有者担当の通常遷移は維持し、拒否は403とする。
 
 ### プロジェクトのエージェント管理
 

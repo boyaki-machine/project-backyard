@@ -97,11 +97,13 @@ const projectKey = computed(() => {
 
 const canCreate = computed(() => auth.canInProject(projectKey.value, 'ticket.create'))
 /**
- * スプリントの開始・終了は `project.edit`（`ApiDesign.md` 9.12.1 / 9.12.2）。
+ * スプリントの開始・終了は `project.edit` か `sprint.manage`（`ApiDesign.md` 9.12.1 / 9.12.2。PM は後者）。
  *
  * **持っていない人にはボタンを出さない**（`GuiDesign.md` 2.4 の権限による出し分け）。
  */
-const canRunSprint = computed(() => auth.canInProject(projectKey.value, 'project.edit'))
+const canRunSprint = computed(
+  () => auth.canInProject(projectKey.value, 'project.edit') || auth.canInProject(projectKey.value, 'sprint.manage'),
+)
 const canEdit = computed(() => auth.canInProject(projectKey.value, 'ticket.edit'))
 /** 一覧から状態を変えるのに要る（`ApiDesign.md` 9.6） */
 const canTransition = computed(() => auth.canInProject(projectKey.value, 'ticket.transition'))

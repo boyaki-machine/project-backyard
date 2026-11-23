@@ -38,9 +38,12 @@ SELECT
   rp.permission_key
 FROM project_member pm
 JOIN project p ON p.id = pm.project_id
+JOIN role r ON r.key = pm.role_key
 LEFT JOIN role_permission rp ON rp.role_key = pm.role_key
 WHERE pm.actor_id = @actor_id
-ORDER BY p.key, rp.permission_key;
+-- **1人が複数のロールを持てる**（DbDesign.md 6.36）。ロールが role.sort_order の順に
+-- 現れるよう並べ、呼び出し側が出現順に roles を作れるようにする。
+ORDER BY p.key, r.sort_order, pm.role_key, rp.permission_key;
 
 -- FindProjectAuthzByKey は、プロジェクトキー1つに対する認可の材料を返す。
 -- RequireProjectPermission（Design.md 6.4.4）が使う。

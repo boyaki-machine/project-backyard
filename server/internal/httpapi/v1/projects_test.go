@@ -38,7 +38,7 @@ var sampleProjectRows = []gen.ListProjectsRow{
 		Description: txt("既存のExcel管理を置き換える"),
 		Status:      "active",
 		UpdatedAt:   ts(time.Date(2026, 8, 11, 9, 12, 44, 0, time.UTC)),
-		MyRole:      txt("project_admin"),
+		MyRoles:     []string{"project_owner"},
 		TicketCount: 48,
 		ClosedCount: 36,
 		Progress:    0.75,
@@ -51,7 +51,7 @@ var sampleProjectRows = []gen.ListProjectsRow{
 		Description: pgNull(),
 		Status:      "active",
 		UpdatedAt:   ts(time.Date(2026, 8, 11, 8, 40, 0, 0, time.UTC)),
-		MyRole:      pgNull(),
+		MyRoles:     []string{},
 		TicketCount: 0,
 		ClosedCount: 0,
 		Progress:    0,
@@ -97,17 +97,17 @@ func TestListProjectsReturnsEnvelope(t *testing.T) {
 	if got, _ := first["ticket_count"].(float64); got != 48 {
 		t.Errorf("items[0].ticket_count = %v, want 48", first["ticket_count"])
 	}
-	if first["my_role"] != "project_admin" {
-		t.Errorf("items[0].my_role = %v, want project_admin", first["my_role"])
+	if roles, _ := first["my_roles"].([]any); len(roles) != 1 || roles[0] != "project_owner" {
+		t.Errorf("items[0].my_roles = %v, want [project_owner]", first["my_roles"])
 	}
 	if first["updated_at"] != float64(1786439564000) { // 2026-08-11T09:12:44Z
 		t.Errorf("items[0].updated_at = %v, want エポックミリ秒", first["updated_at"])
 	}
 
-	// 非メンバーのアドミニストレータには my_role が無い。**フィールドは省略しない。**
+	// 非メンバーのアドミニストレータには my_roles が空。**フィールドは省略しない。**
 	second, _ := items[1].(map[string]any)
-	if v, ok := second["my_role"]; !ok || v != nil {
-		t.Errorf("items[1].my_role = %v（present=%v）, want null", v, ok)
+	if v, ok := second["my_roles"].([]any); !ok || len(v) != 0 {
+		t.Errorf("items[1].my_roles = %v（present=%v）, want []", second["my_roles"], ok)
 	}
 	if v, ok := second["description"]; !ok || v != nil {
 		t.Errorf("items[1].description = %v（present=%v）, want null", v, ok)

@@ -54,7 +54,7 @@ async function setup(page: Page, opts: { delayMs?: number } = {}) {
         actor: { id: 'admin', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'pb_administrator',
           locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
         permissions: [],
-        projects: [{ key: 'demo', name: server.name, role: 'project_admin', permissions: ['project.view', 'project.edit', 'ticket.view'] }],
+        projects: [{ key: 'demo', name: server.name, roles: ['project_owner'], permissions: ['project.view', 'project.edit', 'ticket.view'] }],
         expires_at: 4070908800000,
       })
     }

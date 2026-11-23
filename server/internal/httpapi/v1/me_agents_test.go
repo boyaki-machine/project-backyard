@@ -912,7 +912,7 @@ func TestUpdateMyAgentSkipsDuplicateCheckWhenKeyUnchanged(t *testing.T) {
 // issueWithScopes は scopes つきで発行し、応答を返す。
 func issueWithScopes(t *testing.T, body string) (*httptest.ResponseRecorder, *fakeQuerier) {
 	t.Helper()
-	return issueAsOwnerRole(t, "project_admin", agentGrantableScopes, body)
+	return issueAsOwnerRole(t, "project_owner", agentGrantableScopes, body)
 }
 
 // issueAsOwnerRole は、所有者が demo で role を持ち、そのロールが perms を持つ状態で発行する
@@ -1239,7 +1239,7 @@ func TestCreateMyAgentTokenAcceptsPMSupportGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec, _ := issueAsOwnerRole(t, "project_admin", grants, `{"expires_in_days":90,"scopes":`+string(scopes)+`}`)
+	rec, _ := issueAsOwnerRole(t, "project_owner", grants, `{"expires_in_days":90,"scopes":`+string(scopes)+`}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201（本文: %s）", rec.Code, rec.Body.String())
 	}

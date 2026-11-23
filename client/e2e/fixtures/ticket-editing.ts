@@ -34,7 +34,7 @@ export async function mockEditingTicket(page: Page, locale: 'ja' | 'en', options
     const path = url.pathname
     if (path === '/api/v1/me') return reply(route, {
       actor: { ...actor, locale }, permissions: [],
-      projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view', 'ticket.view', 'ticket.edit', 'ticket.actual_point.edit'] }],
+      projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'ticket.edit', 'ticket.actual_point.edit'] }],
       expires_at: 4070908800000,
     })
     if (path === '/api/v1/projects/demo') return reply(route, {

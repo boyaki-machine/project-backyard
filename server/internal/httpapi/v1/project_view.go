@@ -44,8 +44,9 @@ type projectMemberView struct {
 	Kind        string  `json:"kind"`
 	DisplayName string  `json:"display_name"`
 	Email       *string `json:"email"`
-	Role        string  `json:"role"`
-	JoinedAt    Time    `json:"joined_at"`
+	// Roles は持つロールすべて（role.sort_order の順。DbDesign.md 6.36）。評価者も出す。
+	Roles    []string `json:"roles"`
+	JoinedAt Time     `json:"joined_at"`
 }
 
 // projectDetailView は 5.4 の応答本体。
@@ -63,8 +64,8 @@ type projectDetailView struct {
 	// （DbDesign.md 6.4 の ON DELETE SET NULL）。
 	Workflow *workflowView       `json:"workflow"`
 	Members  []projectMemberView `json:"members"`
-	// MyRole はプロジェクトロール。メンバーでないアドミニストレータでは null。
-	MyRole *string `json:"my_role"`
+	// MyRoles は持つプロジェクトロール。メンバーでないアドミニストレータでは空配列。
+	MyRoles []string `json:"my_roles"`
 	// MyPermissions は当該プロジェクトでの実効権限（Design.md 6.4.1）。
 	MyPermissions []string `json:"my_permissions"`
 	// Settings は project.settings（jsonb）をそのまま返す。
@@ -130,7 +131,7 @@ func buildProjectDetail(
 		return projectDetailView{}, fmt.Errorf("プロジェクトのメンバーを読めない: %w", err)
 	}
 	view.Members = make([]projectMemberView, 0, len(members))
-	var myRole string
+	myRoles := []string{}
 	for _, m := range members {
 		var email *string
 		if m.Email.Valid {
@@ -142,7 +143,7 @@ func buildProjectDetail(
 			Kind:        m.Kind,
 			DisplayName: m.DisplayName,
 			Email:       email,
-			Role:        m.RoleKey,
+			Roles:       m.Roles,
 			JoinedAt:    Time(m.JoinedAt),
 		})
 		// **委譲：エージェントでは所有者のメンバーシップを見る**
@@ -156,19 +157,16 @@ func buildProjectDetail(
 		// pb_get_project が 5.4 を初めてエージェントのトークンで叩き、
 		// 割れていることが分かった。
 		if m.ActorID == p.AuthzActorID() {
-			myRole = m.RoleKey
+			myRoles = m.Roles
 		}
 	}
-	view.MyRole = nullable(myRole)
+	view.MyRoles = myRoles
 
 	// 実効権限 = ( システムロールの権限 ∪ プロジェクトロールの権限 ) ∩ スコープ
 	// （Design.md 6.4.1）。メンバーでなければプロジェクト層は空になる。
-	var projectPerms []string
-	if myRole != "" {
-		projectPerms, err = q.ListRolePermissions(ctx, myRole)
-		if err != nil {
-			return projectDetailView{}, fmt.Errorf("プロジェクトロール %q の権限を読めない: %w", myRole, err)
-		}
+	projectPerms, err := rolesPermissions(ctx, q, myRoles)
+	if err != nil {
+		return projectDetailView{}, err
 	}
 	view.MyPermissions = auth.EffectivePermissions(systemPerms, projectPerms, p.Scopes)
 

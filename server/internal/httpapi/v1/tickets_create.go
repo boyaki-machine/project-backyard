@@ -177,7 +177,7 @@ func (h *handler) createTicket(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.AssigneeID != "" {
 			a := auth.ProjectAuthzFromContext(ctx, key)
-			if a == nil || !auth.HasPermission(a.Permissions, permTicketAssign) {
+			if !canAssignTo(a, p, req.AssigneeID) {
 				refErr = apierr.New(apierr.Forbidden).WithMessage("担当者を設定する権限がありません")
 				return errTicketReference
 			}

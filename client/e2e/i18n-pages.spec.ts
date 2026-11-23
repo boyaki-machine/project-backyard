@@ -10,8 +10,8 @@ const session = {
   },
   permissions: ['project.view', 'project.create', 'user.manage', 'auditlog.view', 'system.settings', 'authprovider.manage'],
   projects: [{
-    id: '01K00000000000000000000001', key: 'demo', name: 'Demo Project', role: 'project_admin',
-    permissions: ['project.view', 'project.edit', 'ticket.view', 'ticket.create', 'doc.view', 'agent.register'],
+    id: '01K00000000000000000000001', key: 'demo', name: 'Demo Project', roles: ['project_owner'],
+    permissions: ['project.view', 'project.edit', 'project.membership.manage', 'ticket.view', 'ticket.create', 'doc.view', 'agent.register'],
   }],
   expires_at: 4070908800000,
 }
@@ -38,7 +38,8 @@ async function reply(route: Route, body: unknown, status = 200) {
 async function mockApi(page: Page, manageMembers = true) {
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname
-    if (path === '/api/v1/me') return reply(route, { ...session, permissions: session.permissions.filter((permission) => manageMembers || permission !== 'user.manage') })
+    // メンバーの管理はプロジェクトの層の project.membership.manage で決まる（pb-386）
+    if (path === '/api/v1/me') return reply(route, { ...session, projects: session.projects.map((p) => ({ ...p, permissions: p.permissions.filter((permission) => manageMembers || permission !== 'project.membership.manage') })) })
     if (path === '/api/v1/me/mfa') return reply(route, { totp: [], recovery_codes: null })
     if (path === '/api/v1/me/passkeys' || path === '/api/v1/me/tokens' || path === '/api/v1/me/agents') return reply(route, { items: [] })
     if (path === '/api/v1/admin/settings/pending') return reply(route, { pending_confirmation: null })
@@ -55,7 +56,7 @@ async function mockApi(page: Page, manageMembers = true) {
 
 async function mockProjectCatalog(page: Page) {
   await page.route('**/api/v1/roles?**', (route) => reply(route, { items: [
-    { key: 'project_admin', scope: 'project', display_name: 'プロジェクト管理者', description: '当該プロジェクトの全操作と承認ができます', is_builtin: true, sort_order: 30 },
+    { key: 'project_owner', scope: 'project', display_name: 'プロジェクトオーナー', description: 'プロジェクトの設定と維持管理を含め、評価を除くすべての操作ができます', is_builtin: true, sort_order: 30, permissions: ['project.view', 'project.edit', 'project.membership.manage', 'ticket.view'] },
   ] }))
   await page.route('**/api/v1/projects/demo/sprints', (route) => reply(route, { items: [
     { id: '01K00000000000000000000003', name: 'Sprint One', goal: null, start_at: 1790348400000, end_at: 1790953200000, all_day: true, status: 'planned', ticket_count: 1, closed_count: 0 },
@@ -66,8 +67,8 @@ async function mockProjectCatalog(page: Page) {
         { key: 'todo', name: '未着手', category: 'todo', sort_order: 1, requires_human_approval: false, is_agent_reachable: true },
         { key: 'done', name: '完了', category: 'done', sort_order: 2, requires_human_approval: true, is_agent_reachable: false },
       ] },
-      members: [{ actor_id: session.actor.id, kind: 'user', display_name: 'Test User', email: session.actor.email, role: 'project_admin', joined_at: 1790391845000 }],
-      my_role: 'project_admin', my_permissions: ['project.view', 'project.edit', 'ticket.view'],
+      members: [{ actor_id: session.actor.id, kind: 'user', display_name: 'Test User', email: session.actor.email, roles: ['project_owner'], joined_at: 1790391845000 }],
+      my_roles: ['project_owner'], my_permissions: ['project.view', 'project.edit', 'project.membership.manage', 'ticket.view'],
       settings: {}, version: 1, created_at: 1790391845000, updated_at: 1790391845000,
     }))
 }
@@ -114,10 +115,8 @@ test('English locale covers every implemented page and application-owned setting
   await expect(page.getByText('Unstarted', { exact: true })).toBeVisible()
   await expect(page.locator('.statuses')).toContainText('Completed')
   await page.getByRole('tab', { name: 'Members' }).click()
-  const memberRole = page.getByRole('combobox', { name: 'Role of Test User', exact: true })
-  await expect(memberRole).toBeVisible()
-  await expect(memberRole).toHaveValue('project_admin')
-  await expect(memberRole.locator('option:checked')).toHaveText('Project Administrator')
+  await expect(page.locator('.roles-cell')).toHaveText('Project owner')
+  await expect(page.getByRole('button', { name: 'Change roles of Test User', exact: true })).toBeVisible()
   await expect(page.getByText('09/26/2026', { exact: true })).toBeVisible()
   const membersScroll = page.locator('.members-table-scroll')
   const membersBox = await membersScroll.boundingBox()
@@ -159,7 +158,7 @@ test('English locale covers every implemented page and application-owned setting
 
   await page.route('**/api/v1/projects?**', (route) => reply(route, { items: [{
     id: session.projects[0].id, key: 'demo', name: 'Demo Project', description: null,
-    status: 'active', ticket_count: 1, closed_count: 0, progress: 0, my_role: 'project_admin',
+    status: 'active', ticket_count: 1, closed_count: 0, progress: 0, my_roles: ['project_owner'],
     updated_at: 1790391845000,
   }], page: 1, per_page: 25, total: 1, total_pages: 1 }))
   await page.setViewportSize({ width: 1440, height: 1000 })
@@ -178,14 +177,12 @@ for (const manageMembers of [false, true]) {
       await page.goto('/p/demo/settings')
       await page.getByRole('tab', { name: 'Members', exact: true }).click()
       if (manageMembers) {
-        const role = page.getByRole('combobox', { name: 'Role of Test User', exact: true })
-        await expect(role).toBeVisible()
-        await expect(role).toHaveValue('project_admin')
-        await expect(role.locator('option:checked')).toHaveText('Project Administrator')
+        await expect(page.locator('.roles-cell')).toHaveText('Project owner')
+        await expect(page.getByRole('button', { name: 'Change roles of Test User', exact: true })).toBeVisible()
         await expect(page.getByRole('button', { name: 'Add member', exact: true })).toBeVisible()
       } else {
-        await expect(page.getByText('Project Administrator', { exact: true })).toBeVisible()
-        await expect(page.getByRole('combobox')).toHaveCount(0)
+        await expect(page.getByText('Project owner', { exact: true })).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Change roles of Test User', exact: true })).toHaveCount(0)
         await expect(page.getByRole('button', { name: 'Add member', exact: true })).toHaveCount(0)
       }
       expect(await page.locator('body').innerText()).not.toMatch(japanese)

@@ -283,10 +283,10 @@ type fakeQuerier struct {
 	credentialResets       []gen.ResetLocalCredentialParams
 	revokedActors          []string
 	revokedSessions        int64
-	upsertedMembers        []gen.UpsertProjectMemberParams
+	memberRoles            []string // ListProjectMemberRoles が返す、対象の今のロール
+	memberRoleAdds         []gen.AddProjectMemberRolesParams
 	membershipRow          gen.GetProjectMembershipRow
-	deletedMembers         []gen.DeleteProjectMemberParams
-	deleteMemberRows       int64
+	memberRoleRemoves      []gen.RemoveProjectMemberRolesExceptParams
 	invalidatedCaches      []string
 	projectIDByKey         map[string]string
 	projectRoles           map[string]bool
@@ -979,7 +979,7 @@ func newFake(t *testing.T) *fakeQuerier {
 		permissions: map[string][]string{
 			auth.SystemRoleAdministrator: {"project.view", "ticket.view", "user.manage", "user.role.assign", "project.membership.manage"},
 			auth.SystemRoleOperator:      {"user.manage", "project.membership.manage", "project.archive"},
-			"project_admin":              {"ticket.close"},
+			"project_owner":              {"ticket.close"},
 		},
 	}
 }
@@ -1320,9 +1320,25 @@ func (q *fakeQuerier) IsProjectScopedRole(_ context.Context, key string) (bool, 
 	return q.projectRoles[key], nil
 }
 
-func (q *fakeQuerier) UpsertProjectMember(_ context.Context, arg gen.UpsertProjectMemberParams) error {
-	q.opLog = append(q.opLog, "UpsertProjectMember")
-	q.upsertedMembers = append(q.upsertedMembers, arg)
+func (q *fakeQuerier) ListProjectMemberRoles(context.Context, gen.ListProjectMemberRolesParams) ([]string, error) {
+	return slices.Clone(q.memberRoles), nil
+}
+
+func (q *fakeQuerier) RemoveProjectMemberRolesExcept(_ context.Context, arg gen.RemoveProjectMemberRolesExceptParams) error {
+	q.opLog = append(q.opLog, "RemoveProjectMemberRolesExcept")
+	q.memberRoleRemoves = append(q.memberRoleRemoves, arg)
+	q.memberRoles = slices.DeleteFunc(q.memberRoles, func(r string) bool { return !slices.Contains(arg.KeepRoles, r) })
+	return nil
+}
+
+func (q *fakeQuerier) AddProjectMemberRoles(_ context.Context, arg gen.AddProjectMemberRolesParams) error {
+	q.opLog = append(q.opLog, "AddProjectMemberRoles")
+	q.memberRoleAdds = append(q.memberRoleAdds, arg)
+	for _, r := range arg.Roles {
+		if !slices.Contains(q.memberRoles, r) {
+			q.memberRoles = append(q.memberRoles, r)
+		}
+	}
 	return nil
 }
 
@@ -1331,13 +1347,8 @@ func (q *fakeQuerier) GetProjectMembership(_ context.Context, arg gen.GetProject
 	if row.ProjectID == "" {
 		row.ProjectID = arg.ProjectID
 	}
+	row.Roles = slices.Clone(q.memberRoles)
 	return row, nil
-}
-
-func (q *fakeQuerier) DeleteProjectMember(_ context.Context, arg gen.DeleteProjectMemberParams) (int64, error) {
-	q.opLog = append(q.opLog, "DeleteProjectMember")
-	q.deletedMembers = append(q.deletedMembers, arg)
-	return q.deleteMemberRows, nil
 }
 
 // ── ロール・権限カタログ（手順14。ApiDesign.md 7.1 / 7.2）─────────

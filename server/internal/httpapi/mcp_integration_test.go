@@ -120,7 +120,7 @@ func TestMCPIntegration(t *testing.T) {
 			t.Fatalf("プロジェクト %s を作れない: %v", p.key, err)
 		}
 	}
-	// **project_member として参加させる**（project_admin にしない）。
+	// **project_member として参加させる**（project_owner にしない）。
 	// 委譲が効いていることを、管理者ではないロールで確かめるため。
 	if _, err := pool.Exec(ctx,
 		`INSERT INTO project_member (project_id, actor_id, role_key) VALUES ($1, $2, 'project_member')`,
@@ -212,6 +212,25 @@ func TestMCPIntegration(t *testing.T) {
 		"ticket.assign", "ticket.create", "ticket.reference.edit",
 		"ticket.self_edit", "ticket.transition", "ticket.view",
 	})
+
+	// withManager は所有者に project_manager を一時的に重ねる（1人複数ロール。DbDesign.md 6.36）。
+	// **実行モード・readiness・スコープ境界は ticket.execution.edit が要り**、所有者の
+	// project_member は持たない。重ねたロールの権限が和集合で効くことの確認も兼ねる。
+	withManager := func(t *testing.T) {
+		t.Helper()
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO project_member (project_id, actor_id, role_key) VALUES ($1, $2, 'project_manager')`,
+			projectID, ownerID); err != nil {
+			t.Fatalf("所有者に PM を重ねられない: %v", err)
+		}
+		t.Cleanup(func() {
+			if _, err := pool.Exec(context.Background(),
+				`DELETE FROM project_member WHERE project_id = $1 AND actor_id = $2 AND role_key = 'project_manager'`,
+				projectID, ownerID); err != nil {
+				t.Errorf("重ねた PM を外せなかった: %v", err)
+			}
+		})
+	}
 
 	narrowToken := auth.AgentTokenPrefix + "narrow-" + suffix
 	issue("narrow", narrowToken, projectID, []string{"agent.run", "project.view", "ticket.view"})
@@ -321,6 +340,26 @@ func TestMCPIntegration(t *testing.T) {
 	const initializeBody = `{"jsonrpc":"2.0","id":1,"method":"initialize",` +
 		`"params":{"protocolVersion":"2025-06-18","capabilities":{},` +
 		`"clientInfo":{"name":"integration","version":"0"}}}`
+
+	// **閲覧者のエージェントは MCP に接続できない**（0074。DbDesign.md 6.36）。閲覧者は agent.run を
+	// 持たず、入口（/mcp/{key}）が agent.run で守られている。所属はしているので 404 ではなく 403。
+	t.Run("閲覧者のエージェントは MCP に接続できない", func(t *testing.T) {
+		if _, err := pool.Exec(ctx,
+			`UPDATE project_member SET role_key = 'project_viewer' WHERE project_id = $1 AND actor_id = $2`,
+			projectID, ownerID); err != nil {
+			t.Fatalf("所有者を閲覧者にできない: %v", err)
+		}
+		t.Cleanup(func() {
+			if _, err := pool.Exec(context.Background(),
+				`UPDATE project_member SET role_key = 'project_member' WHERE project_id = $1 AND actor_id = $2`,
+				projectID, ownerID); err != nil {
+				t.Errorf("所有者のロールを戻せなかった: %v", err)
+			}
+		})
+		if w := call(fullToken, projectKey, initializeBody); w.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want 403（body=%s）", w.Code, w.Body.String())
+		}
+	})
 
 	t.Run("トークンが無ければ 401", func(t *testing.T) {
 		w := call("", projectKey, initializeBody)
@@ -476,8 +515,8 @@ func TestMCPIntegration(t *testing.T) {
 			t.Fatalf("pb_get_project が失敗した: %s", text)
 		}
 		var got struct {
-			Key    string `json:"key"`
-			MyRole string `json:"my_role"`
+			Key     string   `json:"key"`
+			MyRoles []string `json:"my_roles"`
 		}
 		if err := json.Unmarshal([]byte(text), &got); err != nil {
 			t.Fatalf("応答を読めない: %v（%s）", err, text)
@@ -485,8 +524,8 @@ func TestMCPIntegration(t *testing.T) {
 		if got.Key != projectKey {
 			t.Errorf("key = %q, want %q", got.Key, projectKey)
 		}
-		if got.MyRole != "project_member" {
-			t.Errorf("my_role = %q, want project_member（所有者のロールが出る）", got.MyRole)
+		if len(got.MyRoles) != 1 || got.MyRoles[0] != "project_member" {
+			t.Errorf("my_roles = %v, want [project_member]（所有者のロールが出る）", got.MyRoles)
 		}
 	})
 
@@ -785,7 +824,7 @@ func TestMCPIntegration(t *testing.T) {
 	})
 
 	t.Run("既発行トークンのticket.assignでも通常エージェントは担当指定で迂回できない", func(t *testing.T) {
-		if _, err := pool.Exec(ctx, `UPDATE project_member SET role_key='project_admin' WHERE project_id=$1 AND actor_id=$2`, projectID, ownerID); err != nil {
+		if _, err := pool.Exec(ctx, `UPDATE project_member SET role_key='project_owner' WHERE project_id=$1 AND actor_id=$2`, projectID, ownerID); err != nil {
 			t.Fatal(err)
 		}
 		defer func() {
@@ -921,11 +960,11 @@ func TestMCPIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("doc.edit を持たない所有者では pb_put_doc が 403", func(t *testing.T) {
-		// **所有者は project_member であり、doc.edit は project_admin だけが持つ**
-		// （0017。DbDesign.md 8.1.4）。fullToken はスコープを絞っていないので、
-		// **ここで効いているのは所有者のロールのほう**である（6.4.1 の積の左辺）。
-		text, isErr := tool(t, fullToken, "pb_put_doc",
+	t.Run("doc.edit をスコープに持たないトークンでは pb_put_doc が 403", func(t *testing.T) {
+		// **所有者（project_member）は 0074 から doc.edit を持つ**（DbDesign.md 6.36）。
+		// それでもトークンのスコープ（agentToken は既定の許可リストで doc.edit を含まない）との
+		// 積で消える（6.4.1 の右辺）。
+		text, isErr := tool(t, agentToken, "pb_put_doc",
 			`{"path":"handbook","body_md":"# 書き換え\n\n通らないはず"}`)
 		if !isErr {
 			t.Fatalf("403 になるはずが成功した: %s", text)
@@ -946,7 +985,7 @@ func TestMCPIntegration(t *testing.T) {
 		// **委譲を実データで測る**（Design.md 6.5）。所有者のロールを上げると、
 		// トークンを再発行しなくてもエージェントの実効権限が変わる。
 		if _, err := pool.Exec(ctx,
-			`UPDATE project_member SET role_key = 'project_admin'
+			`UPDATE project_member SET role_key = 'project_owner'
 			 WHERE project_id = $1 AND actor_id = $2`, projectID, ownerID); err != nil {
 			t.Fatalf("所有者のロールを上げられない: %v", err)
 		}
@@ -1245,9 +1284,9 @@ func TestMCPIntegration(t *testing.T) {
 		}
 	})
 
-	// この2検証だけ所有者を project_admin にする。実行者の変更には
+	// この2検証だけ所有者を project_owner にする。実行者の変更には
 	// ticket.edit と ticket.assign が必要で、project_member は後者を持たない。
-	if _, err := pool.Exec(ctx, `UPDATE project_member SET role_key = 'project_admin'
+	if _, err := pool.Exec(ctx, `UPDATE project_member SET role_key = 'project_owner'
 		WHERE project_id = $1 AND actor_id = $2`, projectID, ownerID); err != nil {
 		t.Fatalf("検証用のロールを変更できない: %v", err)
 	}
@@ -1354,6 +1393,7 @@ func TestMCPIntegration(t *testing.T) {
 	// 落ちるか」が測れる。
 
 	t.Run("pb_get_context が境界・憲章・依存を1枚にまとめる", func(t *testing.T) {
+		withManager(t)
 		// **版を実物から取る**（先行する検証が1つ増えるたびに腐るため）。
 		get := restJSON(http.MethodGet, "/projects/"+projectKey+"/tickets/1", fullToken, "", "")
 		if get.Code != http.StatusOK {
@@ -1839,6 +1879,7 @@ func TestMCPIntegration(t *testing.T) {
 	// **人（ticket.edit）は従来どおり変えられる。** self_edit は部分集合で
 	// あって、画面の振る舞いを変えるものではない。
 	t.Run("スコープを絞らないトークンでは実行モードも変えられる", func(t *testing.T) {
+		withManager(t)
 		var cur struct {
 			Version int64 `json:"version"`
 		}

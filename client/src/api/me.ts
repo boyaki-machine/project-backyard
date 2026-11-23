@@ -195,7 +195,7 @@ export function updateAgent(id: string, body: UpdateAgentRequest): Promise<MyAge
  * 既定に足せるのは `doc.edit`（`pb_put_doc` が要求する権限）の1件である。
  *
  * **所有者の権限との積になる**ので、`doc.edit` を選んでも所有者が
- * `project_admin` でなければ実効権限には入らない。
+ * `project_owner` でなければ実効権限には入らない。
  */
 export function issueAgentToken(
   id: string,

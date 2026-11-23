@@ -403,20 +403,20 @@ func TestAdminUserDetailIntegration(t *testing.T) {
 		})
 
 		path := "/api/v1/admin/users/" + id + "/memberships/" + key
-		first := putWithCookie(r, path, adminSession, `{"role":"project_member"}`)
+		first := putWithCookie(r, path, adminSession, `{"roles":["project_member"]}`)
 		if first.Code != http.StatusOK {
 			t.Fatalf("1回目 status = %d, want 200（body=%s）", first.Code, first.Body.String())
 		}
 		joined := viewOf(t, first)["joined_at"]
 
 		// **ロールを変えても joined_at は動かない**（6.3 の joined_at が意味を失う）。
-		second := putWithCookie(r, path, adminSession, `{"role":"project_admin"}`)
+		second := putWithCookie(r, path, adminSession, `{"roles":["project_owner"]}`)
 		if second.Code != http.StatusOK {
 			t.Fatalf("2回目 status = %d, want 200（body=%s）", second.Code, second.Body.String())
 		}
 		view := viewOf(t, second)
-		if view["role"] != "project_admin" {
-			t.Errorf("role = %v, want project_admin", view["role"])
+		if fmt.Sprint(view["roles"]) != "[project_owner]" {
+			t.Errorf("roles = %v, want [project_owner]", view["roles"])
 		}
 		if view["joined_at"] != joined {
 			t.Errorf("joined_at = %v, want %v（ロール変更で動かさない）", view["joined_at"], joined)
@@ -440,7 +440,7 @@ func TestAdminUserDetailIntegration(t *testing.T) {
 	t.Run("存在しないプロジェクトへの付与は404", func(t *testing.T) {
 		id, _, _ := createTarget(t, "nomember")
 		rec := putWithCookie(r, "/api/v1/admin/users/"+id+"/memberships/no-such-"+uniq[:6],
-			adminSession, `{"role":"project_member"}`)
+			adminSession, `{"roles":["project_member"]}`)
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("status = %d, want 404（body=%s）", rec.Code, rec.Body.String())
 		}
@@ -502,7 +502,7 @@ func TestAdminUserDetailIntegration(t *testing.T) {
 			{http.MethodPost, path + "/password-reset", `{}`},
 			{http.MethodPost, path + "/sessions/revoke", ""},
 			{http.MethodPost, path + "/mfa/reset", ""},
-			{http.MethodPut, path + "/memberships/whatever", `{"role":"project_member"}`},
+			{http.MethodPut, path + "/memberships/whatever", `{"roles":["project_member"]}`},
 			{http.MethodDelete, path + "/memberships/whatever", ""},
 		}
 		for _, c := range cases {

@@ -28,7 +28,7 @@ SELECT EXISTS (SELECT 1 FROM role WHERE key = @key AND scope = 'project');
 -- name: AddProjectMember :exec
 INSERT INTO project_member (project_id, actor_id, role_key)
 VALUES (@project_id, @actor_id, @role_key)
-ON CONFLICT (project_id, actor_id) DO NOTHING;
+ON CONFLICT (project_id, actor_id, role_key) DO NOTHING;
 
 -- project_counter / project_member / workflow（と配下の status・transition）は
 -- ON DELETE CASCADE で追従する（DbDesign.md 6.4 / 6.5）。
@@ -106,15 +106,21 @@ WITH visible AS (
     p.description,
     p.status,
     p.updated_at,
-    pm.role_key AS my_role,
+    COALESCE(mr.roles, '{}')::text[] AS my_roles,
     t.ticket_count,
     t.closed_count,
     (CASE WHEN t.ticket_count = 0 THEN 0
           ELSE t.closed_count::double precision / t.ticket_count::double precision
      END)::double precision AS progress
   FROM project p
-  LEFT JOIN project_member pm
-         ON pm.project_id = p.id AND pm.actor_id = @actor_id
+  -- 1人が複数のロールを持てる（DbDesign.md 6.36）。行を増やさないよう、ロールは
+  -- 配列に畳んでから結ぶ。並びは role.sort_order（ApiDesign.md 5.1 の my_roles）。
+  LEFT JOIN LATERAL (
+    SELECT array_agg(pm.role_key ORDER BY r.sort_order, pm.role_key)::text[] AS roles
+    FROM project_member pm
+    JOIN role r ON r.key = pm.role_key
+    WHERE pm.project_id = p.id AND pm.actor_id = @actor_id
+  ) mr ON true
   CROSS JOIN LATERAL (
     SELECT
       count(*)                                         AS ticket_count,
@@ -122,13 +128,13 @@ WITH visible AS (
     FROM ticket tk
     WHERE tk.project_id = p.id
   ) t
-  WHERE (pm.actor_id IS NOT NULL OR @see_all::boolean)
+  WHERE (mr.roles IS NOT NULL OR @see_all::boolean)
     AND (@status_filter::text = 'all' OR p.status = @status_filter::text)
     AND (sqlc.narg('only_project_id')::text IS NULL OR p.id = sqlc.narg('only_project_id')::text)
 )
 SELECT
   v.id, v.key, v.name, v.description, v.status, v.updated_at,
-  v.my_role, v.ticket_count, v.closed_count, v.progress
+  v.my_roles, v.ticket_count, v.closed_count, v.progress
 FROM visible v
 ORDER BY
   CASE WHEN @sort::text = 'name'         AND @sort_order::text = 'asc'  THEN v.name COLLATE "ja-JP-x-icu" END ASC,
@@ -157,9 +163,8 @@ SELECT
   count(*)::bigint            AS total,
   COALESCE(max(p.updated_at), 'epoch'::timestamptz)::timestamptz AS last_updated_at
 FROM project p
-LEFT JOIN project_member pm
-       ON pm.project_id = p.id AND pm.actor_id = @actor_id
-WHERE (pm.actor_id IS NOT NULL OR @see_all::boolean)
+WHERE (EXISTS (SELECT 1 FROM project_member pm WHERE pm.project_id = p.id AND pm.actor_id = @actor_id)
+       OR @see_all::boolean)
   AND (@status_filter::text = 'all' OR p.status = @status_filter::text)
   -- トークンに紐づくプロジェクトだけに絞る（ApiDesign.md 5.1）
   AND (sqlc.narg('only_project_id')::text IS NULL OR p.id = sqlc.narg('only_project_id')::text);
@@ -195,18 +200,23 @@ WHERE p.key = @key;
 -- email が NULL になるのはその2種別である（ApiDesign.md 5.4）。
 --
 -- name: ListProjectMembers :many
+--
+-- **1人1行に畳む**（DbDesign.md 6.36。ロールごとの行を roles 配列へ）。joined_at は
+-- 最初に参加した日（最も古い行）。
 SELECT
   a.id AS actor_id,
   a.kind,
   a.display_name,
   u.email,
-  pm.role_key,
-  pm.joined_at
+  array_agg(pm.role_key ORDER BY r.sort_order, pm.role_key)::text[] AS roles,
+  min(pm.joined_at)::timestamptz AS joined_at
 FROM project_member pm
 JOIN actor a ON a.id = pm.actor_id
+JOIN role r ON r.key = pm.role_key
 LEFT JOIN app_user u ON u.actor_id = a.id
 WHERE pm.project_id = @project_id
-ORDER BY pm.joined_at, a.id;
+GROUP BY a.id, a.kind, a.display_name, u.email
+ORDER BY min(pm.joined_at), a.id;
 
 -- ── キーの重複確認（ApiDesign.md 5.2）───────────────────────
 
@@ -294,3 +304,21 @@ WHERE a.id = ANY(@actor_ids::text[])
 
 -- name: GetProjectTimezone :one
 SELECT timezone FROM project WHERE id = @id;
+
+-- ListMemberCandidates は GET /projects/:key/member-candidates（ApiDesign.md 6.8.1）。
+--
+-- **有効な人間のユーザーで、まだこのプロジェクトに所属していない人**を、表示名・メールの
+-- 部分一致で最大20件返す。@q_pattern は呼び出し側が % と _ をエスケープ済みの LIKE パターン。
+-- **q を必須にして名簿を丸ごと引かせない**（判定は呼び出し側）。
+--
+-- name: ListMemberCandidates :many
+SELECT a.id, a.display_name, u.email::text AS email
+FROM actor a
+JOIN app_user u ON u.actor_id = a.id
+WHERE a.kind = 'user' AND a.is_active
+  AND (a.display_name ILIKE @q_pattern::text OR u.email::text ILIKE @q_pattern::text)
+  AND NOT EXISTS (
+    SELECT 1 FROM project_member pm WHERE pm.project_id = @project_id AND pm.actor_id = a.id
+  )
+ORDER BY a.display_name COLLATE "ja-JP-x-icu", a.id
+LIMIT 20;

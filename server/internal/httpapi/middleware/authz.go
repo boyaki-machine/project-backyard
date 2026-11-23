@@ -251,10 +251,13 @@ func projectAuthz(ctx context.Context, q gen.Querier, p *auth.Principal, key str
 		ProjectID: rows[0].ProjectID,
 		Key:       rows[0].ProjectKey,
 		Status:    rows[0].ProjectStatus,
-		RoleKey:   rows[0].RoleKey.String,
 	}
 	projectPermissions := make([]string, 0, len(rows))
 	for _, row := range rows {
+		// 1人が複数のロールを持てる（DbDesign.md 6.36）。ロールごとの行が来る。
+		if row.RoleKey.Valid && !slices.Contains(a.Roles, row.RoleKey.String) {
+			a.Roles = append(a.Roles, row.RoleKey.String)
+		}
 		if row.PermissionKey.Valid {
 			projectPermissions = append(projectPermissions, row.PermissionKey.String)
 		}
@@ -272,7 +275,7 @@ func projectAuthz(ctx context.Context, q gen.Querier, p *auth.Principal, key str
 	// メンバーとしての到達可否は「所属しているか」と「このトークンで触れてよいか」の積。
 	// 後者は access_token.project_id による限定である（Principal.CanReachProject）。
 	// 非メンバーの到達はルートの要求する権限で決まるので、ミドルウェアの側で判定する。
-	a.Reachable = a.RoleKey != "" && p.CanReachProject(a.ProjectID)
+	a.Reachable = len(a.Roles) > 0 && p.CanReachProject(a.ProjectID)
 	a.Permissions = auth.EffectivePermissions(systemPerms, projectPermissions, p.Scopes)
 	return a, auth.NewProjectAuthzContext(ctx, a), nil
 }

@@ -10,6 +10,8 @@ users:
     system_role: pb_operator
   - email: pm@example.com          # system_role を書かない＝システムロールなし
     display_name: 開発PM
+  - email: manager@example.com
+    display_name: 開発マネージャ
   - email: member@example.com
     display_name: 開発メンバー
   - email: viewer@example.com
@@ -35,7 +37,8 @@ projects:
     description: 動作確認用のサンプルプロジェクト
     workflow_template: simple
     members:
-      - { email: pm@example.com,     role: project_admin }
+      - { email: pm@example.com,      role: project_owner }
+      - { email: manager@example.com, role: project_manager }
       - { email: member@example.com, role: project_member }
       - { email: viewer@example.com, role: project_viewer }
 

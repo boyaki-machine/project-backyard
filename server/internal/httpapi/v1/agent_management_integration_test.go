@@ -160,7 +160,7 @@ func TestManagedAgentIntegration(t *testing.T) {
 		t.Fatalf("cross project stop status=%d", rec.Code)
 	}
 	// A project admin with an ordinary system role can manage the same target.
-	if _, e := f.pool.Exec(ctx, `UPDATE project_member SET role_key='project_admin' WHERE actor_id=$1`, memberID); e != nil {
+	if _, e := f.pool.Exec(ctx, `UPDATE project_member SET role_key='project_owner' WHERE actor_id=$1`, memberID); e != nil {
 		t.Fatal(e)
 	}
 	rec = getWithCookie(f.r, f.base+"/agents", memberSession)

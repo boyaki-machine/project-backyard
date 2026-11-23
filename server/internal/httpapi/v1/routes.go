@@ -195,7 +195,7 @@ func Mount(r chi.Router, deps Deps) {
 		self.Delete("/me/tokens/{id}", h.deleteMyToken)
 		// 自分のエージェント（4.5）。**RequirePermission を付けない。**
 		//
-		// agent.register / agent.token.issue は project_admin と administrator が
+		// agent.register / agent.token.issue は project_owner・project_manager と pb_administrator が
 		// 持つ権限だが（DbDesign.md 7.3）、**それは「他人のエージェントを管理する」
 		// 側の権限**である。登録と発行は本人の操作で、Requirements.md 10.9.1 の
 		// 系統B が「参加する本人」と定めている。/me/tokens と同じ扱いにする。
@@ -265,6 +265,17 @@ func Mount(r chi.Router, deps Deps) {
 		r.With(middleware.RequireProjectPermission(deps.Queries, "project.delete")).
 			Delete("/projects/{key}", h.deleteProject)
 
+		// ── プロジェクト側の所属（ApiDesign.md 6.8.1）────────────────
+		//
+		// **project.membership.manage をプロジェクトの層で見る**（オーナーと PM）。付与の上限は
+		// 送った roles で決まるのでハンドラが判定する（Design.md 6.4.4 の表）。
+		r.With(middleware.RequireProjectPermission(deps.Queries, "project.membership.manage")).
+			Get("/projects/{key}/member-candidates", h.listMemberCandidates)
+		r.With(middleware.RequireProjectPermission(deps.Queries, "project.membership.manage")).
+			Put("/projects/{key}/members/{actor_id}", h.putProjectMember)
+		r.With(middleware.RequireProjectPermission(deps.Queries, "project.membership.manage")).
+			Delete("/projects/{key}/members/{actor_id}", h.deleteProjectMember)
+
 		// ── ダッシュボード（ApiDesign.md 9.13）── 手順19a ─────────
 		//
 		// **どちらも project.view である**（9.13）。チケットを数える／チケットの
@@ -283,7 +294,7 @@ func Mount(r chi.Router, deps Deps) {
 		// ── エージェント連携セットアップ（ApiDesign.md 5.7）── 手順28a ──
 		//
 		// **必要権限は agent.register**（GuiDesign.md 3.2）。project.edit では
-		// ない——持つのは project_admin だけで、0010 の割り当てをそのまま使う。
+		// ない——持つのはオーナーと PM で、割り当ては DbDesign.md 6.36。
 		//
 		// **agent-setup と agent-setup.zip は静的なセグメントなので、{key} 配下の
 		// 他のルートと衝突しない**（stats / activity と同じ）。**zip を別パスに
@@ -326,39 +337,39 @@ func Mount(r chi.Router, deps Deps) {
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/tags", h.listTags)
 		// **作成・変更は tag.edit でも通す**（9.11。pb-384）。PM を支援するエージェントに
-		// project.edit を渡さずにタグを整理させるための切り出しで、削除は project.edit のまま。
+		// project.edit を渡さずにタグを整理させるための切り出し。削除は project.planning.manage（オーナーと PM。DbDesign.md 6.36）。
 		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "tag.edit")).
 			Post("/projects/{key}/tags", h.createTag)
 		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "tag.edit")).
 			Patch("/projects/{key}/tags/{id}", h.patchTag)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "project.planning.manage")).
 			Delete("/projects/{key}/tags/{id}", h.deleteTag)
 
-		// 暦（ApiDesign.md 5.8）。読むのは project.view、変えるのは project.edit
-		// ——タグ・スプリントの定義と同じく、プロジェクト全体の語彙である。
+		// 暦（ApiDesign.md 5.8）。読むのは project.view、変えるのは project.planning.manage
+		// （オーナーと PM。DbDesign.md 6.36）——PM が計画の土台として管理する。
 		r.With(middleware.RequireProjectPermission(deps.Queries, "project.view")).
 			Get("/projects/{key}/calendar", h.getCalendar)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "project.planning.manage")).
 			Put("/projects/{key}/calendar/source", h.putCalendarSource)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "project.planning.manage")).
 			Post("/projects/{key}/calendar/fetch", h.fetchCalendar)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "project.planning.manage")).
 			Post("/projects/{key}/calendar/import", h.importCalendar)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "project.view")).
 			Get("/projects/{key}/calendar/days", h.listCalendarDays)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "project.planning.manage")).
 			Put("/projects/{key}/calendar/days/{day}", h.putCalendarDay)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "project.planning.manage")).
 			Delete("/projects/{key}/calendar/days/{day}", h.deleteCalendarDay)
 
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/sprints", h.listSprints)
-		// **作成・変更・開始・終了は sprint.manage でも通す**（9.12。pb-384）。削除は project.edit のまま。
+		// **作成・変更・開始・終了は sprint.manage でも通す**（9.12。pb-384）。削除は project.planning.manage。
 		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "sprint.manage")).
 			Post("/projects/{key}/sprints", h.createSprint)
 		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "sprint.manage")).
 			Patch("/projects/{key}/sprints/{id}", h.patchSprint)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "project.planning.manage")).
 			Delete("/projects/{key}/sprints/{id}", h.deleteSprint)
 
 		// スプリントの運用（ApiDesign.md 9.12.1 / 9.12.2）。
@@ -438,18 +449,18 @@ func Mount(r chi.Router, deps Deps) {
 			Delete("/projects/{key}/tickets/{seq}", h.deleteTicket)
 		// タイムライン（ApiDesign.md 9.17。pb-296）。**連鎖のずらしは PATCH と同じ OR**（予定だけを
 		// 変える口なので ticket.plan.edit だけの人も通る）。エージェントの委任範囲はハンドラが動かす
-		// 全行で見る。版の読みは ticket.view、削除はプロジェクト管理者（project.edit）。
+		// 全行で見る。版の読みは ticket.view、削除は project.planning.manage（オーナーと PM）。
 		r.With(middleware.RequireAnyProjectPermission(deps.Queries,
 			"ticket.edit", "ticket.self_edit", "ticket.plan.edit")).
 			Post("/projects/{key}/tickets/{seq}/reschedule", h.rescheduleTicket)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/schedule-baselines", h.listScheduleBaselines)
-		// 保存は schedule_baseline.create でも通す（9.17。pb-384）。削除は project.edit のまま。
+		// 保存は schedule_baseline.create でも通す（9.17。pb-384）。削除は project.planning.manage。
 		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "schedule_baseline.create")).
 			Post("/projects/{key}/schedule-baselines", h.createScheduleBaseline)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/schedule-baselines/{id}", h.getScheduleBaseline)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "project.planning.manage")).
 			Delete("/projects/{key}/schedule-baselines/{id}", h.deleteScheduleBaseline)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.transition")).
 			Post("/projects/{key}/tickets/{seq}/transition", h.transitionTicket)

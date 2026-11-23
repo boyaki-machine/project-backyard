@@ -103,7 +103,7 @@ func (h *handler) createProject(w http.ResponseWriter, r *http.Request) {
 			WorkflowTemplate: req.WorkflowTemplate,
 			CreatedBy:        pgtype.Text{String: p.ActorID, Valid: true},
 
-			// **HTTP には作成者がいる**ので、その場で project_admin にする
+			// **HTTP には作成者がいる**ので、その場で project_owner にする
 			// （5.3）。CLI 側は定義ファイルの members を登録するため false。
 			RegisterCreatorAsAdmin: true,
 		}); err != nil {

@@ -117,7 +117,7 @@ func TestSystemRolesIntegration(t *testing.T) {
 		out := map[string]any{}
 		for _, it := range viewOf(t, rec)["items"].([]any) {
 			m := it.(map[string]any)
-			out[m["key"].(string)] = m["my_role"]
+			out[m["key"].(string)] = fmt.Sprint(m["my_roles"])
 		}
 		return out
 	}
@@ -134,12 +134,12 @@ func TestSystemRolesIntegration(t *testing.T) {
 
 		// pb_operator が所属を付与する（完了条件 40 の「所属の付与」も兼ねる）。
 		path := "/api/v1/admin/users/" + plainID + "/memberships/" + adminKey
-		if rec := putWithCookie(r, path, opsSession, `{"role":"project_member"}`); rec.Code != http.StatusOK {
+		if rec := putWithCookie(r, path, opsSession, `{"roles":["project_member"]}`); rec.Code != http.StatusOK {
 			t.Fatalf("pb_operator の所属の付与 status = %d, want 200（body=%s）", rec.Code, rec.Body.String())
 		}
 
 		keys := listKeys(t, plainSession)
-		if role, ok := keys[adminKey]; !ok || role != "project_member" {
+		if role, ok := keys[adminKey]; !ok || role != "[project_member]" {
 			t.Fatalf("一覧 = %v, want %s が project_member で出る", keys, adminKey)
 		}
 		if rec := getWithCookie(r, adminBase+"/tickets", plainSession); rec.Code != http.StatusOK {
@@ -176,10 +176,10 @@ func TestSystemRolesIntegration(t *testing.T) {
 		// プロジェクトの作成。
 		createProject(t, opsSession, "ops")
 
-		// 全プロジェクトが一覧に出る。所属しない行の my_role は null。
+		// 全プロジェクトが一覧に出る。所属しない行の my_roles は空配列。
 		keys := listKeys(t, opsSession)
-		if role, ok := keys[adminKey]; !ok || role != nil {
-			t.Errorf("一覧の %s = %v（present=%v）, want my_role=null で出る", adminKey, role, ok)
+		if role, ok := keys[adminKey]; !ok || role != "[]" {
+			t.Errorf("一覧の %s = %v（present=%v）, want my_roles=[] で出る", adminKey, role, ok)
 		}
 
 		// 所属しないプロジェクトのアーカイブと復帰。
@@ -313,7 +313,7 @@ func TestSystemRolesIntegration(t *testing.T) {
 			}
 		}
 		// 削除は、所属しないプロジェクトでは届かず（404）、自分のプロジェクト
-		// （作成者として project_admin）でも権限が無い（403）。どちらも消えない。
+		// （作成者として project_owner）でも権限が無い（403）。どちらも消えない。
 		if rec := deleteWithCookie(r, adminBase, opsSession); rec.Code != http.StatusNotFound {
 			t.Errorf("所属しないプロジェクトの削除 status = %d, want 404", rec.Code)
 		}
