@@ -39,7 +39,9 @@ SELECT
 FROM project_member pm
 JOIN project p ON p.id = pm.project_id
 JOIN role r ON r.key = pm.role_key
-LEFT JOIN role_permission rp ON rp.role_key = pm.role_key
+-- **プロジェクトでのロールの権限**（表の調整を反映したもの。DbDesign.md 6.38）
+LEFT JOIN project_role_effective_permission rp
+       ON rp.project_id = pm.project_id AND rp.role_key = pm.role_key
 WHERE pm.actor_id = @actor_id
 -- **1人が複数のロールを持てる**（DbDesign.md 6.36）。ロールが role.sort_order の順に
 -- 現れるよう並べ、呼び出し側が出現順に roles を作れるようにする。
@@ -61,7 +63,7 @@ ORDER BY p.key, r.sort_order, pm.role_key, rp.permission_key;
 -- 「存在しない」と「見えない」を同じ 404 に**倒す判断はアプリ側で行う**。
 -- クエリはその判断ができるだけの事実を返す。
 --
--- 権限を1件も持たないロールでも行を返すよう、role_permission も LEFT JOIN。
+-- 権限を1件も持たないロールでも行を返すよう、権限のビューも LEFT JOIN。
 --
 -- アーカイブ済みプロジェクトも返す。アーカイブは status で表す状態であって
 -- 不可視にするものではない（ApiDesign.md 5.6）。
@@ -76,8 +78,9 @@ SELECT
 FROM project p
 LEFT JOIN project_member pm
        ON pm.project_id = p.id AND pm.actor_id = @actor_id
-LEFT JOIN role_permission rp
-       ON rp.role_key = pm.role_key
+-- **プロジェクトでのロールの権限**（表の調整を反映したもの。DbDesign.md 6.38）
+LEFT JOIN project_role_effective_permission rp
+       ON rp.project_id = p.id AND rp.role_key = pm.role_key
 WHERE p.key = @project_key
 ORDER BY rp.permission_key;
 
@@ -200,3 +203,27 @@ ORDER BY r.sort_order, r.key, p.sort_order, p.key;
 SELECT key, category, description, sort_order
 FROM permission
 ORDER BY sort_order, key;
+
+-- ListProjectRolePermissions は、あるプロジェクトでのロールの権限を返す（表の調整を反映したもの。
+-- DbDesign.md 6.38）。付与の上限（Design.md 6.4.3）とロール × 情報の種類の表（6.4.7）が使う。
+-- name: ListProjectRolePermissions :many
+SELECT permission_key FROM project_role_effective_permission
+WHERE project_id = @project_id AND role_key = @role_key
+ORDER BY permission_key;
+
+-- ListProjectRoleOverrides はプロジェクトの差分を返す（ApiDesign.md 5.9）。
+-- name: ListProjectRoleOverrides :many
+SELECT role_key, permission_key, effect FROM project_role_override
+WHERE project_id = @project_id
+ORDER BY role_key, permission_key;
+
+-- DeleteProjectRoleOverrides は1行（ロール）の差分のうち、指定した権限キーのものを消す。
+-- name: DeleteProjectRoleOverrides :exec
+DELETE FROM project_role_override
+WHERE project_id = @project_id AND role_key = @role_key
+  AND permission_key = ANY(sqlc.arg(permission_keys)::text[]);
+
+-- InsertProjectRoleOverride は差分を1件置く。
+-- name: InsertProjectRoleOverride :exec
+INSERT INTO project_role_override (project_id, role_key, permission_key, effect, updated_by)
+VALUES (@project_id, @role_key, @permission_key, @effect, sqlc.narg(updated_by));

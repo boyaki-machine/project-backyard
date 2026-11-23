@@ -164,7 +164,7 @@ func buildProjectDetail(
 
 	// 実効権限 = ( システムロールの権限 ∪ プロジェクトロールの権限 ) ∩ スコープ
 	// （Design.md 6.4.1）。メンバーでなければプロジェクト層は空になる。
-	projectPerms, err := rolesPermissions(ctx, q, myRoles)
+	projectPerms, err := rolesPermissions(ctx, q, row.ID, myRoles)
 	if err != nil {
 		return projectDetailView{}, err
 	}

@@ -513,6 +513,21 @@ type ProjectMember struct {
 	JoinedAt  time.Time
 }
 
+type ProjectRoleEffectivePermission struct {
+	ProjectID     string
+	RoleKey       string
+	PermissionKey string
+}
+
+type ProjectRoleOverride struct {
+	ProjectID     string
+	RoleKey       string
+	PermissionKey string
+	Effect        string
+	UpdatedBy     pgtype.Text
+	UpdatedAt     time.Time
+}
+
 type Role struct {
 	Key         string
 	Scope       string

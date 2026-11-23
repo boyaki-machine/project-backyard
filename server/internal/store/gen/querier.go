@@ -391,7 +391,7 @@ type Querier interface {
 	// **受けた人がそのプロジェクトで ticket.view を持たない通知は、無いものとして扱う**
 	// （Design.md 6.4.6、ApiDesign.md 4.8）。作るときではなく読むときに見るので、ロールを
 	// 外せば過去の通知も見えなくなり、戻せばまた見える。実効権限（Design.md 6.4.1）の
-	// 左辺と同じ材料（プロジェクトロール ∪ システムロール）で見る。本人の口は人のセッション
+	// 左辺と同じ材料（プロジェクトでのロールの権限 ∪ システムロール。DbDesign.md 6.38）で見る。本人の口は人のセッション
 	// だけなので（RequireHumanSession）、スコープの積は取らない。
 	// CreateNotification は使い手の処理から通知を1件作る（DbDesign.md 6.33.1）。
 	CreateNotification(ctx context.Context, arg CreateNotificationParams) error
@@ -543,6 +543,8 @@ type Querier interface {
 	// ON DELETE CASCADE で追従する（DbDesign.md 6.4 / 6.5）。
 	DeleteProjectByKey(ctx context.Context, key string) (int64, error)
 	DeleteProjectCalendarDay(ctx context.Context, arg DeleteProjectCalendarDayParams) error
+	// DeleteProjectRoleOverrides は1行（ロール）の差分のうち、指定した権限キーのものを消す。
+	DeleteProjectRoleOverrides(ctx context.Context, arg DeleteProjectRoleOverridesParams) error
 	// DeleteRecoveryCodes は全部消す（作り直し・最後の認証器の削除・管理者の解除）。
 	DeleteRecoveryCodes(ctx context.Context, userID string) (int64, error)
 	// DeleteScheduleBaseline は版を物理削除する。行は ON DELETE CASCADE で消える（6.32）。
@@ -742,11 +744,12 @@ type Querier interface {
 	// 「存在しない」と「見えない」を同じ 404 に**倒す判断はアプリ側で行う**。
 	// クエリはその判断ができるだけの事実を返す。
 	//
-	// 権限を1件も持たないロールでも行を返すよう、role_permission も LEFT JOIN。
+	// 権限を1件も持たないロールでも行を返すよう、権限のビューも LEFT JOIN。
 	//
 	// アーカイブ済みプロジェクトも返す。アーカイブは status で表す状態であって
 	// 不可視にするものではない（ApiDesign.md 5.6）。
 	//
+	// **プロジェクトでのロールの権限**（表の調整を反映したもの。DbDesign.md 6.38）
 	FindProjectAuthzByKey(ctx context.Context, arg FindProjectAuthzByKeyParams) ([]FindProjectAuthzByKeyRow, error)
 	// プロジェクトとワークフローに関するクエリ（DbDesign.md 6.4 / 6.5）。
 	//
@@ -1180,6 +1183,8 @@ type Querier interface {
 	// 日の一括投入。3つの配列は同じ長さで、添字が1日に対応する。
 	// SELECT 句に unnest を並べると、同じ長さの配列は添字ごとに1行になる。
 	InsertHolidaySourceDays(ctx context.Context, arg InsertHolidaySourceDaysParams) error
+	// InsertProjectRoleOverride は差分を1件置く。
+	InsertProjectRoleOverride(ctx context.Context, arg InsertProjectRoleOverrideParams) error
 	// InvalidateActorPermissionCache は、あるアクターの**全トークン**の
 	// キャッシュを捨てる（Design.md 6.4.5「ロール変更時は当該ユーザーの
 	// キャッシュを無効化する」）。
@@ -1587,9 +1592,15 @@ type Querier interface {
 	// アーカイブ済みプロジェクトも返す。この一覧はフロントの権限判定に使うもので
 	// （Design.md 6.4.4）、表示用の絞り込みは GET /projects 側の役割である。
 	//
+	// **プロジェクトでのロールの権限**（表の調整を反映したもの。DbDesign.md 6.38）
 	// **1人が複数のロールを持てる**（DbDesign.md 6.36）。ロールが role.sort_order の順に
 	// 現れるよう並べ、呼び出し側が出現順に roles を作れるようにする。
 	ListProjectMembershipsByActor(ctx context.Context, actorID string) ([]ListProjectMembershipsByActorRow, error)
+	// ListProjectRoleOverrides はプロジェクトの差分を返す（ApiDesign.md 5.9）。
+	ListProjectRoleOverrides(ctx context.Context, projectID string) ([]ListProjectRoleOverridesRow, error)
+	// ListProjectRolePermissions は、あるプロジェクトでのロールの権限を返す（表の調整を反映したもの。
+	// DbDesign.md 6.38）。付与の上限（Design.md 6.4.3）とロール × 情報の種類の表（6.4.7）が使う。
+	ListProjectRolePermissions(ctx context.Context, arg ListProjectRolePermissionsParams) ([]string, error)
 	// ── 一覧（ApiDesign.md 5.1）─────────────────────────────────
 	// ListProjects は GET /projects の1ページ分を返す。
 	//

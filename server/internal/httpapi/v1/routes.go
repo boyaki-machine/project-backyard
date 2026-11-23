@@ -142,6 +142,16 @@ func Mount(r chi.Router, deps Deps) {
 		r.Use(h.agentMonitorMiddleware)
 		r.Use(h.delegationPausedHeader)
 
+		// **書き込みの口にも、その口が返すデータの種類の閲覧権限を AND で宣言する**
+		// （Design.md 6.4.6）。書き込みの応答は中身を返す——起票の応答に親・エピック・子の題名、
+		// ずらしの試算に後続の題名が入る。書けて見られない組（表・スコープ・カスタムロールで
+		// 作れる）を持つと、応答から見られないはずのものが読める。チケット配下の書き込みには
+		// viewTicket、依存・ずらし・当初計画の版には viewPlan も、文書の書き込みには viewDoc。
+		// **書き忘れは routes_test.go の TestWriteRoutesRequireViewPermission が見つける。**
+		viewTicket := middleware.RequireProjectPermission(deps.Queries, "ticket.view")
+		viewPlan := middleware.RequireProjectPermission(deps.Queries, "plan.view")
+		viewDoc := middleware.RequireProjectPermission(deps.Queries, "doc.view")
+
 		r.Post("/auth/logout", h.logout)
 
 		// ── 自分自身（ApiDesign.md 4章）────────────────────────
@@ -271,6 +281,14 @@ func Mount(r chi.Router, deps Deps) {
 		// 送った roles で決まるのでハンドラが判定する（Design.md 6.4.4 の表）。
 		r.With(middleware.RequireProjectPermission(deps.Queries, "project.membership.manage")).
 			Get("/projects/{key}/member-candidates", h.listMemberCandidates)
+
+		// ── ロール × 情報の種類の表（ApiDesign.md 5.9、Design.md 6.4.7）──────
+		// **行の編集者（オーナーの行は project.edit）と付与の上限はハンドラが見る**（送った値と
+		// 対象の行で決まるため。Design.md 6.4.4 の表）。
+		r.With(middleware.RequireProjectPermission(deps.Queries, "role.manage")).
+			Get("/projects/{key}/role-table", h.getRoleTable)
+		r.With(middleware.RequireProjectPermission(deps.Queries, "role.manage")).
+			Put("/projects/{key}/role-table/{role_key}", h.putRoleTableRow)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "project.membership.manage")).
 			Put("/projects/{key}/members/{actor_id}", h.putProjectMember)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "project.membership.manage")).
@@ -302,9 +320,9 @@ func Mount(r chi.Router, deps Deps) {
 		r.With(middleware.RequireProjectPermission(deps.Queries, "analytics.view")).Get("/projects/{key}/agent-usage", h.getAgentUsage)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).Get("/projects/{key}/tickets/{seq}/work-sessions", h.listWorkSessions)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).Get("/projects/{key}/tickets/{seq}/work-policy", h.getWorkPolicy)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).Post("/projects/{key}/tickets/{seq}/work-cleanup", h.cleanupWork)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "agent.run"), middleware.RequireProjectPermission(deps.Queries, "ticket.transition")).Post("/projects/{key}/tickets/{seq}/work-sessions", h.changeWorkSession)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "agent.run"), middleware.RequireProjectPermission(deps.Queries, "ticket.transition")).Post("/projects/{key}/tickets/{seq}/work-sessions/{work_id}/events", h.changeWorkSession)
+		r.With(viewTicket, middleware.RequireProjectPermission(deps.Queries, "project.edit")).Post("/projects/{key}/tickets/{seq}/work-cleanup", h.cleanupWork)
+		r.With(viewTicket, middleware.RequireProjectPermission(deps.Queries, "agent.run"), middleware.RequireProjectPermission(deps.Queries, "ticket.transition")).Post("/projects/{key}/tickets/{seq}/work-sessions", h.changeWorkSession)
+		r.With(viewTicket, middleware.RequireProjectPermission(deps.Queries, "agent.run"), middleware.RequireProjectPermission(deps.Queries, "ticket.transition")).Post("/projects/{key}/tickets/{seq}/work-sessions/{work_id}/events", h.changeWorkSession)
 		// **承認待ちの保留**（DbDesign.md 6.34）。クライアントのフックが叩く。チケットを持たない——
 		// フックの JSON にはどのチケットの作業かが無いので、その PJ で開いている記録をまとめて扱う。
 		r.With(middleware.RequireProjectPermission(deps.Queries, "agent.run")).Post("/projects/{key}/work-hold", h.changeWorkHold)
@@ -409,9 +427,9 @@ func Mount(r chi.Router, deps Deps) {
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view"),
 			middleware.RequireProjectPermissionWhenQuery(deps.Queries, "plan.view", "view", "gantt", "timeline")).
 			Get("/projects/{key}/tickets", h.listTickets)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.create")).
+		r.With(viewTicket, middleware.RequireProjectPermission(deps.Queries, "ticket.create")).
 			Post("/projects/{key}/tickets", h.createTicket)
-		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "ticket.edit", "ticket.plan.edit")).
+		r.With(viewTicket, middleware.RequireAnyProjectPermission(deps.Queries, "ticket.edit", "ticket.plan.edit")).
 			Post("/projects/{key}/tickets/{seq}/move", h.moveTicket)
 
 		r.With(middleware.RequireProjectPermission(deps.Queries, "agent.manage")).Get("/projects/{key}/agents", h.listProjectAgents)
@@ -448,27 +466,27 @@ func Mount(r chi.Router, deps Deps) {
 		// 狭いほうしか持たない呼び出し元には、**送れる項目をハンドラが絞る**
 		// ——どの項目を送ったかで可否が決まるので、6.4.4 の宣言では表せない
 		// （9.8 のコメント削除に続く2例目の OR）。
-		r.With(middleware.RequireAnyProjectPermission(deps.Queries,
+		r.With(viewTicket, middleware.RequireAnyProjectPermission(deps.Queries,
 			"ticket.edit", "ticket.self_edit", "ticket.plan.edit")).
 			Patch("/projects/{key}/tickets/{seq}", h.updateTicket)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.delete")).
+		r.With(viewTicket, middleware.RequireProjectPermission(deps.Queries, "ticket.delete")).
 			Delete("/projects/{key}/tickets/{seq}", h.deleteTicket)
 		// タイムライン（ApiDesign.md 9.17。pb-296）。**連鎖のずらしは PATCH と同じ OR**（予定だけを
 		// 変える口なので ticket.plan.edit だけの人も通る）。エージェントの委任範囲はハンドラが動かす
 		// 全行で見る。版の読みは plan.view、削除は project.planning.manage（オーナーと PM）。
-		r.With(middleware.RequireAnyProjectPermission(deps.Queries,
+		r.With(viewTicket, viewPlan, middleware.RequireAnyProjectPermission(deps.Queries,
 			"ticket.edit", "ticket.self_edit", "ticket.plan.edit")).
 			Post("/projects/{key}/tickets/{seq}/reschedule", h.rescheduleTicket)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "plan.view")).
 			Get("/projects/{key}/schedule-baselines", h.listScheduleBaselines)
 		// 保存は schedule_baseline.create でも通す（9.17。pb-384）。削除は project.planning.manage。
-		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "schedule_baseline.create")).
+		r.With(viewPlan, middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "schedule_baseline.create")).
 			Post("/projects/{key}/schedule-baselines", h.createScheduleBaseline)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "plan.view")).
 			Get("/projects/{key}/schedule-baselines/{id}", h.getScheduleBaseline)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.planning.manage")).
+		r.With(viewPlan, middleware.RequireProjectPermission(deps.Queries, "project.planning.manage")).
 			Delete("/projects/{key}/schedule-baselines/{id}", h.deleteScheduleBaseline)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.transition")).
+		r.With(viewTicket, middleware.RequireProjectPermission(deps.Queries, "ticket.transition")).
 			Post("/projects/{key}/tickets/{seq}/transition", h.transitionTicket)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/tickets/{seq}/transitions", h.listTicketTransitions)
@@ -496,11 +514,11 @@ func Mount(r chi.Router, deps Deps) {
 		// パラメータより先に照合する）。
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/tickets/{seq}/references", h.listTicketReferences)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.reference.edit")).
+		r.With(viewTicket, middleware.RequireProjectPermission(deps.Queries, "ticket.reference.edit")).
 			Post("/projects/{key}/tickets/{seq}/references", h.createTicketReference)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.reference.edit")).
+		r.With(viewTicket, middleware.RequireProjectPermission(deps.Queries, "ticket.reference.edit")).
 			Patch("/projects/{key}/tickets/{seq}/references/{id}", h.patchTicketReference)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.reference.edit")).
+		r.With(viewTicket, middleware.RequireProjectPermission(deps.Queries, "ticket.reference.edit")).
 			Delete("/projects/{key}/tickets/{seq}/references/{id}", h.deleteTicketReference)
 
 		// ── コメント（ApiDesign.md 9.8）── 手順18a ────────────────
@@ -517,11 +535,11 @@ func Mount(r chi.Router, deps Deps) {
 		// comment.edit_own で、所有者の照合は comments.go が行う。
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/tickets/{seq}/comments", h.listTicketComments)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "comment.create")).
+		r.With(viewTicket, middleware.RequireProjectPermission(deps.Queries, "comment.create")).
 			Post("/projects/{key}/tickets/{seq}/comments", h.createTicketComment)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "comment.edit_own")).
+		r.With(viewTicket, middleware.RequireProjectPermission(deps.Queries, "comment.edit_own")).
 			Patch("/projects/{key}/tickets/{seq}/comments/{id}", h.patchTicketComment)
-		r.With(middleware.RequireAnyProjectPermission(deps.Queries,
+		r.With(viewTicket, middleware.RequireAnyProjectPermission(deps.Queries,
 			"comment.delete_any", "comment.edit_own")).
 			Delete("/projects/{key}/tickets/{seq}/comments/{id}", h.deleteTicketComment)
 
@@ -534,13 +552,13 @@ func Mount(r chi.Router, deps Deps) {
 			Get("/projects/{key}/tickets/{seq}/dod", h.listTicketDoD)
 		// **ticket.self_edit でも通る。ただし is_satisfied は書けない**
 		// （9.9。0029）——完了の判定は人が行う。
-		r.With(middleware.RequireAnyProjectPermission(deps.Queries,
+		r.With(viewTicket, middleware.RequireAnyProjectPermission(deps.Queries,
 			"ticket.edit", "ticket.self_edit")).
 			Post("/projects/{key}/tickets/{seq}/dod", h.createDoDItem)
-		r.With(middleware.RequireAnyProjectPermission(deps.Queries,
+		r.With(viewTicket, middleware.RequireAnyProjectPermission(deps.Queries,
 			"ticket.edit", "ticket.self_edit")).
 			Patch("/projects/{key}/tickets/{seq}/dod/{id}", h.patchDoDItem)
-		r.With(middleware.RequireAnyProjectPermission(deps.Queries,
+		r.With(viewTicket, middleware.RequireAnyProjectPermission(deps.Queries,
 			"ticket.edit", "ticket.self_edit")).
 			Delete("/projects/{key}/tickets/{seq}/dod/{id}", h.deleteDoDItem)
 
@@ -553,7 +571,7 @@ func Mount(r chi.Router, deps Deps) {
 		//
 		// **GET を置かない**（9.15）。人が読むのは完了レポートの
 		// コメントであり、agent_report の行そのものを読む面が無い。
-		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.transition")).
+		r.With(viewTicket, middleware.RequireProjectPermission(deps.Queries, "ticket.transition")).
 			Post("/projects/{key}/tickets/{seq}/reports", h.submitTicketReport)
 
 		// **自律実行の書き込みは、機能が有効なときだけ通す**（Delegation.md 1.3。pb-353）。
@@ -566,20 +584,20 @@ func Mount(r chi.Router, deps Deps) {
 		// **{seq} は委任の根**（ticket と1:1。root_ticket_id が UNIQUE）。
 		// PM のみが呼ぶ人間向けの口で、D7（Delegation.md 15章）の新設 MCP
 		// ツール5つにこれは含まれない——エージェントから見える面にしない。
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
 			Post("/projects/{key}/tickets/{seq}/delegation", h.createDelegation)
 		// 委任範囲の承認・却下（4.3・6.1）。pb-260。作成と同じく PM だけが呼ぶ。
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
 			Post("/projects/{key}/tickets/{seq}/delegation/approve", h.approveDelegation)
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
 			Post("/projects/{key}/tickets/{seq}/delegation/reject", h.rejectDelegation)
 		// 停止・再開（4.3・8.2）。pb-253。PM だけが呼ぶ。
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
 			Post("/projects/{key}/tickets/{seq}/delegation/pause", h.pauseDelegation)
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
 			Post("/projects/{key}/tickets/{seq}/delegation/resume", h.resumeDelegation)
 		// 取り下げ（4.3「取り下げ」）。pb-281。従来の実行モードへ戻す。PM だけが呼ぶ。
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
 			Post("/projects/{key}/tickets/{seq}/delegation/withdraw", h.withdrawDelegation)
 
 		// ── 計画の版（Delegation.md 6章・12.2）── pb-247 ───────────
@@ -587,19 +605,19 @@ func Mount(r chi.Router, deps Deps) {
 		// **submit は main が呼ぶ**（ticket.create。木の中に起票するのと同じ
 		// 権限の束——身元の確認はハンドラ内で行う。12.2 と同じ形）。
 		// **revert は PM が呼ぶ**（delegation.manage。createDelegation と同じ）。
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "ticket.create")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "ticket.create")).
 			Post("/projects/{key}/tickets/{seq}/plan", h.submitDelegationPlan)
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
 			Post("/projects/{key}/tickets/{seq}/plan/{version}/revert", h.revertDelegationPlan)
 		// 事後の異議（6.4）。pb-275。差し戻しと同じく PM だけが呼ぶ。
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
 			Post("/projects/{key}/tickets/{seq}/plan/{version}/object", h.objectDelegationPlan)
 
 		// ── 評価（Delegation.md 7章・12.2）── pb-248 ───────────────
 		//
 		// **呼ぶのは評価エージェントだけ**（delegation.evaluate。身元の確認は
 		// ハンドラ内で行う。plan・delegation と同じ形）。
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "delegation.evaluate")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "delegation.evaluate")).
 			Post("/projects/{key}/tickets/{seq}/evaluation", h.submitEvaluation)
 
 		// ── 確認待ち（Delegation.md 8章・12.2）── pb-249 ───────────
@@ -607,15 +625,15 @@ func Mount(r chi.Router, deps Deps) {
 		// **立てるのは main だけ**（ticket.create。身元の確認はハンドラ内。
 		// evaluation_unable は評価エージェントが pb_submit_evaluation 経由で
 		// 内部から立てる——ここは通らない）。**答えるのは PM**（delegation.manage）。
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "ticket.create")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "ticket.create")).
 			Post("/projects/{key}/tickets/{seq}/confirmation", h.raiseConfirmation)
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "delegation.manage")).
 			Post("/projects/{key}/tickets/{seq}/confirmation/{id}/answer", h.answerConfirmation)
 
 		// ── 引き継ぎノート（Delegation.md 9.3・11章・12.2）── pb-250 ─
 		//
 		// **main だけが更新する**（ticket.create。身元の確認はハンドラ内）。
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "ticket.create")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "ticket.create")).
 			Post("/projects/{key}/tickets/{seq}/handoff", h.updateHandoff)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/tickets/{seq}/delegation-status", h.getDelegationStatus)
@@ -626,7 +644,7 @@ func Mount(r chi.Router, deps Deps) {
 			Get("/projects/{key}/tickets/{seq}/evaluations", h.listDelegationEvaluations)
 		// 指標の値と周期の要約（Delegation.md 4.2・8.3）。pb-277。値を入れるのは人と main
 		// （ticket.create。身元の確認はハンドラ内——計画の提出と同じ形）。要約は全員が読む。
-		r.With(delegationOn, middleware.RequireProjectPermission(deps.Queries, "ticket.create")).
+		r.With(delegationOn, viewTicket, middleware.RequireProjectPermission(deps.Queries, "ticket.create")).
 			Post("/projects/{key}/tickets/{seq}/metrics/{metric}/values", h.recordDelegationMetric)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/tickets/{seq}/summary", h.getDelegationSummary)
@@ -637,11 +655,11 @@ func Mount(r chi.Router, deps Deps) {
 		// である以上、link_type の変更は別の行になるのと同じで、消して作り直す。
 		r.With(middleware.RequireProjectPermission(deps.Queries, "plan.view")).
 			Get("/projects/{key}/tickets/{seq}/links", h.listTicketLinks)
-		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "ticket.edit", "ticket.plan.edit")).
+		r.With(viewTicket, viewPlan, middleware.RequireAnyProjectPermission(deps.Queries, "ticket.edit", "ticket.plan.edit")).
 			Post("/projects/{key}/tickets/{seq}/links", h.createTicketLink)
-		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "ticket.edit", "ticket.plan.edit")).
+		r.With(viewTicket, viewPlan, middleware.RequireAnyProjectPermission(deps.Queries, "ticket.edit", "ticket.plan.edit")).
 			Patch("/projects/{key}/tickets/{seq}/links/{id}", h.updateTicketLink)
-		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "ticket.edit", "ticket.plan.edit")).
+		r.With(viewTicket, viewPlan, middleware.RequireAnyProjectPermission(deps.Queries, "ticket.edit", "ticket.plan.edit")).
 			Delete("/projects/{key}/tickets/{seq}/links/{id}", h.deleteTicketLink)
 
 		// ── プロジェクト文書（ApiDesign.md 10章）── 手順22a ───────
@@ -670,13 +688,13 @@ func Mount(r chi.Router, deps Deps) {
 		// 閉じており（document.sql）、文書の内部 ID はその木からしか出てこない。
 		r.With(middleware.RequireProjectPermission(deps.Queries, "doc.view")).
 			Get("/projects/{key}/docs", h.listDocs)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "doc.edit")).
+		r.With(viewDoc, middleware.RequireProjectPermission(deps.Queries, "doc.edit")).
 			Post("/projects/{key}/docs", h.createDoc)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "doc.view")).
 			Get("/projects/{key}/docs/*", h.getDoc)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "doc.edit")).
+		r.With(viewDoc, middleware.RequireProjectPermission(deps.Queries, "doc.edit")).
 			Patch("/projects/{key}/docs/*", h.patchDoc)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "doc.edit")).
+		r.With(viewDoc, middleware.RequireProjectPermission(deps.Queries, "doc.edit")).
 			Delete("/projects/{key}/docs/*", h.deleteDoc)
 
 		// ── ロール・権限カタログ（ApiDesign.md 7章）──────────────

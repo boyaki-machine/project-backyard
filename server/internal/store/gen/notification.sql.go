@@ -19,7 +19,8 @@ WHERE n.recipient_id = $1
   AND (
     n.project_id IS NULL
     OR EXISTS (SELECT 1 FROM project_member pm
-                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                 JOIN project_role_effective_permission rp
+                   ON rp.project_id = pm.project_id AND rp.role_key = pm.role_key
                 WHERE pm.project_id = n.project_id AND pm.actor_id = n.recipient_id
                   AND rp.permission_key = 'ticket.view')
     OR EXISTS (SELECT 1 FROM app_user u
@@ -46,7 +47,8 @@ WHERE n.recipient_id = $1 AND n.read_at IS NULL
   AND (
     n.project_id IS NULL
     OR EXISTS (SELECT 1 FROM project_member pm
-                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                 JOIN project_role_effective_permission rp
+                   ON rp.project_id = pm.project_id AND rp.role_key = pm.role_key
                 WHERE pm.project_id = n.project_id AND pm.actor_id = n.recipient_id
                   AND rp.permission_key = 'ticket.view')
     OR EXISTS (SELECT 1 FROM app_user u
@@ -95,7 +97,7 @@ type CreateNotificationParams struct {
 // **受けた人がそのプロジェクトで ticket.view を持たない通知は、無いものとして扱う**
 // （Design.md 6.4.6、ApiDesign.md 4.8）。作るときではなく読むときに見るので、ロールを
 // 外せば過去の通知も見えなくなり、戻せばまた見える。実効権限（Design.md 6.4.1）の
-// 左辺と同じ材料（プロジェクトロール ∪ システムロール）で見る。本人の口は人のセッション
+// 左辺と同じ材料（プロジェクトでのロールの権限 ∪ システムロール。DbDesign.md 6.38）で見る。本人の口は人のセッション
 // だけなので（RequireHumanSession）、スコープの積は取らない。
 // CreateNotification は使い手の処理から通知を1件作る（DbDesign.md 6.33.1）。
 func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotificationParams) error {
@@ -135,7 +137,8 @@ WHERE id = $1
   AND ((recipient_id = $2 AND (
     notification.project_id IS NULL
     OR EXISTS (SELECT 1 FROM project_member pm
-                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                 JOIN project_role_effective_permission rp
+                   ON rp.project_id = pm.project_id AND rp.role_key = pm.role_key
                 WHERE pm.project_id = notification.project_id AND pm.actor_id = notification.recipient_id
                   AND rp.permission_key = 'ticket.view')
     OR EXISTS (SELECT 1 FROM app_user u
@@ -194,7 +197,8 @@ WHERE n.id = $1 AND n.recipient_id = $2
   AND (
     n.project_id IS NULL
     OR EXISTS (SELECT 1 FROM project_member pm
-                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                 JOIN project_role_effective_permission rp
+                   ON rp.project_id = pm.project_id AND rp.role_key = pm.role_key
                 WHERE pm.project_id = n.project_id AND pm.actor_id = n.recipient_id
                   AND rp.permission_key = 'ticket.view')
     OR EXISTS (SELECT 1 FROM app_user u
@@ -254,7 +258,8 @@ WHERE n.recipient_id = $1
   AND (
     n.project_id IS NULL
     OR EXISTS (SELECT 1 FROM project_member pm
-                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                 JOIN project_role_effective_permission rp
+                   ON rp.project_id = pm.project_id AND rp.role_key = pm.role_key
                 WHERE pm.project_id = n.project_id AND pm.actor_id = n.recipient_id
                   AND rp.permission_key = 'ticket.view')
     OR EXISTS (SELECT 1 FROM app_user u
@@ -331,7 +336,8 @@ WHERE recipient_id = $1 AND read_at IS NULL
   AND (
     notification.project_id IS NULL
     OR EXISTS (SELECT 1 FROM project_member pm
-                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                 JOIN project_role_effective_permission rp
+                   ON rp.project_id = pm.project_id AND rp.role_key = pm.role_key
                 WHERE pm.project_id = notification.project_id AND pm.actor_id = notification.recipient_id
                   AND rp.permission_key = 'ticket.view')
     OR EXISTS (SELECT 1 FROM app_user u
@@ -358,7 +364,8 @@ WHERE id = $2 AND recipient_id = $3
   AND (
     notification.project_id IS NULL
     OR EXISTS (SELECT 1 FROM project_member pm
-                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                 JOIN project_role_effective_permission rp
+                   ON rp.project_id = pm.project_id AND rp.role_key = pm.role_key
                 WHERE pm.project_id = notification.project_id AND pm.actor_id = notification.recipient_id
                   AND rp.permission_key = 'ticket.view')
     OR EXISTS (SELECT 1 FROM app_user u
