@@ -2458,7 +2458,7 @@ GET /api/v1/projects/:key/agent-setup.zip?client=claude_code&client=codex
 
 | 項目 | 内容 |
 |---|---|
-| `columns` | 列と段階の定義（`Design.md` 6.4.7 の表）。**画面はここから表を組み、写しを持たない**。`levels` は低い順 |
+| `columns` | 列と段階の定義（`Design.md` 6.4.7 の表）。**画面はここから表を組み、写しを持たない**。`levels` は低い順。`requires_ticket_view` はチケットが「見る」以上でないと上げられない列（組み合わせの検査） |
 | `rows` | オーナー・PM・メンバー・閲覧者の順。評価者は載せない |
 | `rows[].cells` | このプロジェクトでの段階（差分を反映した後） |
 | `rows[].defaults` | 組み込みロールのままの段階。**`cells` と違うマスが、このプロジェクトで調整したマス**である |

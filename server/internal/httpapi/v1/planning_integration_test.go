@@ -34,7 +34,8 @@ func TestPlanningIntegration(t *testing.T) {
 				t.Error(e)
 			}
 		})
-		rec = postWithCookie(f.r, "/api/v1/me/agents/"+agent.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["project.view","ticket.view","ticket.plan.edit","ticket.self_edit","ticket.create"]}`)
+		// 依存を書く口は plan.view も要る（Design.md 6.4.6。書けて見られない組を塞ぐ）
+		rec = postWithCookie(f.r, "/api/v1/me/agents/"+agent.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["project.view","ticket.view","plan.view","ticket.plan.edit","ticket.self_edit","ticket.create"]}`)
 		if rec.Code != 201 {
 			t.Fatal(rec.Body.String())
 		}

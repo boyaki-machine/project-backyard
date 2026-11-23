@@ -10514,10 +10514,13 @@ components:
           type: array
           items:
             type: object
-            required: [key, label, levels]
+            required: [key, label, levels, requires_ticket_view]
             properties:
               key: { type: string }
               label: { type: string }
+              requires_ticket_view:
+                type: boolean
+                description: チケットが「見る」以上でないと最低の段階より上にできない列か（Design.md 6.4.7）。
               levels:
                 type: array
                 description: 低い順。

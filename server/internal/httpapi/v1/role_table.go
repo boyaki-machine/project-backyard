@@ -34,6 +34,9 @@ type roleTableColumn struct {
 	Key    string           `json:"key"`
 	Label  string           `json:"label"`
 	Levels []roleTableLevel `json:"levels"`
+	// RequiresTicketView は、チケットが「見る」以上でないと最低の段階より上にできない列か
+	// （Design.md 6.4.7 の組み合わせの検査）。画面はこれを読んで選択肢を絞る。
+	RequiresTicketView bool `json:"requires_ticket_view"`
 }
 
 // roleTableColumnTicket は「チケット」の列のキー。組み合わせの検査（Design.md 6.4.7）が使う。
@@ -51,11 +54,11 @@ var roleTableColumns = []roleTableColumn{
 		{Key: "view", Label: "見る", Permissions: []string{"ticket.view"}},
 		{Key: "edit", Label: "編集", Permissions: ticketEditPermissions},
 	}},
-	{Key: "ticket_create", Label: "起票", Levels: []roleTableLevel{
+	{Key: "ticket_create", Label: "起票", RequiresTicketView: true, Levels: []roleTableLevel{
 		{Key: "off", Label: "不可", Permissions: []string{}},
 		{Key: "on", Label: "可", Permissions: []string{"ticket.create"}},
 	}},
-	{Key: "plan", Label: "予定・計画", Levels: []roleTableLevel{
+	{Key: "plan", Label: "予定・計画", RequiresTicketView: true, Levels: []roleTableLevel{
 		{Key: "none", Label: "なし", Permissions: []string{}},
 		{Key: "view", Label: "見る", Permissions: []string{"plan.view"}},
 		{Key: "edit", Label: "編集", Permissions: []string{"plan.view", "ticket.plan.edit", "schedule_baseline.create"}},
@@ -64,7 +67,7 @@ var roleTableColumns = []roleTableColumn{
 		{Key: "none", Label: "なし", Permissions: []string{}},
 		{Key: "view", Label: "見る", Permissions: []string{"analytics.view"}},
 	}},
-	{Key: "activity", Label: "活動履歴", Levels: []roleTableLevel{
+	{Key: "activity", Label: "活動履歴", RequiresTicketView: true, Levels: []roleTableLevel{
 		{Key: "none", Label: "なし", Permissions: []string{}},
 		{Key: "view", Label: "見る", Permissions: []string{"activity.view"}},
 	}},
@@ -73,16 +76,11 @@ var roleTableColumns = []roleTableColumn{
 		{Key: "view", Label: "見る", Permissions: []string{"doc.view"}},
 		{Key: "edit", Label: "編集", Permissions: []string{"doc.view", "doc.edit"}},
 	}},
-	{Key: "agent", Label: "エージェントを使う", Levels: []roleTableLevel{
+	{Key: "agent", Label: "エージェントを使う", RequiresTicketView: true, Levels: []roleTableLevel{
 		{Key: "off", Label: "不可", Permissions: []string{}},
 		{Key: "on", Label: "可", Permissions: []string{"agent.run"}},
 	}},
 }
-
-// roleTableNeedsTicketView は、チケットが「見る」以上でないと最低の段階より上にできない列
-// （Design.md 6.4.7 の組み合わせの検査）。書けて見られない組は応答から漏れを作り、
-// 見るだけの組は何も見えない設定になる。進捗分析と文書は独立。
-var roleTableNeedsTicketView = []string{"ticket_create", "plan", "activity", "agent"}
 
 // roleTableRows は表の行（Design.md 6.4.7）。評価者は載せない。
 var roleTableRows = []string{roleProjectOwner, "project_manager", "project_member", "project_viewer"}
@@ -370,7 +368,9 @@ func checkRoleTableCombination(target map[string]string) *apierr.Error {
 	}
 	var details []apierr.Detail
 	for _, c := range roleTableColumns {
-		if !slices.Contains(roleTableNeedsTicketView, c.Key) {
+		// 書けて見られない組は応答から漏れを作り、見るだけの組は何も見えない設定になる。
+		// 進捗分析と文書は独立（Design.md 6.4.7）。
+		if !c.RequiresTicketView {
 			continue
 		}
 		if target[c.Key] != c.Levels[0].Key {

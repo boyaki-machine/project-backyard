@@ -174,7 +174,7 @@ const routeSources: RouteRecordRaw[] = [
     path: '/p/:key/settings',
     component: ProjectSettingsPage,
     // オーナーは全タブ、PM はメンバー・タグ・スプリント・カレンダー（一般タブは読むだけ）
-    meta: { permission: ['project.edit', 'project.planning.manage', 'project.membership.manage'] },
+    meta: { permission: ['project.edit', 'project.planning.manage', 'project.membership.manage', 'role.manage'] },
   },
 
   // 実画面（GuiDesign.md 5.6）。手順12b でプレースホルダから差し替えた。
