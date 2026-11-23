@@ -10,7 +10,7 @@
 // 作るこの口には置き場がない。あれは各人が /me/agents から受け取る（手順28b）。
 //
 // **必要権限は agent.register。** project.edit ではない（GuiDesign.md 3.2）。持つのは
-// project_admin だけで、0010 の割り当てをそのまま使う——新しい権限キーを作らない。
+// オーナーと PM で（DbDesign.md 6.36）——新しい権限キーを作らない。
 package v1
 
 import (

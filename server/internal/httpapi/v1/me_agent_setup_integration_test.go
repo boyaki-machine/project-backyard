@@ -73,7 +73,7 @@ func TestMeAgentSetupIntegration(t *testing.T) {
 	})
 	for _, actorID := range []string{ownerID, otherID} {
 		if err := q.AddProjectMember(ctx, gen.AddProjectMemberParams{
-			ProjectID: projectID, ActorID: actorID, RoleKey: "project_admin",
+			ProjectID: projectID, ActorID: actorID, RoleKey: "project_owner",
 		}); err != nil {
 			t.Fatalf("メンバーを追加できない: %v", err)
 		}

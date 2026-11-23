@@ -67,14 +67,10 @@ type projectListItem struct {
 	TicketCount int64   `json:"ticket_count"`
 	ClosedCount int64   `json:"closed_count"`
 	Progress    float64 `json:"progress"`
-	// MyRole は当該プロジェクトでのプロジェクトロール。
-	//
-	// **メンバーでないアドミニストレータでは null になる。** 5.1 の
-	// 「管理者は全件」で返る行がこれにあたり、役割としては何も持たない。
-	// ApiDesign.md 6.1 の「意味を持たないフィールドは null を返し、
-	// フィールド自体を省略しない」に従う。
-	MyRole    *string `json:"my_role"`
-	UpdatedAt Time    `json:"updated_at"`
+	// MyRoles は当該プロジェクトで持つプロジェクトロール（role.sort_order の順）。
+	// 所属しない行（全件が見える人に返る行）では空配列（ApiDesign.md 5.1）。
+	MyRoles   []string `json:"my_roles"`
+	UpdatedAt Time     `json:"updated_at"`
 }
 
 // checkKeyView は 5.2 の応答。
@@ -172,7 +168,7 @@ func (h *handler) listProjects(w http.ResponseWriter, r *http.Request) {
 			TicketCount: row.TicketCount,
 			ClosedCount: row.ClosedCount,
 			Progress:    row.Progress,
-			MyRole:      textPtr(row.MyRole),
+			MyRoles:     row.MyRoles,
 			UpdatedAt:   Time(row.UpdatedAt),
 		})
 	}

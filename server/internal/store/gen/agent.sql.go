@@ -397,13 +397,13 @@ func (q *Queries) FindMyAgent(ctx context.Context, arg FindMyAgentParams) (FindM
 const findMyProjectByKey = `-- name: FindMyProjectByKey :one
 SELECT p.id, p.key, p.name
 FROM project p
-JOIN project_member pm ON pm.project_id = p.id AND pm.actor_id = $1
-WHERE p.key = $2
+WHERE p.key = $1
+  AND EXISTS (SELECT 1 FROM project_member pm WHERE pm.project_id = p.id AND pm.actor_id = $2)
 `
 
 type FindMyProjectByKeyParams struct {
-	ActorID    string
 	ProjectKey string
+	ActorID    string
 }
 
 type FindMyProjectByKeyRow struct {
@@ -421,7 +421,7 @@ type FindMyProjectByKeyRow struct {
 // アーカイブ済みも返す。アーカイブは status で表す状態であって不可視に
 // するものではない（ApiDesign.md 5.6）。
 func (q *Queries) FindMyProjectByKey(ctx context.Context, arg FindMyProjectByKeyParams) (FindMyProjectByKeyRow, error) {
-	row := q.db.QueryRow(ctx, findMyProjectByKey, arg.ActorID, arg.ProjectKey)
+	row := q.db.QueryRow(ctx, findMyProjectByKey, arg.ProjectKey, arg.ActorID)
 	var i FindMyProjectByKeyRow
 	err := row.Scan(&i.ID, &i.Key, &i.Name)
 	return i, err

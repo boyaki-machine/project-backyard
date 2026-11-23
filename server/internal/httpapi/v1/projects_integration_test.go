@@ -85,8 +85,8 @@ func TestProjectsIntegration(t *testing.T) {
 	if len(projectID) != 26 {
 		t.Fatalf("id = %v, want ULID", created["id"])
 	}
-	if created["my_role"] != project.CreatorRoleKey {
-		t.Errorf("my_role = %v, want %s", created["my_role"], project.CreatorRoleKey)
+	if roles, _ := created["my_roles"].([]any); len(roles) != 1 || roles[0] != project.CreatorRoleKey {
+		t.Errorf("my_roles = %v, want [%s]", created["my_roles"], project.CreatorRoleKey)
 	}
 	wf, ok := created["workflow"].(map[string]any)
 	if !ok {
@@ -156,8 +156,8 @@ func TestProjectsIntegration(t *testing.T) {
 	if got, _ := item["progress"].(float64); got != 0.75 {
 		t.Errorf("progress = %v, want 0.75", item["progress"])
 	}
-	if item["my_role"] != project.CreatorRoleKey {
-		t.Errorf("my_role = %v, want %s", item["my_role"], project.CreatorRoleKey)
+	if roles, _ := item["my_roles"].([]any); len(roles) != 1 || roles[0] != project.CreatorRoleKey {
+		t.Errorf("my_roles = %v, want [%s]", item["my_roles"], project.CreatorRoleKey)
 	}
 
 	// ⑤ 並び替えは5項目 × 2方向すべてが実際に実行できること

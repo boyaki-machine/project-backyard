@@ -700,14 +700,42 @@ func TestPatchTicketAssigneeAllowedWithAssignPermission(t *testing.T) {
 	}
 }
 
+// **他人を担当にする・外すには ticket.assign が要る**（9.5.2。DbDesign.md 6.36）。
 func TestPatchTicketAssigneeForbiddenWithoutAssignPermission(t *testing.T) {
+	for _, body := range []string{`{"assignee_id":"01K2F8QW3H7YRJ4M5N6P7Q8OTH"}`, `{"assignee_id":null}`} {
+		q := ticketDetailFake()
+		rec := callPatch(q, body, `"3"`, "ticket.edit")
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: status = %d, want 403 (%s)", body, rec.Code, rec.Body.String())
+		}
+		if len(q.ticket.updated) != 0 {
+			t.Errorf("%s: 403 なのに UPDATE が走っている", body)
+		}
+	}
+}
+
+// **自分を担当にするだけなら ticket.assign は要らない**（メンバーは「自分を担当にするだけ」。
+// Design.md 6.4.3）。
+func TestPatchTicketSelfAssignWithoutAssignPermission(t *testing.T) {
 	q := ticketDetailFake()
 	rec := callPatch(q, `{"assignee_id":"`+testActorID+`"}`, `"3"`, "ticket.edit")
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403 (%s)", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
-	if len(q.ticket.updated) != 0 {
-		t.Errorf("403 なのに UPDATE が走っている")
+}
+
+// **実行モード・readiness・スコープ境界は ticket.execution.edit が要る**（9.5.2。DbDesign.md 6.36）。
+// ticket.edit を持つメンバーでも変えられない。
+func TestPatchTicketExecutionFieldsNeedExecutionEdit(t *testing.T) {
+	for _, body := range []string{`{"execution_mode":"human_only"}`, `{"readiness":"red"}`, `{"scope":{"allow":["a"]}}`} {
+		q := ticketDetailFake()
+		rec := callPatch(q, body, `"3"`, "ticket.edit")
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: status = %d, want 403 (%s)", body, rec.Code, rec.Body.String())
+		}
+		if len(q.ticket.updated) != 0 {
+			t.Errorf("%s: 403 なのに UPDATE が走っている", body)
+		}
 	}
 }
 
@@ -780,7 +808,7 @@ func TestPatchTicketWritesScopeAndExecutionMode(t *testing.T) {
 	q := ticketDetailFake()
 	body := `{"execution_mode":"agent_draft","readiness":"yellow",` +
 		`"readiness_note":"認証方式が未決","scope":{"allow":["src/auth/**"],"deny":["migrations/**"]}}`
-	rec := callPatch(q, body, `"3"`, "ticket.edit")
+	rec := callPatch(q, body, `"3"`, "ticket.edit", permTicketExecutionEdit)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
@@ -802,7 +830,7 @@ func TestPatchTicketWritesScopeAndExecutionMode(t *testing.T) {
 // **未知のキーは拒まずそのまま保存する**（9.5.2。9.15 と同じ判断）。
 func TestPatchTicketKeepsUnknownScopeKeys(t *testing.T) {
 	q := ticketDetailFake()
-	rec := callPatch(q, `{"scope":{"approval":["本番デプロイ"]}}`, `"3"`, "ticket.edit")
+	rec := callPatch(q, `{"scope":{"approval":["本番デプロイ"]}}`, `"3"`, "ticket.edit", permTicketExecutionEdit)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
@@ -843,7 +871,7 @@ func TestPatchTicketRejectsInvalidAgentContractFields(t *testing.T) {
 // null は「未判定へ戻す」（9.5.2）。execution_mode / scope と扱いが違う。
 func TestPatchTicketClearsReadinessWithNull(t *testing.T) {
 	q := ticketDetailFake()
-	rec := callPatch(q, `{"readiness":null,"readiness_note":null}`, `"3"`, "ticket.edit")
+	rec := callPatch(q, `{"readiness":null,"readiness_note":null}`, `"3"`, "ticket.edit", permTicketExecutionEdit)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
@@ -858,7 +886,7 @@ func TestPatchTicketClearsReadinessWithNull(t *testing.T) {
 func TestPatchTicketScopeDoesNotNeedAssignPermission(t *testing.T) {
 	q := ticketDetailFake()
 	rec := callPatch(q, `{"scope":{"allow":["src/**"]},"execution_mode":"agent_only"}`,
-		`"3"`, "ticket.edit")
+		`"3"`, "ticket.edit", permTicketExecutionEdit)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
@@ -867,7 +895,7 @@ func TestPatchTicketScopeDoesNotNeedAssignPermission(t *testing.T) {
 // **scope は old/new を残す**（9.5.2。body_md のように落とさない）。
 func TestPatchTicketRecordsScopeChange(t *testing.T) {
 	q := ticketDetailFake()
-	rec := callPatch(q, `{"scope":{"allow":["src/**"]}}`, `"3"`, "ticket.edit")
+	rec := callPatch(q, `{"scope":{"allow":["src/**"]}}`, `"3"`, "ticket.edit", permTicketExecutionEdit)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
@@ -891,7 +919,7 @@ func TestPatchTicketDoesNotRecordUnchangedScope(t *testing.T) {
 	row.Scope = []byte(`{"deny": ["migrations/**"], "allow": ["src/**"]}`)
 	q.ticket.bySeq[31] = row
 
-	rec := callPatch(q, `{"scope":{"allow":["src/**"],"deny":["migrations/**"]}}`, `"3"`, "ticket.edit")
+	rec := callPatch(q, `{"scope":{"allow":["src/**"],"deny":["migrations/**"]}}`, `"3"`, "ticket.edit", permTicketExecutionEdit)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
@@ -1918,12 +1946,12 @@ func TestPatchRejectsGuardFieldsForSelfEdit(t *testing.T) {
 	}
 }
 
-// **ticket.edit を持つ人は従来どおり全部変えられる。** self_edit は部分集合で
-// あって、画面の振る舞いを変えるものではない。
+// **ticket.edit と ticket.execution.edit を持つ人（オーナー・PM）は全部変えられる。**
+// self_edit は部分集合であって、画面の振る舞いを変えるものではない。
 func TestPatchAllowsGuardFieldsForTicketEdit(t *testing.T) {
 	q := ticketDetailFake()
 
-	rec := callPatch(q, `{"execution_mode":"agent_only","type":"story"}`, `"3"`)
+	rec := callPatch(q, `{"execution_mode":"agent_only","type":"story"}`, `"3"`, "ticket.edit", permTicketExecutionEdit)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())

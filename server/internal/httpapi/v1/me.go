@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -49,7 +50,7 @@ type projectView struct {
 	ID          string   `json:"id"`
 	Key         string   `json:"key"`
 	Name        string   `json:"name"`
-	Role        string   `json:"role"`
+	Roles       []string `json:"roles"`
 	Permissions []string `json:"permissions"`
 }
 
@@ -221,13 +222,17 @@ func (h *handler) buildSessionView(
 		a, ok := byID[row.ProjectID]
 		if !ok {
 			a = &acc{view: projectView{
-				ID:   row.ProjectID,
-				Key:  row.ProjectKey,
-				Name: row.ProjectName,
-				Role: row.RoleKey,
+				ID:    row.ProjectID,
+				Key:   row.ProjectKey,
+				Name:  row.ProjectName,
+				Roles: []string{},
 			}}
 			byID[row.ProjectID] = a
 			order = append(order, row.ProjectID)
+		}
+		// 1人が複数のロールを持てる（DbDesign.md 6.36）。行は role.sort_order の順に来る。
+		if !slices.Contains(a.view.Roles, row.RoleKey) {
+			a.view.Roles = append(a.view.Roles, row.RoleKey)
 		}
 		if row.PermissionKey.Valid {
 			a.perms = append(a.perms, row.PermissionKey.String)

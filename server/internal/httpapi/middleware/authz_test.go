@@ -91,7 +91,7 @@ func seededQuerier() *authzQuerier {
 				"user.manage", "user.role.assign", "role.manage",
 			},
 			"project_viewer": {"project.view", "ticket.view", "knowledge.view"},
-			"project_admin":  {"project.view", "project.edit", "ticket.view", "ticket.close"},
+			"project_owner":  {"project.view", "project.edit", "ticket.view", "ticket.close"},
 		},
 		projectRows: map[string][]gen.FindProjectAuthzByKeyRow{},
 	}
@@ -313,7 +313,7 @@ func TestRequirePermissionCachesWithinRequest(t *testing.T) {
 const projectPattern = "/projects/{" + ProjectKeyURLParam + "}"
 
 func TestRequireProjectPermissionAllowsMember(t *testing.T) {
-	q := seededQuerier().withMember("my-app", "project_admin")
+	q := seededQuerier().withMember("my-app", "project_owner")
 
 	w, reached := serveAuthz(principal(auth.SystemRoleOperator), projectPattern, "/projects/my-app",
 		RequireProjectPermission(q, "project.edit"))
@@ -489,7 +489,7 @@ func TestRequireProjectPermissionRecordsHiddenDenial(t *testing.T) {
 }
 
 func TestRequireProjectPermissionIntersectsScopes(t *testing.T) {
-	q := seededQuerier().withMember("my-app", "project_admin")
+	q := seededQuerier().withMember("my-app", "project_owner")
 
 	w, _ := serveAuthz(principal(auth.SystemRoleOperator, "ticket.view"), projectPattern, "/projects/my-app",
 		RequireProjectPermission(q, "project.edit"))
@@ -528,7 +528,7 @@ func TestRequireProjectPermissionWithoutKeyParam(t *testing.T) {
 }
 
 func TestRequireProjectPermissionCachesWithinRequest(t *testing.T) {
-	q := seededQuerier().withMember("my-app", "project_admin")
+	q := seededQuerier().withMember("my-app", "project_owner")
 
 	chained := func(next http.Handler) http.Handler {
 		return RequireProjectPermission(q, "project.view")(
@@ -548,7 +548,7 @@ func TestRequireProjectPermissionCachesWithinRequest(t *testing.T) {
 }
 
 func TestRequireProjectPermissionWithoutPrincipal(t *testing.T) {
-	q := seededQuerier().withMember("my-app", "project_admin")
+	q := seededQuerier().withMember("my-app", "project_owner")
 
 	w, _ := serveAuthz(nil, projectPattern, "/projects/my-app",
 		RequireProjectPermission(q, "project.view"))

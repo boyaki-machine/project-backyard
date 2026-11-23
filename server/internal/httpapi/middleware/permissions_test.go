@@ -219,7 +219,7 @@ func pinnedTo(p *auth.Principal, projectID string) *auth.Principal {
 // **別プロジェクトに紐づくトークンでは 404。** メンバーであっても通さない。
 // Design.md 6.5 がエージェントトークンに禁じる「他プロジェクトへのアクセス」の実施点。
 func TestRequireProjectPermissionRejectsTokenPinnedElsewhere(t *testing.T) {
-	q := seededQuerier().withMember("my-app", "project_admin")
+	q := seededQuerier().withMember("my-app", "project_owner")
 	p := pinnedTo(principal(auth.SystemRoleOperator), "01OTHERPROJECT0000000000AA")
 
 	w, reached := serveAuthz(p, "/projects/{key}", "/projects/my-app",
@@ -251,7 +251,7 @@ func TestRequireProjectPermissionPinnedTokenBeatsAdministrator(t *testing.T) {
 
 // 紐づく先が当のプロジェクトなら、通常どおり判定する。
 func TestRequireProjectPermissionAllowsMatchingPinnedToken(t *testing.T) {
-	q := seededQuerier().withMember("my-app", "project_admin")
+	q := seededQuerier().withMember("my-app", "project_owner")
 	p := pinnedTo(principal(auth.SystemRoleOperator), testProjectID)
 
 	w, reached := serveAuthz(p, "/projects/{key}", "/projects/my-app",
@@ -264,7 +264,7 @@ func TestRequireProjectPermissionAllowsMatchingPinnedToken(t *testing.T) {
 
 // project_id が空（全プロジェクト）のトークンは従来どおり。
 func TestRequireProjectPermissionUnpinnedTokenIsUnaffected(t *testing.T) {
-	q := seededQuerier().withMember("my-app", "project_admin")
+	q := seededQuerier().withMember("my-app", "project_owner")
 
 	if w, _ := serveAuthz(principal(auth.SystemRoleOperator), "/projects/{key}", "/projects/my-app",
 		RequireProjectPermission(q, "project.view")); w.Code != http.StatusNoContent {
@@ -275,7 +275,7 @@ func TestRequireProjectPermissionUnpinnedTokenIsUnaffected(t *testing.T) {
 // コンテキストに載る ProjectAuthz にも限定が反映される。
 // 後続の読み手が Reachable を見て「見えている」と誤解しないようにするため。
 func TestPinnedTokenMakesProjectUnreachableInContext(t *testing.T) {
-	q := seededQuerier().withMember("my-app", "project_admin")
+	q := seededQuerier().withMember("my-app", "project_owner")
 	p := pinnedTo(principal(auth.SystemRoleOperator), "01OTHERPROJECT0000000000AA")
 
 	var seen *auth.ProjectAuthz

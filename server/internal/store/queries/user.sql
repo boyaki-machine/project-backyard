@@ -94,7 +94,7 @@ WITH filtered AS (
     u.system_role,
     u.last_login_at,
     r.sort_order AS role_sort_order,
-    (SELECT count(*) FROM project_member pm WHERE pm.actor_id = a.id) AS project_count,
+    (SELECT count(DISTINCT pm.project_id) FROM project_member pm WHERE pm.actor_id = a.id) AS project_count,
     -- エージェントの属性（ApiDesign.md 6.1 の agent オブジェクト、0019）。
     -- **kind='user' の行では全部 NULL になる**ので、応答側は client_kind の
     -- 有無で「エージェントか」を判定できる。
@@ -245,11 +245,13 @@ SELECT
   p.id   AS project_id,
   p.key  AS project_key,
   p.name AS project_name,
-  pm.role_key,
-  pm.joined_at
+  array_agg(pm.role_key ORDER BY r.sort_order, pm.role_key)::text[] AS roles,
+  min(pm.joined_at)::timestamptz AS joined_at
 FROM project_member pm
 JOIN project p ON p.id = pm.project_id
+JOIN role r ON r.key = pm.role_key
 WHERE pm.actor_id = @actor_id
+GROUP BY p.id, p.key, p.name
 ORDER BY p.key;
 
 -- ListUserSessions は 6.3 の sessions[]（**有効なセッション**）を引く。
@@ -458,42 +460,50 @@ WHERE actor_id = @actor_id AND revoked_at IS NULL;
 
 -- ── プロジェクトメンバーシップ（ApiDesign.md 6.8）───────────────
 
--- UpsertProjectMember は PUT /admin/users/:id/memberships/:project_key。
+-- ── 所属のロールを丸ごと置き換える（ApiDesign.md 6.8 / 6.8.1）──
 --
--- **追加と変更を兼ねる（冪等）**（6.8）。AddProjectMember が
--- DO NOTHING なのに対し、こちらは DO UPDATE でロールを上書きする。
--- 用途が違う——あちらはプロジェクト作成時に作成者を入れるもので、
--- 既に居るなら何もしないのが正しい。
+-- **2文で置き換える。** 足りないロールの行を足し（AddProjectMemberRoles）、外すロールの行を
+-- 消す（RemoveProjectMemberRolesExcept）。**この順で呼ぶ**——足す行の joined_at を、既に居る
+-- 人の最初の参加日に揃えるためである。先に消すと、ロールを全部入れ替えたときに参加日が
+-- 今日へ動く（6.3 の joined_at が意味を失う）。同じトランザクションで呼ぶ。
+
+-- name: RemoveProjectMemberRolesExcept :exec
+DELETE FROM project_member
+WHERE project_id = @project_id AND actor_id = @actor_id
+  AND NOT (role_key = ANY(@keep_roles::text[]));
+
+-- name: AddProjectMemberRoles :exec
+INSERT INTO project_member (project_id, actor_id, role_key, joined_at)
+SELECT @project_id, @actor_id, r.role_key,
+       COALESCE((SELECT min(pm.joined_at) FROM project_member pm
+                  WHERE pm.project_id = @project_id AND pm.actor_id = @actor_id), now())
+FROM unnest(@roles::text[]) AS r(role_key)
+ON CONFLICT (project_id, actor_id, role_key) DO NOTHING;
+
+-- ListProjectMemberRoles は1人が1プロジェクトで持つロール（変更前の値と、付与の上限の判定に使う）。
 --
--- **joined_at は上書きしない。** ロールを変えただけで参加日が動くと、
--- 6.3 の project_memberships[].joined_at が意味を失う。
---
--- name: UpsertProjectMember :exec
-INSERT INTO project_member (project_id, actor_id, role_key)
-VALUES (@project_id, @actor_id, @role_key)
-ON CONFLICT (project_id, actor_id) DO UPDATE SET role_key = @role_key;
+-- name: ListProjectMemberRoles :many
+SELECT pm.role_key
+FROM project_member pm
+JOIN role r ON r.key = pm.role_key
+WHERE pm.project_id = @project_id AND pm.actor_id = @actor_id
+ORDER BY r.sort_order, pm.role_key;
 
 -- GetProjectMembership は PUT の 200 応答（6.3 の要素と同形）を引く。
 --
 -- 更新と同じトランザクションから読む。別トランザクションで読むと、
--- 返した role が既に古いことがありうる（UpdateProject と同じ考え方）。
+-- 返した roles が既に古いことがありうる（UpdateProject と同じ考え方）。
 --
 -- name: GetProjectMembership :one
 SELECT
   p.id   AS project_id,
   p.key  AS project_key,
   p.name AS project_name,
-  pm.role_key,
-  pm.joined_at
+  array_agg(pm.role_key ORDER BY r.sort_order, pm.role_key)::text[] AS roles,
+  min(pm.joined_at)::timestamptz AS joined_at
 FROM project_member pm
 JOIN project p ON p.id = pm.project_id
-WHERE pm.project_id = @project_id AND pm.actor_id = @actor_id;
+JOIN role r ON r.key = pm.role_key
+WHERE pm.project_id = @project_id AND pm.actor_id = @actor_id
+GROUP BY p.id, p.key, p.name;
 
--- DeleteProjectMember は DELETE /admin/users/:id/memberships/:project_key。
---
--- **0 行は「元から居ない」**。6.8 は PUT を冪等と定めるだけで DELETE には
--- 触れていないが、削除は本来冪等な操作であり、呼び出し側は 0 行でも 204 を
--- 返す（何度呼んでも「居ない」状態に収束する）。
---
--- name: DeleteProjectMember :execrows
-DELETE FROM project_member WHERE project_id = @project_id AND actor_id = @actor_id;

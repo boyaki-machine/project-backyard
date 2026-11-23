@@ -67,18 +67,18 @@ func userFake(t *testing.T) *fakeQuerier {
 	q.detailUser = detailUserRow()
 	q.updateUserRows = 1
 	q.deleteUserRows = 1
-	q.deleteMemberRows = 1
+	q.memberRoles = []string{"project_member"}
 	q.activeAdmins = 2
 	q.credentialID = testIdentity
 	q.projectIDByKey = map[string]string{"my-app": testProjectID}
 	q.projectRoles = map[string]bool{
-		"project_admin": true, "project_member": true, "project_viewer": true,
+		"project_owner": true, "project_manager": true, "project_member": true,
+		"project_viewer": true, "project_evaluator": true,
 	}
 	q.membershipRow = gen.GetProjectMembershipRow{
 		ProjectID:   testProjectID,
 		ProjectKey:  "my-app",
 		ProjectName: "社内タスク管理の刷新",
-		RoleKey:     "project_admin",
 		JoinedAt:    ts(time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)),
 	}
 	return q
@@ -116,7 +116,7 @@ func TestGetUserReturnsDetail(t *testing.T) {
 	}}
 	q.membershipRows = []gen.ListUserProjectMembershipsRow{{
 		ProjectID: testProjectID, ProjectKey: "my-app", ProjectName: "社内タスク管理の刷新",
-		RoleKey: "project_admin", JoinedAt: ts(time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)),
+		Roles: []string{"project_owner", "project_evaluator"}, JoinedAt: ts(time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)),
 	}}
 	q.sessionRows = []gen.ListUserSessionsRow{{
 		ID: "01K2F8QW3H7YRJ4M5N6P7Q8SES", ClientInfo: txt("Chrome / macOS"),
@@ -152,13 +152,15 @@ func TestGetUserReturnsDetail(t *testing.T) {
 		t.Errorf("last_login_at = %v, want null", view["last_login_at"])
 	}
 
-	// メンバーシップの JSON キーは role_key ではなく **role**（6.3 の例）。
+	// メンバーシップの JSON キーは **roles**（配列。1人が複数を持てる。6.3 の例）。
 	m := view["project_memberships"].([]any)[0].(map[string]any)
-	if m["role"] != "project_admin" {
-		t.Errorf("project_memberships[0].role = %v, want project_admin", m["role"])
+	if roles, _ := m["roles"].([]any); len(roles) != 2 || roles[0] != "project_owner" || roles[1] != "project_evaluator" {
+		t.Errorf("project_memberships[0].roles = %v, want [project_owner project_evaluator]", m["roles"])
 	}
-	if _, ok := m["role_key"]; ok {
-		t.Errorf("project_memberships[0] に role_key が出ている（6.3 のキーは role）")
+	for _, k := range []string{"role", "role_key"} {
+		if _, ok := m[k]; ok {
+			t.Errorf("project_memberships[0] に %s が出ている（6.3 のキーは roles）", k)
+		}
 	}
 
 	// セッションに平文やハッシュが漏れていないこと。
@@ -910,17 +912,25 @@ func callPutMembership(q *fakeQuerier, key, body string) *httptest.ResponseRecor
 
 func TestPutMembershipReturnsMembershipAndInvalidatesCache(t *testing.T) {
 	q := userFake(t)
-	rec := callPutMembership(q, "my-app", `{"role":"project_admin"}`)
+	rec := callPutMembership(q, "my-app", `{"roles":["project_owner","project_evaluator"]}`)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200（body=%s）", rec.Code, rec.Body.String())
 	}
 	view := viewOf(t, rec)
-	if view["role"] != "project_admin" || view["project_key"] != "my-app" {
-		t.Errorf("応答 = %v, want role=project_admin key=my-app", view)
+	if roles, _ := view["roles"].([]any); len(roles) != 2 || view["project_key"] != "my-app" {
+		t.Errorf("応答 = %v, want roles 2件 key=my-app", view)
 	}
-	if len(q.upsertedMembers) != 1 || q.upsertedMembers[0].RoleKey != "project_admin" {
-		t.Errorf("UpsertProjectMember = %+v", q.upsertedMembers)
+	// **丸ごと置き換える**：外したロール（member）を消し、足りないロールを足す。
+	if len(q.memberRoleRemoves) != 1 || len(q.memberRoleAdds) != 1 {
+		t.Fatalf("Remove = %+v / Add = %+v", q.memberRoleRemoves, q.memberRoleAdds)
+	}
+	if !slices.Equal(q.memberRoles, []string{"project_owner", "project_evaluator"}) {
+		t.Errorf("置き換え後 = %v, want [project_owner project_evaluator]", q.memberRoles)
+	}
+	// **評価者の付与も監査に残る**（detail に roles の前後）。
+	if d := string(q.audits[0].Detail); !strings.Contains(d, "project_evaluator") || !strings.Contains(d, `"before"`) {
+		t.Errorf("detail = %s, want roles の前後（評価者を含む）", d)
 	}
 
 	// **メンバーシップは実効権限の第2層**（Design.md 6.4.1）。変えたら捨てる。
@@ -938,15 +948,15 @@ func TestPutMembershipReturnsMembershipAndInvalidatesCache(t *testing.T) {
 // **ロールの妥当性はDBに問い合わせる**（Go 側に書き写さない）。
 func TestPutMembershipRejectsUnknownRole(t *testing.T) {
 	q := userFake(t)
-	rec := callPutMembership(q, "my-app", `{"role":"owner"}`)
+	rec := callPutMembership(q, "my-app", `{"roles":["project_admin"]}`)
 
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422（body=%s）", rec.Code, rec.Body.String())
 	}
-	if e := errorOf(t, rec); !hasDetail(e, "role", "invalid") {
-		t.Errorf("details に role/invalid が無い: %+v", e.Details)
+	if e := errorOf(t, rec); !hasDetail(e, "roles", "invalid") {
+		t.Errorf("details に roles/invalid が無い: %+v", e.Details)
 	}
-	if len(q.upsertedMembers) != 0 {
+	if len(q.memberRoleAdds) != 0 {
 		t.Errorf("不正なロールで書き込んでいる")
 	}
 }
@@ -958,14 +968,14 @@ func TestPutMembershipRequiresRole(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422（body=%s）", rec.Code, rec.Body.String())
 	}
-	if e := errorOf(t, rec); !hasDetail(e, "role", "required") {
-		t.Errorf("details に role/required が無い: %+v", e.Details)
+	if e := errorOf(t, rec); !hasDetail(e, "roles", "required") {
+		t.Errorf("details に roles/required が無い: %+v", e.Details)
 	}
 }
 
 func TestPutMembershipUnknownProjectIs404(t *testing.T) {
 	q := userFake(t)
-	rec := callPutMembership(q, "no-such", `{"role":"project_member"}`)
+	rec := callPutMembership(q, "no-such", `{"roles":["project_member"]}`)
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404（body=%s）", rec.Code, rec.Body.String())
@@ -986,8 +996,8 @@ func TestDeleteMembershipRemovesAndAudits(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204（body=%s）", rec.Code, rec.Body.String())
 	}
-	if len(q.deletedMembers) != 1 {
-		t.Fatalf("DeleteProjectMember の呼び出し = %d回, want 1", len(q.deletedMembers))
+	if len(q.memberRoleRemoves) != 1 || len(q.memberRoles) != 0 {
+		t.Fatalf("ロールを全部外していない: removes=%+v 残り=%v", q.memberRoleRemoves, q.memberRoles)
 	}
 	if !slices.Contains(q.auditActions(), "role.change") {
 		t.Errorf("監査 = %v, want role.change", q.auditActions())
@@ -998,7 +1008,7 @@ func TestDeleteMembershipRemovesAndAudits(t *testing.T) {
 // （記録すると本当の剥奪が埋もれる）。
 func TestDeleteMembershipIsIdempotentAndSkipsAudit(t *testing.T) {
 	q := userFake(t)
-	q.deleteMemberRows = 0
+	q.memberRoles = nil
 
 	h, _ := newUserHandler(q)
 	rec := httptest.NewRecorder()

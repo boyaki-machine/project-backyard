@@ -15,7 +15,7 @@ import (
 const addProjectMember = `-- name: AddProjectMember :exec
 INSERT INTO project_member (project_id, actor_id, role_key)
 VALUES ($1, $2, $3)
-ON CONFLICT (project_id, actor_id) DO NOTHING
+ON CONFLICT (project_id, actor_id, role_key) DO NOTHING
 `
 
 type AddProjectMemberParams struct {
@@ -301,6 +301,55 @@ func (q *Queries) IsProjectScopedRole(ctx context.Context, key string) (bool, er
 	return exists, err
 }
 
+const listMemberCandidates = `-- name: ListMemberCandidates :many
+SELECT a.id, a.display_name, u.email::text AS email
+FROM actor a
+JOIN app_user u ON u.actor_id = a.id
+WHERE a.kind = 'user' AND a.is_active
+  AND (a.display_name ILIKE $1::text OR u.email::text ILIKE $1::text)
+  AND NOT EXISTS (
+    SELECT 1 FROM project_member pm WHERE pm.project_id = $2 AND pm.actor_id = a.id
+  )
+ORDER BY a.display_name COLLATE "ja-JP-x-icu", a.id
+LIMIT 20
+`
+
+type ListMemberCandidatesParams struct {
+	QPattern  string
+	ProjectID string
+}
+
+type ListMemberCandidatesRow struct {
+	ID          string
+	DisplayName string
+	Email       string
+}
+
+// ListMemberCandidates は GET /projects/:key/member-candidates（ApiDesign.md 6.8.1）。
+//
+// **有効な人間のユーザーで、まだこのプロジェクトに所属していない人**を、表示名・メールの
+// 部分一致で最大20件返す。@q_pattern は呼び出し側が % と _ をエスケープ済みの LIKE パターン。
+// **q を必須にして名簿を丸ごと引かせない**（判定は呼び出し側）。
+func (q *Queries) ListMemberCandidates(ctx context.Context, arg ListMemberCandidatesParams) ([]ListMemberCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listMemberCandidates, arg.QPattern, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMemberCandidatesRow{}
+	for rows.Next() {
+		var i ListMemberCandidatesRow
+		if err := rows.Scan(&i.ID, &i.DisplayName, &i.Email); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectAgentActorIDs = `-- name: ListProjectAgentActorIDs :many
 SELECT actor_id FROM agent WHERE project_id = $1
 `
@@ -333,13 +382,15 @@ SELECT
   a.kind,
   a.display_name,
   u.email,
-  pm.role_key,
-  pm.joined_at
+  array_agg(pm.role_key ORDER BY r.sort_order, pm.role_key)::text[] AS roles,
+  min(pm.joined_at)::timestamptz AS joined_at
 FROM project_member pm
 JOIN actor a ON a.id = pm.actor_id
+JOIN role r ON r.key = pm.role_key
 LEFT JOIN app_user u ON u.actor_id = a.id
 WHERE pm.project_id = $1
-ORDER BY pm.joined_at, a.id
+GROUP BY a.id, a.kind, a.display_name, u.email
+ORDER BY min(pm.joined_at), a.id
 `
 
 type ListProjectMembersRow struct {
@@ -347,7 +398,7 @@ type ListProjectMembersRow struct {
 	Kind        string
 	DisplayName string
 	Email       pgtype.Text
-	RoleKey     string
+	Roles       []string
 	JoinedAt    time.Time
 }
 
@@ -359,6 +410,9 @@ type ListProjectMembersRow struct {
 // **app_user は LEFT JOIN にする。** エージェントとシステムアクターは
 // app_user の行を持たないため、INNER にするとメンバー一覧から消える。
 // email が NULL になるのはその2種別である（ApiDesign.md 5.4）。
+//
+// **1人1行に畳む**（DbDesign.md 6.36。ロールごとの行を roles 配列へ）。joined_at は
+// 最初に参加した日（最も古い行）。
 func (q *Queries) ListProjectMembers(ctx context.Context, projectID string) ([]ListProjectMembersRow, error) {
 	rows, err := q.db.Query(ctx, listProjectMembers, projectID)
 	if err != nil {
@@ -373,7 +427,7 @@ func (q *Queries) ListProjectMembers(ctx context.Context, projectID string) ([]L
 			&i.Kind,
 			&i.DisplayName,
 			&i.Email,
-			&i.RoleKey,
+			&i.Roles,
 			&i.JoinedAt,
 		); err != nil {
 			return nil, err
@@ -396,15 +450,21 @@ WITH visible AS (
     p.description,
     p.status,
     p.updated_at,
-    pm.role_key AS my_role,
+    COALESCE(mr.roles, '{}')::text[] AS my_roles,
     t.ticket_count,
     t.closed_count,
     (CASE WHEN t.ticket_count = 0 THEN 0
           ELSE t.closed_count::double precision / t.ticket_count::double precision
      END)::double precision AS progress
   FROM project p
-  LEFT JOIN project_member pm
-         ON pm.project_id = p.id AND pm.actor_id = $5
+  -- 1人が複数のロールを持てる（DbDesign.md 6.36）。行を増やさないよう、ロールは
+  -- 配列に畳んでから結ぶ。並びは role.sort_order（ApiDesign.md 5.1 の my_roles）。
+  LEFT JOIN LATERAL (
+    SELECT array_agg(pm.role_key ORDER BY r.sort_order, pm.role_key)::text[] AS roles
+    FROM project_member pm
+    JOIN role r ON r.key = pm.role_key
+    WHERE pm.project_id = p.id AND pm.actor_id = $5
+  ) mr ON true
   CROSS JOIN LATERAL (
     SELECT
       count(*)                                         AS ticket_count,
@@ -412,13 +472,13 @@ WITH visible AS (
     FROM ticket tk
     WHERE tk.project_id = p.id
   ) t
-  WHERE (pm.actor_id IS NOT NULL OR $6::boolean)
+  WHERE (mr.roles IS NOT NULL OR $6::boolean)
     AND ($7::text = 'all' OR p.status = $7::text)
     AND ($8::text IS NULL OR p.id = $8::text)
 )
 SELECT
   v.id, v.key, v.name, v.description, v.status, v.updated_at,
-  v.my_role, v.ticket_count, v.closed_count, v.progress
+  v.my_roles, v.ticket_count, v.closed_count, v.progress
 FROM visible v
 ORDER BY
   CASE WHEN $1::text = 'name'         AND $2::text = 'asc'  THEN v.name COLLATE "ja-JP-x-icu" END ASC,
@@ -453,7 +513,7 @@ type ListProjectsRow struct {
 	Description pgtype.Text
 	Status      string
 	UpdatedAt   time.Time
-	MyRole      pgtype.Text
+	MyRoles     []string
 	TicketCount int64
 	ClosedCount int64
 	Progress    float64
@@ -508,7 +568,7 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]L
 			&i.Description,
 			&i.Status,
 			&i.UpdatedAt,
-			&i.MyRole,
+			&i.MyRoles,
 			&i.TicketCount,
 			&i.ClosedCount,
 			&i.Progress,
@@ -702,9 +762,8 @@ SELECT
   count(*)::bigint            AS total,
   COALESCE(max(p.updated_at), 'epoch'::timestamptz)::timestamptz AS last_updated_at
 FROM project p
-LEFT JOIN project_member pm
-       ON pm.project_id = p.id AND pm.actor_id = $1
-WHERE (pm.actor_id IS NOT NULL OR $2::boolean)
+WHERE (EXISTS (SELECT 1 FROM project_member pm WHERE pm.project_id = p.id AND pm.actor_id = $1)
+       OR $2::boolean)
   AND ($3::text = 'all' OR p.status = $3::text)
   -- トークンに紐づくプロジェクトだけに絞る（ApiDesign.md 5.1）
   AND ($4::text IS NULL OR p.id = $4::text)
