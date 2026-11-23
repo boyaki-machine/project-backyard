@@ -2660,6 +2660,7 @@ UPDATE access_token SET cached_permissions = NULL, permissions_cached_at = NULL;
 | `ticket.close` `ticket.delete` `comment.delete_any` `delegation.manage` `delegation.evaluate` | ✓ | ✓ | — | — | — |
 | `agent.run` | ✓ | ✓ | ✓ | — | — |
 | `agent.manage` `agent.register` | ✓ | ✓ | — | — | — |
+| `role.manage`（ロール × 情報の種類の表。0076） | ✓ | ✓ | — | — | — |
 | `contribution.view` | — | — | — | — | ✓ |
 
 - **`project_admin` はキーを付け替えず、`project_owner` を作って移す**（6.35 と同じ理由。`role.key` の参照は `ON UPDATE` を持たない）
@@ -2716,6 +2717,51 @@ UPDATE access_token SET cached_permissions = NULL, permissions_cached_at = NULL;
 - **配る先は `project.view` を持つロールで決める**（ロールの名前を並べない）。評価者と `pb_operator` は `project.view` を持たないので配られない
 - **トークンへの足し方は、分ける前にその種類を読めた権限で決める**（`ApiDesign.md` 4.5.3）。活動履歴・統計は `project.view`、ガント・依存・当初計画の版・エージェントの使用量は `ticket.view` で読めていた
 - **`category` は `view` を新設した。** 種類ごとの閲覧をまとめて、プロジェクトごとの「ロール × 情報の種類」の表（構想）で並べるためである。`ticket.view` / `doc.view` は既存の `category` のまま
+
+## 6.38 ロール × 情報の種類の表（0076）
+
+**プロジェクトごとのロールの調整を、組み込みロールからの差分として持つ**（`Design.md` 6.4.7）。
+
+```sql
+-- 0076_project_role_override.sql
+-- +goose Up
+CREATE TABLE project_role_override (
+  project_id     char(26) COLLATE "C" NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  role_key       text NOT NULL REFERENCES role(key) ON DELETE CASCADE,
+  permission_key text NOT NULL REFERENCES permission(key) ON DELETE CASCADE,
+  effect         text NOT NULL CHECK (effect IN ('grant', 'deny')),
+  updated_by     char(26) COLLATE "C" REFERENCES actor(id) ON DELETE SET NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, role_key, permission_key)
+);
+
+-- プロジェクトでのロールの権限 = ( role_permission ∪ grant ) − deny（Design.md 6.4.7）。
+-- 計算はこの1か所に置き、実効権限・GET /me・通知の可視・付与の上限がこれを読む
+CREATE VIEW project_role_effective_permission AS
+SELECT p.id AS project_id, rp.role_key, rp.permission_key
+  FROM project p
+  JOIN role r ON r.scope = 'project'
+  JOIN role_permission rp ON rp.role_key = r.key
+ WHERE NOT EXISTS (
+         SELECT 1 FROM project_role_override o
+          WHERE o.project_id = p.id AND o.role_key = rp.role_key
+            AND o.permission_key = rp.permission_key AND o.effect = 'deny')
+UNION
+SELECT o.project_id, o.role_key, o.permission_key
+  FROM project_role_override o
+ WHERE o.effect = 'grant';
+
+-- 表の編集はオーナーと PM（Design.md 6.4.7）。pb_administrator は 0010 から持つ
+INSERT INTO role_permission (role_key, permission_key) VALUES
+  ('project_owner', 'role.manage'), ('project_manager', 'role.manage')
+ON CONFLICT DO NOTHING;
+```
+
+- **行が無いのが既定である。** 新しいプロジェクトにも既存のプロジェクトにも行を入れない。組み込みロールに足した権限は、全プロジェクトへそのまま届く
+- **組み込みと同じに戻したキーは行を消す。** `grant` は組み込みに無いキー、`deny` は組み込みに在るキーにだけ置く（API が保証する。`ApiDesign.md` 5.9）
+- **置けるキーは表の列に当たるものだけ**（`Design.md` 6.4.7 の表）。管理の操作の権限を差分で動かさない。DB では縛らず、API が保証する——列の定義はコードにあり、列を足すたびに CHECK を作り直すことになるため
+- **ビューは `project` × プロジェクトロールの全組を返す。** 所属の有無によらずロールの権限が引ける（表の `GET` が使う）。所属で絞るのは使う側である
+- **`role.manage` は 0010 から `administrator`（0073 以降 `pb_administrator`）が持っていた**が、どのルートも検査していなかった。ここで初めて使う
 
 # 7. 初期データ（0010）
 
