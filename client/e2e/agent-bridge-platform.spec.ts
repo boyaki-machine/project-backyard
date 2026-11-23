@@ -16,7 +16,7 @@ async function mockApi(page: Page, setupRequests: string[]) {
     const url = new URL(route.request().url())
     const path = url.pathname
     if (path === '/api/v1/me') return reply(route, {
-      actor, permissions: [], projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view'] }],
+      actor, permissions: [], projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view'] }],
       expires_at: 4070908800000,
     })
     if (path === '/api/v1/me/agents') return reply(route, { items: [{

@@ -20,6 +20,7 @@ export interface ProjectChoice {
 import { computed, onMounted, ref } from 'vue'
 
 import Modal from './Modal.vue'
+import RoleChecklist from './RoleChecklist.vue'
 import { useRolesStore } from '../stores/roles'
 
 const props = withDefaults(
@@ -36,21 +37,21 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  submit: [value: { projectKey: string; role: string }]
+  submit: [value: { projectKey: string; roles: string[] }]
   cancel: []
 }>()
 
 const projectKey = ref('')
-/** 既定は「メンバー」。**与えすぎない側から始める**（最小権限） */
-const role = ref('project_member')
+/** 既定は「メンバー」。**与えすぎない側から始める**（最小権限）。1人が複数を持てる */
+const roles = ref<string[]>(['project_member'])
 
 const canSubmit = computed(
-  () => !props.busy && !props.loading && projectKey.value !== '' && role.value !== '',
+  () => !props.busy && !props.loading && projectKey.value !== '' && roles.value.length > 0,
 )
 
 function submit(): void {
   if (!canSubmit.value) return
-  emit('submit', { projectKey: projectKey.value, role: role.value })
+  emit('submit', { projectKey: projectKey.value, roles: roles.value })
 }
 
 /**
@@ -61,8 +62,6 @@ function submit(): void {
  * 呼び出し側が全件を読み込んでいる。
  */
 const rolesStore = useRolesStore()
-const projectRoles = computed(() => rolesStore.projectRoles)
-const roleDescription = computed(() => rolesStore.roleDescription(role.value))
 
 onMounted(() => {
   void rolesStore.ensureRoles('all')
@@ -85,15 +84,10 @@ onMounted(() => {
         <span v-if="!loading && candidates.length === 0" class="hint"> {{ $ui('追加できるプロジェクトがありません（すべてに権限が設定されています）。') }} </span>
       </label>
 
-      <label class="field">
+      <div class="field">
         <span class="label">{{ $ui('ロール') }} <span class="required">*</span></span>
-        <select v-model="role" name="role" :disabled="busy">
-          <option v-for="r in projectRoles" :key="r.key" :value="r.key">
-            {{ rolesStore.roleLabel(r.key) }}
-          </option>
-        </select>
-        <span class="hint">{{ roleDescription }}</span>
-      </label>
+        <RoleChecklist v-model="roles" :disabled="busy" />
+      </div>
 
       <p v-if="errorMessage" class="error" role="alert">✕ {{ errorMessage }}</p>
     </form>

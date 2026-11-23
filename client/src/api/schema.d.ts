@@ -6459,7 +6459,7 @@ export interface components {
              *       "project_evaluator"
              *     ]
              */
-            roles?: string[];
+            roles: string[];
             /** @description 当該プロジェクトでの実効権限（持つロールすべての和集合）。 */
             permissions: string[];
         };
@@ -6777,7 +6777,7 @@ export interface components {
              * @description 当該プロジェクトで持つロールのキー（`role.sort_order` の順。DbDesign.md 6.36）。
              *     1件以上。
              */
-            roles?: string[];
+            roles: string[];
             /**
              * Format: int64
              * @description 最初に参加した日。**ロールを変えても動かない。**
@@ -7130,7 +7130,7 @@ export interface components {
              *       "project_evaluator"
              *     ]
              */
-            roles?: string[];
+            roles: string[];
             /**
              * Format: int64
              * @description 最初に参加した日。

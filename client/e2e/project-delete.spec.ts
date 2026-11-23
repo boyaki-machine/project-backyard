@@ -56,7 +56,7 @@ test('アーカイブ済みのプロジェクトだけを、キーを打ち込�
   }
 })
 
-test('project_admin にはプロジェクトの削除が出ない', async ({ page }) => {
+test('project_owner にはプロジェクトの削除が出ない', async ({ page }) => {
   test.skip(!hasPassword(), 'PB_E2E_PASSWORD が要る')
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page, 'pm')

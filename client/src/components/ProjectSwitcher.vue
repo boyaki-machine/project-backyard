@@ -57,7 +57,8 @@ function switchTo(key: string) {
 
   const suffix = router.currentRoute.value.path.replace(`/p/${props.currentKey}`, '')
   const permission = router.currentRoute.value.meta.permission
-  const keepable = suffix !== '' && (permission === undefined || auth.canInProject(key, permission))
+  const anyOf = permission === undefined ? [] : Array.isArray(permission) ? permission : [permission]
+  const keepable = suffix !== '' && (anyOf.length === 0 || anyOf.some((p) => auth.canInProject(key, p)))
   void router.push(`/p/${key}${keepable ? suffix : ''}`)
 }
 </script>

@@ -47,8 +47,12 @@ export interface PlaceholderMeta {
 
 declare module 'vue-router' {
   interface RouteMeta {
-    /** 到達に必要な権限キー（GuiDesign.md 3.2「必要権限」）。手順8のルーターガードが使う */
-    permission?: string
+    /**
+     * 到達に必要な権限キー（GuiDesign.md 3.2「必要権限」）。手順8のルーターガードが使う。
+     * **配列はいずれか1つを持てばよい**（プロジェクト設定はオーナーと PM がタブごとに使う。
+     * DbDesign.md 6.36）。
+     */
+    permission?: string | string[]
     /** 未認証でも到達してよいルート（GuiDesign.md 3.2 の「不要」） */
     public?: boolean
     /** プレースホルダの表示内容。実装済みの画面では持たない */
@@ -169,7 +173,8 @@ const routeSources: RouteRecordRaw[] = [
   {
     path: '/p/:key/settings',
     component: ProjectSettingsPage,
-    meta: { permission: 'project.edit' },
+    // オーナーは全タブ、PM はメンバー・タグ・スプリント・カレンダー（一般タブは読むだけ）
+    meta: { permission: ['project.edit', 'project.planning.manage', 'project.membership.manage'] },
   },
 
   // 実画面（GuiDesign.md 5.6）。手順12b でプレースホルダから差し替えた。
@@ -302,7 +307,7 @@ const routeSources: RouteRecordRaw[] = [
     //
     // **プロジェクト設定のタブではなく独立したルートである**（5.9）。
     // 必要権限も違う——`project.edit` ではなく **`agent.register`** で、
-    // 持つのは project_admin だけである（0010）。
+    // 持つのは project_owner だけである（0010）。
     //
     // **系統A（リポジトリの初回接続）だけを担う**（Requirements.md 10.9.1）。
     // トークンの発行・接続確認・各人の接続設定は `/me/agents` 側（系統B、手順28b）。

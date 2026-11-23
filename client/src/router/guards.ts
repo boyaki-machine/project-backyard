@@ -50,7 +50,9 @@ export const authGuard: NavigationGuardWithThis<undefined> = async (to) => {
 
   const permission = to.meta.permission
   if (permission !== undefined) {
-    const granted = key !== null ? auth.canInProject(key, permission) : auth.can(permission)
+    // 配列はいずれか1つを持てばよい（routes.ts の RouteMeta）
+    const anyOf = Array.isArray(permission) ? permission : [permission]
+    const granted = anyOf.some((p) => (key !== null ? auth.canInProject(key, p) : auth.can(p)))
     if (!granted) return { path: '/403' }
   }
 

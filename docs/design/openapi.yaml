@@ -9845,7 +9845,7 @@ components:
 
     SessionProject:
       type: object
-      required: [id, key, name, role, permissions]
+      required: [id, key, name, roles, permissions]
       properties:
         id:
           type: string
@@ -10274,7 +10274,7 @@ components:
         プロジェクトメンバーシップ1件（ApiDesign.md 6.3 の `project_memberships[]`）。
         6.8 の `PUT` もこの形を返す。
       type: object
-      required: [project_id, project_key, project_name, role, joined_at]
+      required: [project_id, project_key, project_name, roles, joined_at]
       properties:
         project_id:
           type: string
@@ -10795,7 +10795,7 @@ components:
 
     ProjectMember:
       type: object
-      required: [actor_id, kind, display_name, email, role, joined_at]
+      required: [actor_id, kind, display_name, email, roles, joined_at]
       properties:
         actor_id:
           type: string

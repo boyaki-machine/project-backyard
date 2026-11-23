@@ -25,7 +25,7 @@ const session = {
       id: '01K00000000000000000000001',
       key: 'demo',
       name: 'Demo project',
-      role: 'project_admin',
+      roles: ['project_owner'],
       permissions: ['project.view', 'project.edit', 'ticket.view', 'doc.view'],
     },
   ],

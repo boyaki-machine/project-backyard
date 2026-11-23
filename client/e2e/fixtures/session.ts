@@ -19,7 +19,7 @@ import { expect, test, type Cookie, type Page } from '@playwright/test'
  * `e2e-admin-1`〜`4@example.com`（`DbDesign.md` 7.6.5）を `parallelIndex` で割り当てる。
  * `PB_E2E_EMAIL` を渡したときは、その1人を全ワーカーで使う。
  */
-export type Account = 'admin' | 'pm' | 'ops'
+export type Account = 'admin' | 'pm' | 'ops' | 'manager' | 'viewer'
 
 /** seed にある e2e 用の管理者の人数。`playwright.config.ts` の既定ワーカー数と揃える。 */
 export const E2E_ADMIN_COUNT = 4
@@ -30,6 +30,9 @@ export function accountEmail(account: Account): string {
   if (account === 'pm') return process.env.PB_E2E_PM_EMAIL || 'pm@example.com'
   // システムロール pb_operator のデモアカウント（DbDesign.md 7.6.5）
   if (account === 'ops') return process.env.PB_E2E_OPS_EMAIL || 'ops@example.com'
+  // プロジェクトロールの確認用（DbDesign.md 7.6.5。demo の PM と閲覧者）
+  if (account === 'manager') return 'manager@example.com'
+  if (account === 'viewer') return 'viewer@example.com'
   if (process.env.PB_E2E_EMAIL) return process.env.PB_E2E_EMAIL
   return `e2e-admin-${(test.info().parallelIndex % E2E_ADMIN_COUNT) + 1}@example.com`
 }

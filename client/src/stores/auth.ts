@@ -155,7 +155,7 @@ export const useAuthStore = defineStore('auth', () => {
    * `GET /me` を取り直す。
    *
    * `restore` と違い、復元済みでも必ず問い合わせる。プロジェクトを作ると
-   * 作成者が `project_admin` として `project_member` に入る（`ApiDesign.md` 5.3）
+   * 作成者が `project_owner` として `project_member` に入る（`ApiDesign.md` 5.3）
    * ため、ログイン時点の写しのままでは所属プロジェクトが古いままになる
    * （メニューの切替（`GuiDesign.md` 4.4）とプロジェクト配下の画面の判定に効く）。
    */

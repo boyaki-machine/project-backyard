@@ -57,7 +57,7 @@ async function mockApi(page: Page, opts: { theme: 'light' | 'dark'; views?: Reco
   let items = baseItems()
   let etagN = 1
   const settings = { views: opts.views ?? { timeline: true }, timeline_snap_seconds: 60, timeline_epics: opts.epics ?? [301, 302, 303] }
-  const perms = opts.role === 'viewer' ? ['project.view', 'ticket.view'] : ['project.view', 'ticket.view', 'ticket.create', 'ticket.edit', 'project.edit']
+  const perms = opts.role === 'viewer' ? ['project.view', 'ticket.view'] : ['project.view', 'ticket.view', 'ticket.create', 'ticket.edit', 'project.edit', 'project.planning.manage']
   const state = { rescheduled: 0, changeNext: false, created: [] as Record<string, unknown>[], linked: [] as { seq: number; body: Record<string, unknown> }[], aligned: [] as Record<string, unknown>[] }
   // 依存（5.15「依存線」。pb-332）。行またぎの SS と、反している FF
   const extraLinks = opts.deps
@@ -79,7 +79,7 @@ async function mockApi(page: Page, opts: { theme: 'light' | 'dark'; views?: Reco
         actor: { id: '01K00000000000000000000000', kind: 'user', display_name: '検証 太郎', email: 'e2e@example.com',
           system_role: 'pb_administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: opts.theme, hue: 'blue', must_change_password: false },
         permissions: [],
-        projects: [{ key: 'fes', name: '文化祭', role: 'project_admin', permissions: perms }],
+        projects: [{ key: 'fes', name: '文化祭', roles: ['project_owner'], permissions: perms }],
         expires_at: 4070908800000,
       })
     }
@@ -505,7 +505,7 @@ test('メニュー：タイムライン対象エピックをダイアログで�
     patched = route.request().postDataJSON()
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       key: 'fes', name: '文化祭', description: null, status: 'active', timezone: 'Asia/Tokyo', version: 4, settings: patched!.settings, members: [],
-      my_permissions: ['project.view', 'ticket.view', 'ticket.edit', 'project.edit'], workflow: { key: 'simple', name: 'シンプル', statuses: [] } }) })
+      my_permissions: ['project.view', 'ticket.view', 'ticket.edit', 'project.edit', 'project.planning.manage'], workflow: { key: 'simple', name: 'シンプル', statuses: [] } }) })
   })
   // 版を重ねると版の行（中庭ステージ）も出るので、重ねずに開く
   await page.goto('/p/fes/timeline?baseline=none')

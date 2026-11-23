@@ -22,7 +22,7 @@ import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import DeleteProjectDialog from '../components/DeleteProjectDialog.vue'
 import Modal from '../components/Modal.vue'
-import * as usersApi from '../api/users'
+import RoleChecklist from '../components/RoleChecklist.vue'
 import Avatar from '../components/Avatar.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -144,39 +144,75 @@ watch(projectKey, () => {
 
 onUnmounted(() => store.clearCurrent())
 
-// ── メンバー（既存の user.manage API を使う）────────────────────
-const canManageMembers = computed(() => auth.can('user.manage'))
+// ── メンバー（5.9.2。`ApiDesign.md` 6.8.1）─────────────────────────
+//
+// **このプロジェクトで project.membership.manage を持つ人（オーナーと PM）が管理する。**
+// プロジェクト側の口を使い、付与の上限（`Design.md` 6.4.3）はサーバが判定する。画面は
+// 同じ規則で、付けられないロールを `disabled` にして理由を添える。
+const canManageMembers = computed(() => auth.canInProject(projectKey.value, 'project.membership.manage'))
 const memberBusy = ref(false)
 const memberError = ref('')
 const memberResult = ref('')
 const addingMember = ref(false)
 const memberQuery = ref('')
-const memberCandidates = ref<usersApi.UserListItem[]>([])
+const memberCandidates = ref<projectsApi.MemberCandidate[]>([])
 const candidatesLoading = ref(false)
 const selectedMember = ref('')
-const selectedRole = ref('project_member')
+const selectedRoles = ref<string[]>(['project_member'])
+/** ロールを変えている人。null ならモーダルを出さない */
+const editingMember = ref<{ actor_id: string; display_name: string; before: string[] } | null>(null)
 const deletingMember = ref<{ actor_id: string; display_name: string } | null>(null)
 let candidateFetch = 0
 function resetMembers(): void {
   candidateFetch++
   addingMember.value = false
+  editingMember.value = null
   deletingMember.value = null
   memberCandidates.value = []
   memberError.value = ''
   memberResult.value = ''
   candidatesLoading.value = false
 }
+
+/**
+ * 付けも外しもできないロールと、その理由（付与の上限。`Design.md` 6.4.3）。
+ *
+ * ロールの権限が、自分のこのプロジェクトでの実効権限にすべて含まれれば付けられる。
+ * **例外として、オーナーは評価者を付けられる。**
+ */
+const lockedRoles = computed<Record<string, string>>(() => {
+  const mine = new Set(store.current?.my_permissions ?? [])
+  const owner = store.current?.my_roles.includes('project_owner') ?? false
+  const out: Record<string, string> = {}
+  for (const r of rolesStore.projectRoles) {
+    if (r.key === 'project_evaluator' && owner) continue
+    if (!r.permissions.every((p) => mine.has(p))) {
+      out[r.key] = uiText('あなたが持たない権限を含むため付けられません')
+    }
+  }
+  return out
+})
+
+/** その人のロールに、自分が外せないものが含まれるか（PM から見たオーナーなど） */
+function hasLockedRole(roles: string[]): boolean {
+  return roles.some((r) => lockedRoles.value[r] !== undefined)
+}
+
 async function searchMembers(): Promise<void> {
   const mine = ++candidateFetch
   if (!canManageMembers.value) return
+  const q = memberQuery.value.trim()
+  selectedMember.value = ''
+  if (q === '') {
+    memberCandidates.value = []
+    return
+  }
   candidatesLoading.value = true
   memberError.value = ''
-  selectedMember.value = ''
   try {
-    const res = await usersApi.listUsers({ kind: 'user', is_active: 'true', q: memberQuery.value, per_page: 200, sort: 'display_name', order: 'asc' })
+    const res = await projectsApi.listMemberCandidates(projectKey.value, q)
     if (mine !== candidateFetch) return
-    const existing = new Set(store.current?.members.map(m => m.actor_id))
-    memberCandidates.value = res.items.filter(u => !existing.has(u.id))
+    memberCandidates.value = res.items
   } catch (e) {
     if (mine === candidateFetch) { memberCandidates.value = []; memberError.value = toApiError(e).message }
   } finally {
@@ -186,21 +222,30 @@ async function searchMembers(): Promise<void> {
 function openAddMember(): void {
   if (memberBusy.value) return
   memberQuery.value = ''
-  selectedRole.value = 'project_member'
+  memberCandidates.value = []
+  selectedMember.value = ''
+  selectedRoles.value = ['project_member']
+  memberError.value = ''
   addingMember.value = true
-  void searchMembers()
 }
-async function saveMember(id: string, role: string | null): Promise<void> {
+function openEditMember(m: { actor_id: string; display_name: string; roles: string[] }): void {
+  if (memberBusy.value) return
+  memberError.value = ''
+  selectedRoles.value = [...m.roles]
+  editingMember.value = { actor_id: m.actor_id, display_name: m.display_name, before: [...m.roles] }
+}
+async function saveMember(id: string, roles: string[] | null): Promise<void> {
   if (!canManageMembers.value || memberBusy.value || !id) return
   const key = projectKey.value
   memberBusy.value = true
   memberError.value = ''
   memberResult.value = ''
   try {
-    if (role === null) await usersApi.deleteMembership(id, key)
-    else await usersApi.putMembership(id, key, role)
+    if (roles === null) await projectsApi.deleteProjectMember(key, id)
+    else await projectsApi.putProjectMember(key, id, roles)
     if (key !== projectKey.value) return
     addingMember.value = false
+    editingMember.value = null
     deletingMember.value = null
     await store.fetchCurrent(key)
     if (key !== projectKey.value) return
@@ -214,13 +259,6 @@ async function saveMember(id: string, role: string | null): Promise<void> {
   } finally {
     memberBusy.value = false
   }
-}
-function changeMemberRole(event: Event, id: string): void {
-  const select = event.target as HTMLSelectElement
-  const role = select.value
-  const previous = store.current?.members.find(m => m.actor_id === id)?.role
-  if (previous) select.value = previous
-  void saveMember(id, role)
 }
 
 // ── タグ（5.9.4。`ApiDesign.md` 9.11）────────────────────────────
@@ -695,7 +733,8 @@ const valid = computed(
   () => nameError.value === null && description.value.trim().length <= MAX_DESCRIPTION,
 )
 
-const canSave = computed(() => dirty.value && valid.value && !saving.value && !viewSaving.value)
+// **基本情報を変えられるのは project.edit を持つ人（オーナー）だけ。** PM は読むだけ（DbDesign.md 6.36）
+const canSave = computed(() => canEditProject.value && dirty.value && valid.value && !saving.value && !viewSaving.value)
 
 // 入力欄に紐づくエラー（2.5 の details）。ログイン画面・作成モーダルと同じ扱い
 const nameDetail = computed(() => saveError.value?.detailFor('name'))
@@ -809,13 +848,15 @@ const isArchived = computed(() => current.value?.status === 'archived')
  */
 const canArchive = computed(() => current.value?.my_permissions.includes('project.archive') ?? false)
 const canEditProject = computed(() => current.value?.my_permissions.includes('project.edit') ?? false)
+/** 暦の変更とタグ・スプリントの削除（オーナーと PM。DbDesign.md 6.36） */
+const canPlan = computed(() => current.value?.my_permissions.includes('project.planning.manage') ?? false)
 
 /**
  * `agent.register` を持つか（手順28a）。
  *
  * **エージェント連携セットアップ（5.11）への導線を出し分ける。** この画面の
  * 必要権限は `project.edit` で、セットアップ側は `agent.register` である
- * ——**0010 ではどちらも `project_admin` だけが持つが、同じとは限らない**ので
+ * ——**0010 ではどちらも `project_owner` だけが持つが、同じとは限らない**ので
  * 導線の側でも見る（`GuiDesign.md` 7.3）。
  */
 const canSetupAgents = computed(
@@ -1006,7 +1047,7 @@ function roleLabel(role: string): string {
                 name="name"
                 :maxlength="MAX_NAME"
                 :aria-invalid="nameDetail !== undefined || nameError !== null"
-                :disabled="saving"
+                :disabled="saving || !canEditProject"
               />
               <span v-if="nameDetail" class="detail">{{ nameDetail.message }}</span>
               <span v-else-if="nameError && dirty" class="detail">✕ {{ nameError }}</span>
@@ -1027,7 +1068,7 @@ function roleLabel(role: string): string {
                 rows="3"
                 :maxlength="MAX_DESCRIPTION"
                 :aria-invalid="descriptionDetail !== undefined"
-                :disabled="saving"
+                :disabled="saving || !canEditProject"
               ></textarea>
               <span v-if="descriptionDetail" class="detail">{{ descriptionDetail.message }}</span>
             </label>
@@ -1039,7 +1080,7 @@ function roleLabel(role: string): string {
                 <button
                   type="button"
                   class="secondary small"
-                  :disabled="saving || repositories.length >= MAX_REPOSITORIES"
+                  :disabled="saving || !canEditProject || repositories.length >= MAX_REPOSITORIES"
                   @click="addRepository"
                 > {{ $ui('+ 追加') }} </button>
               </div>
@@ -1084,7 +1125,7 @@ function roleLabel(role: string): string {
                       <button
                         type="button"
                         class="link-button"
-                        :disabled="saving"
+                        :disabled="saving || !canEditProject"
                         @click.stop="removeRepository(i)"
                       > {{ $ui('削除') }} </button>
                     </td>
@@ -1223,18 +1264,21 @@ function roleLabel(role: string): string {
                   <td>{{ m.display_name }}</td>
                   <!-- エージェントとシステムは app_user を持たないため null（5.9.2） -->
                   <td class="muted">{{ m.email ?? '—' }}</td>
+                  <!-- 持つロールをすべて出す。**評価者は枠で目立たせる**（5.9.2） -->
                   <td>
-                    <select v-if="canManageMembers && m.kind === 'user'" :value="m.role" :disabled="memberBusy"
-                      :aria-label="$ui('{value0} のロール', { value0: m.display_name })"
-                      @change="changeMemberRole($event, m.actor_id)">
-                      <option v-for="r in rolesStore.projectRoles" :key="r.key" :value="r.key">{{ roleLabel(r.key) }}</option>
-                    </select>
-                    <span v-else>{{ roleLabel(m.role) }}</span>
+                    <span class="roles-cell">
+                      <span v-for="r in m.roles" :key="r" class="role-name" :class="{ evaluator: r === 'project_evaluator' }">{{ roleLabel(r) }}</span>
+                    </span>
                   </td>
                   <td class="date">{{ formatDate(m.joined_at) }}</td>
                   <td v-if="canManageMembers">
-                    <button v-if="m.kind === 'user'" type="button" class="secondary" :disabled="memberBusy"
-                      :aria-label="$ui('{value0} をメンバーから削除', { value0: m.display_name })" @click="deletingMember = m">{{ $ui('削除') }}</button>
+                    <span v-if="m.kind === 'user'" class="member-actions">
+                      <button type="button" class="secondary" :disabled="memberBusy"
+                        :aria-label="$ui('{value0} のロールを変更', { value0: m.display_name })" @click="openEditMember(m)">{{ $ui('ロールを変更') }}</button>
+                      <button type="button" class="secondary" :disabled="memberBusy || hasLockedRole(m.roles)"
+                        :title="hasLockedRole(m.roles) ? $ui('あなたが持たない権限を含むロールがあるため外せません') : undefined"
+                        :aria-label="$ui('{value0} をメンバーから削除', { value0: m.display_name })" @click="deletingMember = m">{{ $ui('削除') }}</button>
+                    </span>
                   </td>
                 </tr>
               </tbody>
@@ -1242,7 +1286,7 @@ function roleLabel(role: string): string {
             </div>
 
             <p class="count">{{ store.current.members.length }}{{ $ui('件') }}</p>
-            <p v-if="!canManageMembers" class="hint">{{ $ui('メンバーの管理はアドミニストレータに依頼してください。') }}</p>
+            <p v-if="!canManageMembers" class="hint">{{ $ui('メンバーの管理はプロジェクトオーナーかプロジェクトマネージャに依頼してください。') }}</p>
           </section>
         </div>
 
@@ -1393,7 +1437,7 @@ function roleLabel(role: string): string {
           role="tabpanel"
           :project-key="projectKey"
           :project="current"
-          :can-edit="canEditProject"
+          :can-edit="canPlan"
           @updated="store.setCurrent"
         />
 
@@ -1479,20 +1523,27 @@ function roleLabel(role: string): string {
     <Modal v-if="addingMember" :title="$ui('メンバーを追加')" @close="!memberBusy && (addingMember = false)">
       <form class="member-form" @submit.prevent="searchMembers">
         <label>{{ $ui('名前・メールで検索') }}<input v-model="memberQuery" :disabled="memberBusy || candidatesLoading" /></label>
-        <button type="submit" class="secondary" :disabled="memberBusy || candidatesLoading">{{ $ui('検索') }}</button>
+        <button type="submit" class="secondary" :disabled="memberBusy || candidatesLoading || memberQuery.trim() === ''">{{ $ui('検索') }}</button>
         <label>{{ $ui('ユーザー') }}<select v-model="selectedMember" :aria-label="$ui('ユーザー')" :disabled="memberBusy || candidatesLoading">
           <option value="">{{ $ui('ユーザーを選択') }}</option>
           <option v-for="u in memberCandidates" :key="u.id" :value="u.id">{{ u.display_name }} — {{ u.email }}</option>
         </select></label>
-        <p class="hint">{{ $ui('候補は200件まで表示します。見つからない場合は検索で絞ってください。') }}</p>
-        <label>{{ $ui('ロール') }}<select v-model="selectedRole" :aria-label="$ui('ロール')" :disabled="memberBusy">
-          <option v-for="r in rolesStore.projectRoles" :key="r.key" :value="r.key">{{ roleLabel(r.key) }}</option>
-        </select></label>
+        <p class="hint">{{ $ui('名前かメールアドレスの一部で探します（最大20件。所属済みの人は出ません）。') }}</p>
+        <RoleChecklist v-model="selectedRoles" :locked="lockedRoles" :disabled="memberBusy" />
         <p v-if="memberError" class="alert" role="alert">{{ memberError }}</p>
       </form>
       <template #footer>
         <button type="button" class="secondary" :disabled="memberBusy" @click="addingMember = false">{{ $ui('キャンセル') }}</button>
-        <button type="button" class="primary" :disabled="memberBusy || candidatesLoading || !selectedMember || !selectedRole" @click="saveMember(selectedMember, selectedRole)">{{ $ui('追加') }}</button>
+        <button type="button" class="primary" :disabled="memberBusy || candidatesLoading || !selectedMember || selectedRoles.length === 0" @click="saveMember(selectedMember, selectedRoles)">{{ $ui('追加') }}</button>
+      </template>
+    </Modal>
+    <Modal v-if="editingMember" :title="$ui('{value0} のロール', { value0: editingMember.display_name })" @close="!memberBusy && (editingMember = null)">
+      <RoleChecklist v-model="selectedRoles" :locked="lockedRoles" :disabled="memberBusy" />
+      <p class="hint">{{ $ui('1つ以上選びます。外すときは「削除」を使います。') }}</p>
+      <p v-if="memberError" class="alert" role="alert">{{ memberError }}</p>
+      <template #footer>
+        <button type="button" class="secondary" :disabled="memberBusy" @click="editingMember = null">{{ $ui('キャンセル') }}</button>
+        <button type="button" class="primary" :disabled="memberBusy || selectedRoles.length === 0" @click="saveMember(editingMember.actor_id, selectedRoles)">{{ $ui('保存') }}</button>
       </template>
     </Modal>
     <ConfirmDialog v-if="deletingMember" :title="$ui('メンバーを削除')"
@@ -1882,6 +1933,16 @@ button:disabled {
 }
 .members-table-scroll table { min-width: 720px; }
 .members-table-scroll td:nth-child(2) { min-width: 8em; white-space: nowrap; }
+/* ロールは複数並ぶ（5.9.2）。評価者は枠で囲む——オーナーが自分を評価者にしたことに気づけるように */
+.roles-cell { display: inline-flex; flex-wrap: wrap; gap: var(--pb-space-1) var(--pb-space-2); }
+.role-name { white-space: nowrap; }
+.role-name.evaluator {
+  padding: 0 var(--pb-space-2);
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-radius);
+  font-size: 12px;
+}
+.member-actions { display: inline-flex; gap: var(--pb-space-2); white-space: nowrap; }
 
 th {
   padding: var(--pb-space-2) var(--pb-space-3);

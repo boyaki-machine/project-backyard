@@ -30,7 +30,7 @@ async function mockBacklog(page: Page, moves: unknown[], items = rows) {
     const url = new URL(request.url())
     const path = url.pathname
     if (path === '/api/v1/me') {
-      await json(route, { actor, permissions: [], projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view', 'ticket.view', 'ticket.edit'] }], expires_at: 4070908800000 })
+      await json(route, { actor, permissions: [], projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'ticket.edit'] }], expires_at: 4070908800000 })
     } else if (path === '/api/v1/projects/demo') {
       await json(route, { key: 'demo', name: 'Demo', members: [], workflow: { statuses: [status] } })
     } else if (path === '/api/v1/projects/demo/tickets' && request.method() === 'GET') {

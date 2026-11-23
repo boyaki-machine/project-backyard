@@ -216,7 +216,7 @@ const showAdmin = computed(
           <span v-if="ui.narrow || !ui.menuCollapsed" class="label">{{ t('menu.main.docs') }}</span>
         </RouterLink>
         <RouterLink
-          v-if="auth.canInProject(projectKey, 'project.edit')"
+          v-if="['project.edit', 'project.planning.manage', 'project.membership.manage'].some((p) => auth.canInProject(projectKey!, p))"
           class="item"
           :to="`/p/${projectKey}/settings`"
           :title="t('menu.main.projectSettings')"

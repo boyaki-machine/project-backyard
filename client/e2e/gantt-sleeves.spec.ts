@@ -47,7 +47,7 @@ async function mockApi(page: Page, theme: 'light' | 'dark') {
         actor: { id: '01K00000000000000000000000', kind: 'user', display_name: '検証 太郎', email: 'e2e@example.com',
           system_role: 'pb_administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme, hue: 'blue', must_change_password: false },
         permissions: [],
-        projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view', 'ticket.view'] }],
+        projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view'] }],
         expires_at: 4070908800000,
       })
     }
