@@ -145,6 +145,13 @@ func TestMeNotificationsIntegration(t *testing.T) {
 	t.Run("作った通知が宛先の未読数と一覧に出て、他人には出ない", func(t *testing.T) {
 		aliceID, alice := newUser(t, "list-a", auth.SystemRoleNone)
 		bobID, bob := newUser(t, "list-b", auth.SystemRoleNone)
+		// **プロジェクトの通知は、宛先がそのプロジェクトで ticket.view を持つときだけ見える**
+		// （Design.md 6.4.6）。alice を閲覧者として所属させる。外したときは data_view の結合テストが見る。
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO project_member (project_id, actor_id, role_key) VALUES ($1, $2, 'project_viewer')`,
+			projectID, aliceID); err != nil {
+			t.Fatalf("alice を所属させられない: %v", err)
+		}
 
 		id := create(t, notify.Notification{
 			RecipientID: aliceID, Kind: "test.with_project", Title: "確認してください",

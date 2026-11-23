@@ -148,6 +148,31 @@ func RequireAnyProjectPermission(q gen.Querier, permissions ...string) func(http
 	return requireProjectPermissions(q, "RequireAnyProjectPermission", permissions...)
 }
 
+// RequireProjectPermissionWhenQuery は、クエリ param が values のいずれかのときだけ
+// permission を**足して**要求する（Design.md 6.4.6）。
+//
+//	r.With(middleware.RequireProjectPermission(q, "ticket.view"),
+//	     middleware.RequireProjectPermissionWhenQuery(q, "plan.view", "view", "gantt", "timeline")).
+//	  Get("/projects/{key}/tickets", h.listTickets)
+//
+// **同じパスでクエリにより返すデータの種類が変わる**ルートのためのもの
+// （チケットの一覧に view=gantt を付けると、予定・計画の種類である依存が同梱される）。
+// 入口の権限は別に RequireProjectPermission で宣言し、これは AND で重ねる。
+// RequirePermissionUnlessQuery（システムロール層、素通しの部分集合）と向きが逆である。
+func RequireProjectPermissionWhenQuery(q gen.Querier, permission, param string, values ...string) func(http.Handler) http.Handler {
+	guard := RequireProjectPermission(q, permission)
+	return func(next http.Handler) http.Handler {
+		guarded := guard(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if slices.Contains(values, r.URL.Query().Get(param)) {
+				guarded.ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // requireProjectPermissions は上2つの共通部分。permissions のいずれか1つを
 // 満たせば通す（1つだけ渡せば RequireProjectPermission と同じ意味になる）。
 //

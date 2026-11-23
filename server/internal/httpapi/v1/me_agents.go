@@ -143,10 +143,13 @@ func validateAgentEnvSuffix(v string) (string, *apierr.Detail) {
 // **昇順で持つ。** auth.EffectivePermissions が昇順で返すので、応答の並びと
 // 突き合わせるときに並べ替えが要らない。
 var agentDefaultScopes = []string{
+	"activity.view",
 	"agent.run",
+	"analytics.view",
 	"comment.create",
 	"comment.edit_own",
 	"doc.view",
+	"plan.view",
 	"project.view",
 	"ticket.assign",
 	"ticket.create",
@@ -195,7 +198,7 @@ func agentAllowedScopes() map[string]bool {
 
 // resolveAgentScopes は 4.5.3 の scopes を検証して並べ替える。
 //
-// **省略（nil）は既定11件。** 空配列 [] は「絞り込みなし」ではなく**空のスコープ**
+// **省略（nil）は既定14件。** 空配列 [] は「絞り込みなし」ではなく**空のスコープ**
 // として扱い、422 で弾く——4.4.2 の個人トークンは [] を「絞り込みなし」と
 // 定めており（本人の全権が乗る）、エージェントで同じ意味に取ると
 // **既定より広いトークンが黙って出る**。語彙が同じで意味が逆になる欄は作らない。
@@ -1052,7 +1055,7 @@ func (h *handler) updateMyAgent(w http.ResponseWriter, r *http.Request) {
 
 type createAgentTokenRequest struct {
 	ExpiresInDays *int `json:"expires_in_days"`
-	// Scopes は省略可（ApiDesign.md 4.5.3。手順26a）。省略すると既定11件。
+	// Scopes は省略可（ApiDesign.md 4.5.3。手順26a）。省略すると既定14件。
 	Scopes []string `json:"scopes"`
 }
 

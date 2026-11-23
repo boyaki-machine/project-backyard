@@ -208,7 +208,8 @@ func TestMCPIntegration(t *testing.T) {
 	// 持ち ticket.edit を持たないので、ここが 9.5.2 の負の側になる。
 	agentToken := auth.AgentTokenPrefix + "agent-" + suffix
 	issue("agent", agentToken, projectID, []string{
-		"agent.run", "comment.create", "doc.view", "project.view",
+		"activity.view", "agent.run", "analytics.view", "comment.create", "doc.view",
+		"plan.view", "project.view",
 		"ticket.assign", "ticket.create", "ticket.reference.edit",
 		"ticket.self_edit", "ticket.transition", "ticket.view",
 	})
@@ -654,6 +655,29 @@ func TestMCPIntegration(t *testing.T) {
 		// 効いていることと、トークンごと死んでいないことの両方を見る）。
 		if _, isErr := tool(t, narrowToken, "pb_get_project", ""); isErr {
 			t.Error("project.view はスコープに含めたのに読めない")
+		}
+	})
+
+	// **データの種類ごとの閲覧は MCP にもそのまま効く**（Design.md 6.4.6・8.1）。ツールは REST を
+	// 内部で叩くので、種類の権限を欠くトークンでは、その種類を読むツールが 403 になる。
+	t.Run("種類の権限を欠くトークンでは、その種類を読むツールが 403", func(t *testing.T) {
+		for _, c := range []struct{ tool, args, kind string }{
+			{"pb_get_planning_data", "", "plan.view"},
+			{"pb_get_agent_usage", "", "analytics.view"},
+			{"pb_list_activity", "", "activity.view"},
+		} {
+			text, isErr := tool(t, narrowToken, c.tool, c.args)
+			if !isErr || !strings.Contains(text, "403") {
+				t.Errorf("%s（%s を持たない）が拒まれない: %s", c.tool, c.kind, text)
+			}
+			// 通る側：既定スコープ（3つを含む）のトークンでは同じツールが通る
+			if text, isErr := tool(t, agentToken, c.tool, c.args); isErr {
+				t.Errorf("既定スコープの %s が通らない: %s", c.tool, text)
+			}
+		}
+		// チケットそのものは ticket.view で読める（種類で絞っても、チケットまで死なない）
+		if text, isErr := tool(t, narrowToken, "pb_list_tasks", ""); isErr {
+			t.Errorf("ticket.view を持つのに pb_list_tasks が通らない: %s", text)
 		}
 	})
 

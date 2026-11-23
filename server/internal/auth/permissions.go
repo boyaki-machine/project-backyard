@@ -186,3 +186,13 @@ func ProjectAuthzFromContext(ctx context.Context, key string) *ProjectAuthz {
 	}
 	return a
 }
+
+// ProjectAuthzByID は ProjectAuthzFromContext のプロジェクト ID 版である。
+// キーを持たず ID だけを受ける組み立て（buildTicketDetail など）が使う。
+func ProjectAuthzByID(ctx context.Context, projectID string) *ProjectAuthz {
+	a, _ := ctx.Value(projectAuthzContextKey{}).(*ProjectAuthz)
+	if a == nil || a.ProjectID != projectID {
+		return nil
+	}
+	return a
+}
