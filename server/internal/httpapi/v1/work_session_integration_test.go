@@ -268,7 +268,7 @@ func TestWorkSessionIntegration(t *testing.T) {
 
 	// Human deletion preserves its event journal even if it owns no work session.
 	humanID := ulidgen.New()
-	seedUserWithRole(t, ctx, pool, q, humanID, "timer-human-"+humanID+"@example.com", auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, humanID, "timer-human-"+humanID+"@example.com", auth.SystemRoleNone)
 	if _, e = pool.Exec(ctx, `UPDATE work_event SET actor_id=$1 WHERE session_id=$2`, humanID, next.ID); e != nil {
 		t.Fatal(e)
 	}

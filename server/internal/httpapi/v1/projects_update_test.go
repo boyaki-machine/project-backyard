@@ -134,7 +134,7 @@ func TestGetProjectHidesUnreachableProject(t *testing.T) {
 	q, tx := detailFake(t)
 	// プロジェクトは在るが、このアクターはメンバーではない。
 	q.withProjectMember("secret-app", "")
-	token := tokenAs(q, auth.SystemRoleOperator)
+	token := tokenAs(q, auth.SystemRoleNone)
 
 	rec := callProject(q, tx, http.MethodGet, "/api/v1/projects/secret-app", token, "", "")
 	if rec.Code != http.StatusNotFound {
@@ -316,7 +316,7 @@ func TestPatchProjectForbiddenWithoutEditPermission(t *testing.T) {
 	q, tx := detailFake(t)
 	q.permissions["project_viewer"] = []string{"project.view"}
 	q.withProjectMember("my-app", "project_viewer")
-	token := tokenAs(q, auth.SystemRoleOperator)
+	token := tokenAs(q, auth.SystemRoleNone)
 
 	rec := callProject(q, tx, http.MethodPatch, "/api/v1/projects/my-app", token, `"3"`,
 		`{"name":"新しい名前"}`)
@@ -408,7 +408,7 @@ func TestArchiveProjectForbiddenWithoutPermission(t *testing.T) {
 	q, tx := detailFake(t)
 	q.permissions["project_member"] = []string{"project.view", "project.edit"}
 	q.withProjectMember("my-app", "project_member")
-	token := tokenAs(q, auth.SystemRoleOperator)
+	token := tokenAs(q, auth.SystemRoleNone)
 
 	rec := callProject(q, tx, http.MethodPost, "/api/v1/projects/my-app/archive", token, "", "")
 	if rec.Code != http.StatusForbidden {

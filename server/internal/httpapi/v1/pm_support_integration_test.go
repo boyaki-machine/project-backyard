@@ -169,7 +169,7 @@ func TestPMSupportAgentIntegration(t *testing.T) {
 	// ── 一般メンバー配下のエージェントには割り当てられない ──
 	memberID := ulidgen.New()
 	memberEmail := "pm-support-member-" + memberID + "@example.com"
-	seedUserWithRole(t, ctx, f.pool, gen.New(f.pool), memberID, memberEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, f.pool, gen.New(f.pool), memberID, memberEmail, auth.SystemRoleNone)
 	if _, e := f.pool.Exec(ctx, `INSERT INTO project_member(project_id,actor_id,role_key) SELECT id,$1,'project_member' FROM project WHERE key=$2`, memberID, f.key); e != nil {
 		t.Fatal(e)
 	}

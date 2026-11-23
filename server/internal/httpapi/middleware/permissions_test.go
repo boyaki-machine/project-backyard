@@ -65,12 +65,12 @@ func TestSystemPermissionsCacheWinsOverRole(t *testing.T) {
 // TTL を過ぎたキャッシュは使わず、計算し直して書き戻す。
 func TestSystemPermissionsRecomputesExpiredCache(t *testing.T) {
 	q := seededQuerier()
-	p := withCache(principal(auth.SystemRoleOperator), auth.PermissionCacheTTL+time.Second, "user.manage")
+	p := withCache(principal(auth.SystemRoleOperator), auth.PermissionCacheTTL+time.Second, "user.role.assign")
 
 	w, reached := serveAuthz(p, "/admin/users", "/admin/users",
-		RequirePermission(q, "user.manage"))
+		RequirePermission(q, "user.role.assign"))
 
-	// オペレータは user.manage を持たない（DbDesign.md 7.3）。
+	// オペレータは user.role.assign を持たない（DbDesign.md 6.35）。
 	if w.Code != http.StatusForbidden || reached {
 		t.Fatalf("code = %d, reached = %v, want 403。期限切れのキャッシュを使っている", w.Code, reached)
 	}
@@ -203,8 +203,8 @@ func TestSystemPermissionsSavesWithComputingRole(t *testing.T) {
 	if len(q.cacheSaves) != 1 {
 		t.Fatalf("キャッシュの書き込み = %d回, want 1", len(q.cacheSaves))
 	}
-	if got := q.cacheSaves[0].SystemRole; got != auth.SystemRoleOperator {
-		t.Errorf("書き込みに載ったロール = %q, want %q", got, auth.SystemRoleOperator)
+	if got := q.cacheSaves[0].SystemRole; got.String != auth.SystemRoleOperator || !got.Valid {
+		t.Errorf("書き込みに載ったロール = %+v, want %q", got, auth.SystemRoleOperator)
 	}
 }
 
@@ -345,7 +345,7 @@ func TestSystemPermissionsSkipsCacheForAgent(t *testing.T) {
 	q := seededQuerier()
 	p := agentPrincipal(auth.SystemRoleOperator)
 
-	w, reached := serveAuthz(p, "/x", "/x", RequirePermission(q, "ticket.view"))
+	w, reached := serveAuthz(p, "/x", "/x", RequirePermission(q, "user.manage"))
 	if w.Code != http.StatusNoContent || !reached {
 		t.Fatalf("code = %d, reached = %v。所有者の権限で通っていない", w.Code, reached)
 	}
@@ -367,7 +367,7 @@ func TestSystemPermissionsCachesForHuman(t *testing.T) {
 	q := seededQuerier()
 	p := principal(auth.SystemRoleOperator)
 
-	if _, reached := serveAuthz(p, "/x", "/x", RequirePermission(q, "ticket.view")); !reached {
+	if _, reached := serveAuthz(p, "/x", "/x", RequirePermission(q, "user.manage")); !reached {
 		t.Fatal("人間が通らなかった")
 	}
 	if len(q.cacheSaves) != 1 {

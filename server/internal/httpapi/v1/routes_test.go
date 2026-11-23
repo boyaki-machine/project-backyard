@@ -223,7 +223,7 @@ func tagRouteFake(t *testing.T, projectRole string) *fakeQuerier {
 	// システムロール側からは ticket.view を外す。残したままだと、
 	// プロジェクトロールを持たない利用者にも権限が渡り、
 	// 「メンバーかどうか」ではなく「システムロール」を測ることになる。
-	q.permissions[auth.SystemRoleOperator] = []string{"project.view"}
+	q.permissions[auth.SystemRoleNone] = []string{"project.view"}
 	q.permissions["project_member"] = []string{"ticket.view", "ticket.create"}
 	q.permissions["project_admin"] = []string{"ticket.view", "project.edit"}
 	q.projectIDByKey = map[string]string{"demo": testProjectID}
@@ -233,13 +233,12 @@ func tagRouteFake(t *testing.T, projectRole string) *fakeQuerier {
 	return q
 }
 
-// callAsMember はオペレータとして叩く。
+// callAsMember はシステムロールを持たない利用者として叩く。
 //
-// **アドミニストレータでは非メンバーの経路を検証できない。** projectAuthz の
-// Reachable は `(RoleKey != "" || IsAdministrator())` であり、アドミニストレータは
-// メンバーでなくても全プロジェクトへ到達する（middleware/authz.go）。
-// ここで見たいのはプロジェクトロール側の判定なので、システムロールは
-// オペレータに落とす。
+// **アドミニストレータでは非メンバーの経路を検証できない。** 非メンバーでも、
+// 要求する権限をシステムロールの層で持てば届き（middleware/authz.go）、
+// アドミニストレータは全権限を持つ。ここで見たいのはプロジェクトロール側の
+// 判定なので、システムロールは外す。
 func callAsMember(q *fakeQuerier, method, path, body string) *httptest.ResponseRecorder {
 	var req *http.Request
 	if body == "" {
@@ -247,7 +246,7 @@ func callAsMember(q *fakeQuerier, method, path, body string) *httptest.ResponseR
 	} else {
 		req = httptest.NewRequest(method, path, strings.NewReader(body))
 	}
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleOperator)})
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleNone)})
 	if method != http.MethodGet {
 		addCSRF(req)
 	}
@@ -322,7 +321,7 @@ func TestTagWriteRequiresCSRF(t *testing.T) {
 	q := tagRouteFake(t, "project_admin")
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/projects/demo/tags",
 		strings.NewReader(`{"name":"設計"}`))
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleOperator)})
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleNone)})
 	// CSRF を付けない。
 	rec := httptest.NewRecorder()
 	router(q).ServeHTTP(rec, req)
@@ -436,7 +435,7 @@ func TestTicketWriteRequiresCSRF(t *testing.T) {
 	q := ticketRouteFake(t, "project_member", "ticket.view", "ticket.create")
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/projects/demo/tickets",
 		strings.NewReader(`{"type":"task","title":"x"}`))
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleOperator)})
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleNone)})
 	// CSRF を付けない。
 	rec := httptest.NewRecorder()
 	router(q).ServeHTTP(rec, req)
@@ -683,7 +682,7 @@ func detailRouteReq(q *fakeQuerier, method, path, body string) *http.Request {
 	} else {
 		req = httptest.NewRequest(method, path, strings.NewReader(body))
 	}
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleOperator)})
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleNone)})
 	if method != http.MethodGet {
 		addCSRF(req)
 	}
@@ -706,7 +705,7 @@ func dashRouteFake(t *testing.T, projectRole string) *fakeQuerier {
 	// システムロール側から project.view を外す。残したままだと、プロジェクト
 	// ロールを持たない利用者にも権限が渡り、「メンバーかどうか」ではなく
 	// 「システムロール」を測ることになる（tagRouteFake と同じ理由）。
-	q.permissions[auth.SystemRoleOperator] = []string{}
+	q.permissions[auth.SystemRoleNone] = []string{}
 	q.permissions["project_viewer"] = []string{"ticket.view"}
 	q.permissions["project_member"] = []string{"ticket.view", "project.view"}
 	q.projectIDByKey = map[string]string{"demo": testProjectID}
@@ -789,7 +788,7 @@ func docRouteFake(t *testing.T, projectRole string) *fakeQuerier {
 	t.Helper()
 	q := newFake(t)
 	// システムロール側の operator は doc.view を持ち doc.edit を持たない（8.1.4）。
-	q.permissions[auth.SystemRoleOperator] = []string{"project.view", "doc.view"}
+	q.permissions[auth.SystemRoleNone] = []string{"project.view", "doc.view"}
 	q.permissions["project_member"] = []string{"doc.view"}
 	q.permissions["project_viewer"] = []string{"doc.view"}
 	q.permissions["project_admin"] = []string{"doc.view", "doc.edit"}
@@ -884,7 +883,7 @@ func TestDocWriteRequiresCSRF(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/projects/demo/docs",
 		strings.NewReader(`{"slug":"x","title":"題"}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleOperator)})
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleNone)})
 	rec := httptest.NewRecorder()
 	routerWithDeps(Deps{Queries: q, Tx: &fakeTxRunner{q: q}}).ServeHTTP(rec, req)
 

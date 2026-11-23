@@ -18,6 +18,7 @@ import (
 	"github.com/boyaki-machine/project-backyard/server/internal/audit"
 	"github.com/boyaki-machine/project-backyard/server/internal/auth"
 	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/apierr"
+	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/middleware"
 	"github.com/boyaki-machine/project-backyard/server/internal/store/gen"
 	"github.com/boyaki-machine/project-backyard/server/internal/ulidgen"
 )
@@ -28,11 +29,15 @@ const (
 	passwordModeManual   = "manual"
 )
 
-// system_role の値（ApiDesign.md 6.2、DbDesign.md 6.2 の CHECK 制約）。
+// system_role の値（ApiDesign.md 6.2、DbDesign.md 6.2 / 6.35 の CHECK 制約）。
+// **値を持たない（NULL）のが一般の利用者で、既定である。**
 const (
-	systemRoleOperator      = "operator"
-	systemRoleAdministrator = "administrator"
+	systemRoleOperator      = "pb_operator"
+	systemRoleAdministrator = "pb_administrator"
 )
+
+// permUserRoleAssign はシステムロールの付与と管理者の保守の権限（Design.md 6.4.3）。
+const permUserRoleAssign = "user.role.assign"
 
 // 表示名の長さ（ApiDesign.md 6.2、DbDesign.md 6.2 の actor.display_name の
 // CHECK 制約と同じ 1〜60）。**片方だけ変えない。**
@@ -75,7 +80,7 @@ type createdUserView struct {
 	Kind              string  `json:"kind"`
 	DisplayName       string  `json:"display_name"`
 	Email             string  `json:"email"`
-	SystemRole        string  `json:"system_role"`
+	SystemRole        *string `json:"system_role"`
 	IsActive          bool    `json:"is_active"`
 	GeneratedPassword *string `json:"generated_password"`
 }
@@ -96,6 +101,23 @@ func (h *handler) createUser(w http.ResponseWriter, r *http.Request) {
 	if verr != nil {
 		apierr.Write(w, r, verr)
 		return
+	}
+
+	// **システムロールを付けて作るには user.role.assign が要る**（ApiDesign.md 6.2）。
+	// 本文の値で必要権限が変わるので、ここだけはハンドラで判定する（Design.md 6.4.4）。
+	// 分けないと、pb_operator がアドミニストレータを作れてしまう。
+	if fields.systemRole != nil {
+		ok, ctx, err := h.hasSystemPermission(r, permUserRoleAssign)
+		if err != nil {
+			apierr.Write(w, r, apierr.New(apierr.InternalError).WithCause(err))
+			return
+		}
+		r = r.WithContext(ctx)
+		if !ok {
+			middleware.DenyForbidden(w, r, h.q, permUserRoleAssign,
+				"システムロールを付けてユーザーを追加できるのはアドミニストレータだけです")
+			return
+		}
 	}
 
 	// **平文は生成した経路でしか持たない。** manual のときは応答に載せない
@@ -137,7 +159,7 @@ func (h *handler) createUser(w http.ResponseWriter, r *http.Request) {
 		if err := q.CreateAppUser(ctx, gen.CreateAppUserParams{
 			ActorID:    actorID,
 			Email:      fields.email,
-			SystemRole: fields.systemRole,
+			SystemRole: nargText(fields.systemRole),
 		}); err != nil {
 			// メールの一意制約違反はそのまま返す。呼び出し側で 409 に写す。
 			return err
@@ -203,7 +225,7 @@ func (h *handler) createUser(w http.ResponseWriter, r *http.Request) {
 type createUserFields struct {
 	displayName        string
 	email              string
-	systemRole         string
+	systemRole         *string // nil はシステムロールなし
 	passwordMode       string
 	password           string
 	mustChangePassword bool
@@ -235,16 +257,13 @@ func validateCreateUser(req createUserRequest) (createUserFields, *apierr.Error)
 		details = append(details, *d)
 	}
 
-	f.systemRole = systemRoleOperator
+	// 省略・null はシステムロールなし（一般の利用者。ApiDesign.md 6.2 の既定）。
 	if req.SystemRole != nil {
-		switch *req.SystemRole {
-		case systemRoleOperator, systemRoleAdministrator:
-			f.systemRole = *req.SystemRole
-		default:
-			details = append(details, apierr.Detail{
-				Field: "system_role", Code: "invalid",
-				Message: "system_role は operator または administrator で指定してください",
-			})
+		if d := validateSystemRole(*req.SystemRole); d != nil {
+			details = append(details, *d)
+		} else {
+			role := *req.SystemRole
+			f.systemRole = &role
 		}
 	}
 

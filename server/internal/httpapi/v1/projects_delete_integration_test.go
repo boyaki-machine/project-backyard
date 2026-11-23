@@ -49,7 +49,7 @@ func TestProjectDeleteIntegration(t *testing.T) {
 	seedUserWithRole(t, ctx, pool, q, adminID, adminEmail, auth.SystemRoleAdministrator)
 	pmID := ulidgen.New()
 	pmEmail := "del-pm-" + pmID + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, pmID, pmEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, pmID, pmEmail, auth.SystemRoleNone)
 
 	adminSession := loginAs(t, r, adminEmail)
 	pmSession := loginAs(t, r, pmEmail)

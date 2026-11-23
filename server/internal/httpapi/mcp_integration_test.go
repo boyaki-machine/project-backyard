@@ -96,8 +96,8 @@ func TestMCPIntegration(t *testing.T) {
 		t.Fatalf("所有者の actor を作れない: %v", err)
 	}
 	if _, err := pool.Exec(ctx,
-		`INSERT INTO app_user (actor_id, email, system_role) VALUES ($1, $2, $3)`,
-		ownerID, "mcp-"+ownerID+"@example.com", auth.SystemRoleOperator); err != nil {
+		`INSERT INTO app_user (actor_id, email, system_role) VALUES ($1, $2, NULLIF($3, ''))`,
+		ownerID, "mcp-"+ownerID+"@example.com", auth.SystemRoleNone); err != nil {
 		t.Fatalf("所有者の app_user を作れない: %v", err)
 	}
 

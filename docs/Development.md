@@ -335,11 +335,12 @@ lsof -nP -iTCP:8080 -sTCP:LISTEN                 # サーバが残っていな�
 
 | アカウント | システムロール | `demo` での役割 | 確認できること |
 |---|---|---|---|
-| `admin@example.com` | administrator | — | 「管理」セクションが出る。ユーザー管理・監査ログに入れる |
-| `pm@example.com` | operator | project_admin | 管理セクションが出ない。プロジェクト設定が触れる |
-| `member@example.com` | operator | project_member | プロジェクト設定が触れない |
-| `viewer@example.com` | operator | project_viewer | 閲覧のみ |
-| `e2e-admin-1`〜`4@example.com` | administrator | — | e2e の全件実行用（8.8）。手で使わない |
+| `admin@example.com` | pb_administrator | — | 「管理」セクションがすべて出る。ユーザー管理・監査ログ・アプリケーション設定に入れる |
+| `ops@example.com` | pb_operator | — | 管理セクションにユーザー管理と監査ログだけが出る。一覧に `demo` が出るが開けない（アーカイブはできる） |
+| `pm@example.com` | （なし） | project_admin | 管理セクションが出ない。プロジェクト設定が触れる |
+| `member@example.com` | （なし） | project_member | プロジェクト設定が触れない |
+| `viewer@example.com` | （なし） | project_viewer | 閲覧のみ |
+| `e2e-admin-1`〜`4@example.com` | pb_administrator | — | e2e の全件実行用（8.8）。手で使わない |
 
 **`admin@example.com` は `demo` のメンバーではない。** `pb dev seed` は**プロジェクトの作成者をメンバーとして登録しない**（`server/cmd/pb/dev_seed.go`）。登録するのは `POST /projects`（画面から作ったとき）だけで、そちらは作成者が `project_admin` になる（`ApiDesign.md` 5.2）。**この非対称を忘れると「管理者だが非メンバー」の前提を取り違える。`make dev-info` は定義ファイルを読むので、DB を引いた結果とは別物である。**
 

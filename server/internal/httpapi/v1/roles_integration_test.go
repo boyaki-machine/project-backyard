@@ -74,7 +74,7 @@ func TestRolesCatalogIntegration(t *testing.T) {
 	seedUserWithRole(t, ctx, pool, q, adminID, adminEmail, auth.SystemRoleAdministrator)
 	operatorID := ulidgen.New()
 	operatorEmail := "role-op-" + operatorID + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleNone)
 
 	// **loginAs ではなく loginAsWith を使う。** 擬似 IP を1回ごとに変え、
 	// ログインの IP 単位レート制限（2.9、10回/分）を他の結合テストと奪い合わない。
@@ -101,8 +101,8 @@ func TestRolesCatalogIntegration(t *testing.T) {
 
 		// 並びと表示名の正本は DbDesign.md 7.3 のシード。
 		want := []struct{ key, scope, name string }{
-			{"operator", "system", "オペレータ"},
-			{"administrator", "system", "アドミニストレータ"},
+			{"pb_operator", "system", "オペレータ"},
+			{"pb_administrator", "system", "アドミニストレータ"},
 			{"project_admin", "project", "プロジェクト管理者"},
 			{"project_member", "project", "メンバー"},
 			{"project_viewer", "project", "閲覧者"},
@@ -186,7 +186,7 @@ func TestRolesCatalogIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("administrator は全権限を持ち project_viewer は閲覧のみ", func(t *testing.T) {
+	t.Run("pb_administrator は全権限を持ち project_viewer は閲覧のみ", func(t *testing.T) {
 		byKey := map[string]roleView{}
 		for _, role := range roles(t, adminSession, "") {
 			byKey[role.Key] = role
@@ -194,8 +194,8 @@ func TestRolesCatalogIntegration(t *testing.T) {
 		// 同じ副検査の後半で project_viewer の期待値に `want` を使うので、
 		// こちらは別の名前にする。
 		wantAll := permissionCatalogSize(t, ctx, pool)
-		if got := len(byKey["administrator"].Permissions); got != wantAll {
-			t.Errorf("administrator の権限 = %d件, want %d件（DbDesign.md 7.3 は全権限）",
+		if got := len(byKey["pb_administrator"].Permissions); got != wantAll {
+			t.Errorf("pb_administrator の権限 = %d件, want %d件（DbDesign.md 6.35 は全権限）",
 				got, wantAll)
 		}
 		// 閲覧者は5件——DbDesign.md 7.3 の3件に、8.1.4 が doc.view、

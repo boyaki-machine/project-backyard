@@ -53,7 +53,7 @@ func TestProjectUpdateIntegration(t *testing.T) {
 	seedUserWithRole(t, ctx, pool, q, adminID, adminEmail, auth.SystemRoleAdministrator)
 	operatorID := ulidgen.New()
 	operatorEmail := "upd-op-" + operatorID + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleNone)
 
 	adminSession := loginAs(t, r, adminEmail)
 	operatorSession := loginAs(t, r, operatorEmail)

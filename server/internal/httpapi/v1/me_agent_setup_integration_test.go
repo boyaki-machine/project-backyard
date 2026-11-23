@@ -52,11 +52,11 @@ func TestMeAgentSetupIntegration(t *testing.T) {
 
 	ownerID := ulidgen.New()
 	ownerEmail := "cnx-owner-" + uniq + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, ownerID, ownerEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, ownerID, ownerEmail, auth.SystemRoleNone)
 
 	otherID := ulidgen.New()
 	otherEmail := "cnx-other-" + uniq + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, otherID, otherEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, otherID, otherEmail, auth.SystemRoleNone)
 
 	projectID := ulidgen.New()
 	projectKey := "cnx-" + suffix

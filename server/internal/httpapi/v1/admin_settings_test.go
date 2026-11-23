@@ -365,7 +365,7 @@ func TestSettingsRequiresPermission(t *testing.T) {
 	grantSystemSettings(q)
 	token := validToken(q, "[]")
 	// オペレータは system.settings を持たない（administrator にだけ足した）。
-	q.tokenRow.SystemRole = txt(auth.SystemRoleOperator)
+	q.tokenRow.SystemRole = txt(auth.SystemRoleNone)
 	r := routerWithDeps(Deps{Queries: q, Tx: &fakeTxRunner{q: q}, Settings: config.LiveDefaults()})
 
 	if rec := getWithCookie(r, "/api/v1/admin/settings", token); rec.Code != http.StatusForbidden {

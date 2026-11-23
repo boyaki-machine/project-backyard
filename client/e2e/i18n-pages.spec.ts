@@ -5,7 +5,7 @@ const japanese = /[ぁ-んァ-ヶ一-龠]/u
 const session = {
   actor: {
     id: '01K00000000000000000000000', kind: 'user', display_name: 'Test User',
-    email: 'test@example.com', system_role: 'administrator', locale: 'en',
+    email: 'test@example.com', system_role: 'pb_administrator', locale: 'en',
     timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false,
   },
   permissions: ['project.view', 'project.create', 'user.manage', 'auditlog.view', 'system.settings', 'authprovider.manage'],

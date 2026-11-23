@@ -31,7 +31,7 @@ const countActiveAdministrators = `-- name: CountActiveAdministrators :one
 SELECT count(*)
 FROM app_user u
 JOIN actor a ON a.id = u.actor_id
-WHERE u.system_role = 'administrator' AND a.is_active
+WHERE u.system_role = 'pb_administrator' AND a.is_active
 `
 
 // CountActiveAdministrators は「最後のアドミニストレータ」の判定に使う
@@ -54,7 +54,7 @@ func (q *Queries) CountActiveAdministrators(ctx context.Context) (int64, error) 
 
 const countAdministrators = `-- name: CountAdministrators :one
 
-SELECT count(*) FROM app_user WHERE system_role = 'administrator'
+SELECT count(*) FROM app_user WHERE system_role = 'pb_administrator'
 `
 
 // アクターとユーザーに関するクエリ（DbDesign.md 6.2）。
@@ -98,7 +98,7 @@ func (q *Queries) CountCommentsByAuthor(ctx context.Context, authorID string) (i
 }
 
 const createAdministrator = `-- name: CreateAdministrator :exec
-INSERT INTO app_user (actor_id, email, system_role) VALUES ($1, $2, 'administrator')
+INSERT INTO app_user (actor_id, email, system_role) VALUES ($1, $2, 'pb_administrator')
 `
 
 type CreateAdministratorParams struct {
@@ -119,10 +119,11 @@ VALUES ($1, $2, $3)
 type CreateAppUserParams struct {
 	ActorID    string
 	Email      string
-	SystemRole string
+	SystemRole pgtype.Text
 }
 
 // system_role を引数に取る点だけが CreateAdministrator と違う。
+// **NULL を渡せばシステムロールなし**（一般の利用者。DbDesign.md 6.35）。
 func (q *Queries) CreateAppUser(ctx context.Context, arg CreateAppUserParams) error {
 	_, err := q.db.Exec(ctx, createAppUser, arg.ActorID, arg.Email, arg.SystemRole)
 	return err
@@ -342,7 +343,7 @@ type GetAdminUserRow struct {
 	IsActive           bool
 	CreatedAt          time.Time
 	Email              string
-	SystemRole         string
+	SystemRole         pgtype.Text
 	LastLoginAt        *time.Time
 	Version            int32
 	MfaCredentialCount int64
@@ -912,16 +913,14 @@ const updateAdminUserProfile = `-- name: UpdateAdminUserProfile :execrows
 
 UPDATE app_user SET
   email       = COALESCE($1::citext, email),
-  system_role = COALESCE($2, system_role),
   version     = version + 1
-WHERE actor_id = $3 AND version = $4
+WHERE actor_id = $2 AND version = $3
 `
 
 type UpdateAdminUserProfileParams struct {
-	Email      pgtype.Text
-	SystemRole pgtype.Text
-	ActorID    string
-	Version    int32
+	Email   pgtype.Text
+	ActorID string
+	Version int32
 }
 
 // ── 更新（ApiDesign.md 6.4）─────────────────────────────────
@@ -933,19 +932,39 @@ type UpdateAdminUserProfileParams struct {
 // 直後に古い version でもう一度 PATCH が通ってしまう。したがって呼び出し側は
 // **どのフィールドを変えるときも必ずこの文を通す**こと。
 //
-// 部分更新は sqlc.narg + COALESCE（UpdateProject と同じ）。email も
-// system_role も NULL への更新は無く（どちらも NOT NULL 列）、
-// description のような「送られたか」を別に受ける必要はない。
+// 部分更新は sqlc.narg + COALESCE（UpdateProject と同じ）。email は
+// NOT NULL 列で NULL への更新は無く、「送られたか」を別に受ける必要はない。
+// **system_role はここでは変えない**——NULL（ロールなし）へ戻せる必要があり、
+// 必要権限も違う（ApiDesign.md 6.4.1。UpdateAdminUserSystemRole）。
 //
 // 不一致・不在はどちらも 0 行になる。呼び出し側が行の有無を引いて
 // 409（conflict）と 404（not_found）を分ける。
 func (q *Queries) UpdateAdminUserProfile(ctx context.Context, arg UpdateAdminUserProfileParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateAdminUserProfile,
-		arg.Email,
-		arg.SystemRole,
-		arg.ActorID,
-		arg.Version,
-	)
+	result, err := q.db.Exec(ctx, updateAdminUserProfile, arg.Email, arg.ActorID, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateAdminUserSystemRole = `-- name: UpdateAdminUserSystemRole :execrows
+UPDATE app_user SET
+  system_role = $1,
+  version     = version + 1
+WHERE actor_id = $2 AND version = $3
+`
+
+type UpdateAdminUserSystemRoleParams struct {
+	SystemRole pgtype.Text
+	ActorID    string
+	Version    int32
+}
+
+// UpdateAdminUserSystemRole は PUT /admin/users/:id/system-role の更新である
+// （ApiDesign.md 6.4.1）。**NULL を書ける**（システムロールを外す）ので COALESCE を使わない。
+// 楽観ロックは UpdateAdminUserProfile と同じ version で取る。
+func (q *Queries) UpdateAdminUserSystemRole(ctx context.Context, arg UpdateAdminUserSystemRoleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateAdminUserSystemRole, arg.SystemRole, arg.ActorID, arg.Version)
 	if err != nil {
 		return 0, err
 	}

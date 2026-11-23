@@ -54,7 +54,7 @@ func TestMeSettingsIntegration(t *testing.T) {
 		t.Helper()
 		id := ulidgen.New()
 		email := "me-" + label + "-" + uniq + "@example.com"
-		seedUserWithRole(t, ctx, pool, q, id, email, auth.SystemRoleOperator)
+		seedUserWithRole(t, ctx, pool, q, id, email, auth.SystemRoleNone)
 		return id, email
 	}
 

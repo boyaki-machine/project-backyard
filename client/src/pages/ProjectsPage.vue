@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { uiLocaleTag, uiText } from '../locales/ui'
-import { computed, onMounted, onUnmounted, useTemplateRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
 import NewProjectModal from '../components/NewProjectModal.vue'
 import PageHeader from '../components/PageHeader.vue'
+import UserActionsMenu from '../components/UserActionsMenu.vue'
+import type { ActionItem } from '../components/UserActionsMenu.vue'
+import { ApiError } from '../api/client'
+import * as projectsApi from '../api/projects'
 import type { ProjectDetail, ProjectListItem, ProjectSort } from '../api/projects'
 import { formatDateTime } from '../lib/datetime'
 import { useAuthStore } from '../stores/auth'
@@ -28,6 +33,55 @@ const route = useRoute()
 const router = useRouter()
 
 const canCreate = computed(() => auth.can('project.create'))
+
+/**
+ * そのプロジェクトを開けるか（`GuiDesign.md` 5.2「行クリック」）。
+ *
+ * オペレータは全プロジェクトが一覧に出るが、所属しないプロジェクトの中身には届かない
+ * （`Design.md` 6.4.5）。**開いても 404 になる行はリンクにしない。**
+ */
+function reachable(p: ProjectListItem): boolean {
+  return auth.canReachProject(p.key)
+}
+
+// ── 行の操作（5.2「行の操作 `[⋯]`」）───────────────────────────
+//
+// **システムロールの層で `project.archive` を持つ人（オペレータとアドミニストレータ）
+// にだけ出す。** 所属しないプロジェクトをアーカイブする入口はここだけである——
+// 設定画面（5.9.3）には届かない。
+const canArchiveRows = computed(() => auth.can('project.archive'))
+
+function rowMenu(p: ProjectListItem): ActionItem[] {
+  return p.status === 'archived'
+    ? [{ key: 'unarchive', label: uiText('アーカイブを解除') }]
+    : [{ key: 'archive', label: uiText('アーカイブ') }]
+}
+
+const archiveTarget = ref<ProjectListItem | null>(null)
+const archiveBusy = ref(false)
+const archiveError = ref<string | null>(null)
+
+function onRowMenu(p: ProjectListItem): void {
+  archiveError.value = null
+  archiveTarget.value = p
+}
+
+async function confirmArchive(): Promise<void> {
+  const p = archiveTarget.value
+  if (p === null || archiveBusy.value) return
+  archiveBusy.value = true
+  try {
+    if (p.status === 'archived') await projectsApi.unarchiveProject(p.key)
+    else await projectsApi.archiveProject(p.key)
+    archiveTarget.value = null
+    await store.fetch()
+  } catch (e: unknown) {
+    archiveTarget.value = null
+    archiveError.value = e instanceof ApiError ? e.message : uiText('予期しないエラーが発生しました')
+  } finally {
+    archiveBusy.value = false
+  }
+}
 
 /**
  * 新規作成モーダルの開閉（3.2 の `/projects?new=1`）。
@@ -109,6 +163,7 @@ function percent(progress: number): string {
  * こちらへ来るのは、行の余白やセルを押したときである。
  */
 function openRow(item: ProjectListItem, e: MouseEvent) {
+  if (!reachable(item)) return
   const path = `/p/${item.key}`
   if (e.metaKey || e.ctrlKey || e.shiftKey) {
     window.open(router.resolve(path).href, '_blank', 'noopener')
@@ -214,6 +269,9 @@ async function retry() {
               </button>
               <span v-else>{{ col.label }}</span>
             </th>
+            <th v-if="canArchiveRows" scope="col" class="actions-col">
+              <span class="visually-hidden">{{ $ui('操作') }}</span>
+            </th>
           </tr>
         </thead>
 
@@ -223,23 +281,33 @@ async function retry() {
             <td v-for="col in columns" :key="col.label" :class="{ num: col.numeric }">
               <span class="skeleton"></span>
             </td>
+            <td v-if="canArchiveRows"></td>
           </tr>
         </tbody>
 
         <tbody v-else>
-          <tr v-for="p in store.items" :key="p.id" class="row" @click="openRow(p, $event)">
+          <tr
+            v-for="p in store.items"
+            :key="p.id"
+            class="row"
+            :class="{ unreachable: !reachable(p) }"
+            @click="openRow(p, $event)"
+          >
             <td>
               <span class="name-line">
                 <!-- 実体の <a> を自前で描くのは、j/k の移動で focus() を呼ぶため
                      （RouterLink の ref はコンポーネントであって要素ではない）。
                      custom の navigate は修飾キー付きのクリックを素通しするので、
                      Ctrl/⌘+クリックでの新規タブはブラウザ既定の動作になる -->
-                <RouterLink v-slot="{ href, navigate }" :to="`/p/${p.key}`" custom>
+                <RouterLink v-if="reachable(p)" v-slot="{ href, navigate }" :to="`/p/${p.key}`" custom>
                   <a ref="rowLink" class="name" :href="href" @click.stop="navigate">
                     {{ p.name }}
                   </a>
                 </RouterLink>
+                <!-- 開いても 404 になる行はリンクにしない（5.2） -->
+                <span v-else class="name">{{ p.name }}</span>
                 <span class="key">{{ p.key }}</span>
+                <span v-if="!reachable(p)" class="unaffiliated">{{ $ui('未所属') }}</span>
                 <span v-if="p.status === 'archived'" class="archived">{{ $ui('アーカイブ済み') }}</span>
               </span>
               <span v-if="p.description" class="description">{{ p.description }}</span>
@@ -248,6 +316,15 @@ async function retry() {
             <td class="num">{{ p.closed_count }}</td>
             <td class="num">{{ percent(p.progress) }}</td>
             <td class="updated">{{ formatDateTime(p.updated_at) }}</td>
+            <!-- 行クリック（開く）を誘発しない -->
+            <td v-if="canArchiveRows" class="actions-col" @click.stop>
+              <UserActionsMenu
+                :items="rowMenu(p)"
+                :label="$ui('{value0} の操作メニュー', { value0: p.name })"
+                compact
+                @select="onRowMenu(p)"
+              />
+            </td>
           </tr>
         </tbody>
       </table>
@@ -268,6 +345,8 @@ async function retry() {
         :description="$ui('管理者に招待を依頼してください')"
       />
 
+      <p v-if="archiveError" class="error" role="alert">✕ {{ archiveError }}</p>
+
       <div v-if="!store.error && store.totalPages > 1" class="pager">
         <span class="range">{{ rangeStart }}〜{{ rangeEnd }} {{ $ui('/ 全') }} {{ store.total }} {{ $ui('件') }}</span>
         <button
@@ -287,6 +366,18 @@ async function retry() {
     </div>
 
     <NewProjectModal v-if="showNewModal" @close="closeNewModal" @created="onCreated" />
+
+    <ConfirmDialog
+      v-if="archiveTarget"
+      :title="archiveTarget.status === 'archived' ? $ui('アーカイブを解除') : $ui('アーカイブ')"
+      :message="archiveTarget.status === 'archived'
+        ? $ui('{value0} のアーカイブを解除します。メンバーは再び更新できるようになります。', { value0: archiveTarget.name })
+        : $ui('{value0} をアーカイブします。一覧の既定の表示から外れ、メンバーは更新できなくなります。解除すれば元に戻せます。', { value0: archiveTarget.name })"
+      :confirm-label="archiveTarget.status === 'archived' ? $ui('解除する') : $ui('アーカイブする')"
+      :busy="archiveBusy"
+      @confirm="confirmArchive"
+      @cancel="archiveTarget = null"
+    />
   </div>
 </template>
 
@@ -341,6 +432,17 @@ th:nth-child(4) {
 
 th:nth-child(5) {
   width: 160px;
+}
+
+/* 行の操作（`[⋯]`）。内容の長さに依存しないので固定幅 */
+th.actions-col {
+  width: 48px;
+}
+
+td.actions-col {
+  padding-top: var(--pb-space-2);
+  padding-bottom: var(--pb-space-2);
+  text-align: right;
 }
 
 .table.english-dates th:nth-child(5) {
@@ -423,15 +525,32 @@ td.num {
   text-decoration: underline;
 }
 
-/* キーは URL・チケット番号・MCP のパスに出るため、名前の隣に併記する */
+/* キーは URL・チケット番号・MCP のパスに出るため、名前の隣に併記する。
+   狭いときは名前より先に省略する（主は名前。5.2） */
 .key {
-  flex: none;
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--pb-text-muted);
   font-size: 13px;
 }
 
-/* 状態を色だけで示さない（9.2）。アーカイブは文字で出す */
+/* 開けない行（所属しないプロジェクト）。リンクでないので指の形にしない */
+.row.unreachable {
+  cursor: default;
+}
+
+.row.unreachable .name:hover {
+  text-decoration: none;
+}
+
+/* 状態を色だけで示さない（9.2）。未所属もアーカイブも文字で出す */
+.unaffiliated,
 .archived {
+  flex: none;
+  white-space: nowrap;
   padding: 0 var(--pb-space-2);
   border: 1px solid var(--pb-border);
   border-radius: var(--pb-radius);
@@ -446,6 +565,21 @@ td.num {
   color: var(--pb-text-muted);
   font-size: 13px;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.error {
+  margin: var(--pb-space-3) 0 0;
+  color: var(--pb-danger-text);
+  font-size: 13px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
   white-space: nowrap;
 }
 

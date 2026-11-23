@@ -31,7 +31,7 @@ func selfPrincipal() *auth.Principal {
 		ActorKind:   auth.ActorKindUser,
 		DisplayName: "田中",
 		Email:       testEmail,
-		SystemRole:  auth.SystemRoleOperator,
+		SystemRole:  auth.SystemRoleNone,
 		TokenID:     "01K2F8QW3H7YRJ4M5N6P7Q8TOK",
 	}
 }
@@ -43,7 +43,7 @@ func meProfileRow() gen.GetActorProfileRow {
 		Kind:        "user",
 		DisplayName: "田中",
 		Email:       txt(testEmail),
-		SystemRole:  txt(auth.SystemRoleOperator),
+		SystemRole:  txt(auth.SystemRoleNone),
 		Locale:      txt("ja"),
 		Timezone:    txt("Asia/Tokyo"),
 		Theme:       txt("system"),

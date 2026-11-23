@@ -147,7 +147,7 @@ func TestAgentUsageIntegration(t *testing.T) {
 	// An authenticated outsider still needs project and ticket permission.
 	outsiderID := ulidgen.New()
 	outsiderEmail := "usage-outsider-" + outsiderID + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, outsiderID, outsiderEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, outsiderID, outsiderEmail, auth.SystemRoleNone)
 	outsiderSession := loginAs(t, r, outsiderEmail)
 	if got := getWithCookie(r, base+"/agent-usage", outsiderSession); got.Code != 404 {
 		t.Fatalf("outsider usage = %d", got.Code)

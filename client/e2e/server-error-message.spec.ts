@@ -14,7 +14,7 @@ const defaultConflict = '他の変更と競合しました。最新の状態を�
 
 function me(locale: 'ja' | 'en') {
   return {
-    actor: { id: 'user', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'administrator', locale, timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
+    actor: { id: 'user', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'pb_administrator', locale, timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
     permissions: ['system.settings'],
     projects: [],
     features: { delegation: false }, expires_at: 4070908800000,

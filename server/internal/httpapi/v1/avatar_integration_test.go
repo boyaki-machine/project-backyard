@@ -31,7 +31,7 @@ func TestAvatarIntegration(t *testing.T) {
 	r := routerWithDeps(Deps{Queries: q, Tx: store.NewTxRunner(pool)})
 	id := ulidgen.New()
 	email := "avatar-" + id + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, id, email, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, id, email, auth.SystemRoleNone)
 	session := loginAs(t, r, email)
 	var imageData bytes.Buffer
 	if err := png.Encode(&imageData, image.NewRGBA(image.Rect(0, 0, 256, 256))); err != nil {

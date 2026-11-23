@@ -42,7 +42,7 @@ for (const width of [1366, 768]) {
       await page.route('**/api/v1/**', async route => {
         const path = new URL(route.request().url()).pathname
         let body: unknown = { items: [] }
-        if (path === '/api/v1/me') body = { actor: { id: 'admin', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'administrator', locale, timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false }, permissions: ['system.settings', 'project.view'], projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view', 'ticket.view'] }], expires_at: 4070908800000 }
+        if (path === '/api/v1/me') body = { actor: { id: 'admin', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'pb_administrator', locale, timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false }, permissions: ['system.settings', 'project.view'], projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view', 'ticket.view'] }], expires_at: 4070908800000 }
         if (path === '/api/v1/projects/demo') body = { key: 'demo', name: 'Demo', members: [], workflow: { statuses: [] }, timezone: 'Asia/Tokyo' }
         if (path === '/api/v1/admin/settings/pending') body = { pending_confirmation: null }
         if (path === '/api/v1/admin/settings') body = { items: [{ key: 'tls_enabled', value: 'false', source: 'default', editable: true, default: 'false' }] }

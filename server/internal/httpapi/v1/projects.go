@@ -17,6 +17,7 @@ import (
 
 	"github.com/boyaki-machine/project-backyard/server/internal/auth"
 	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/apierr"
+	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/middleware"
 	"github.com/boyaki-machine/project-backyard/server/internal/store/gen"
 )
 
@@ -115,7 +116,16 @@ func (h *handler) listProjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	admin := p.IsAdministrator()
+	// **全件が見えるのは、システムロールの層で project.membership.manage を持つ人**
+	// （ApiDesign.md 5.1。pb_operator / pb_administrator）。役割の名前では判定しない。
+	// プロジェクトロールの層には問わない——所属の外を見せる根拠はシステムロールだけである。
+	systemPerms, ctx, err := middleware.SystemPermissions(r.Context(), h.q, p)
+	if err != nil {
+		apierr.Write(w, r, apierr.New(apierr.InternalError).WithCause(err))
+		return
+	}
+	r = r.WithContext(ctx)
+	seeAll := auth.HasPermission(systemPerms, "project.membership.manage")
 	// **メンバーシップは所有者で引き、範囲はトークンで絞る**（5.1）。
 	// エージェントは project_member の行を持たないので、自分の ID では必ず0件になる。
 	// トークンに project_id があれば、所有者が管理者でもその1件だけにする
@@ -124,10 +134,10 @@ func (h *handler) listProjects(w http.ResponseWriter, r *http.Request) {
 	onlyProject := pgtype.Text{String: p.ProjectID, Valid: p.ProjectID != ""}
 
 	summary, err := h.q.SummarizeProjects(r.Context(), gen.SummarizeProjectsParams{
-		ActorID:         actorID,
-		IsAdministrator: admin,
-		StatusFilter:    status,
-		OnlyProjectID:   onlyProject,
+		ActorID:       actorID,
+		SeeAll:        seeAll,
+		StatusFilter:  status,
+		OnlyProjectID: onlyProject,
 	})
 	if err != nil {
 		apierr.Write(w, r, apierr.New(apierr.InternalError).
@@ -136,14 +146,14 @@ func (h *handler) listProjects(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := h.q.ListProjects(r.Context(), gen.ListProjectsParams{
-		ActorID:         actorID,
-		IsAdministrator: admin,
-		StatusFilter:    status,
-		OnlyProjectID:   onlyProject,
-		Sort:            page.Sort,
-		SortOrder:       page.Order,
-		PageLimit:       int32(page.Limit()),
-		PageOffset:      int32(page.Offset()),
+		ActorID:       actorID,
+		SeeAll:        seeAll,
+		StatusFilter:  status,
+		OnlyProjectID: onlyProject,
+		Sort:          page.Sort,
+		SortOrder:     page.Order,
+		PageLimit:     int32(page.Limit()),
+		PageOffset:    int32(page.Offset()),
 	})
 	if err != nil {
 		apierr.Write(w, r, apierr.New(apierr.InternalError).

@@ -26,7 +26,7 @@ async function mockApi(page: Page) {
     const path = new URL(route.request().url()).pathname
     let body: unknown = { items: [] }
     if (path === '/api/v1/me') body = {
-      actor: { id: 'user', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
+      actor: { id: 'user', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'pb_administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
       permissions: [],
       projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view', 'ticket.view', 'ticket.edit', 'delegation.manage'] }],
       features: { delegation: true }, expires_at: 4070908800000 }

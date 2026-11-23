@@ -7,7 +7,7 @@ import { uiText } from '../locales/ui'
  * **送る前に分かる不足**（必須と最低文字数）だけで、形式の判定は複製しない。
  * メールの重複は 409 で受ける。
  *
- * 既定値は 6.2 とワイヤーフレームに揃える——ロールは `operator`、
+ * 既定値は 6.2 とワイヤーフレームに揃える——ロールは「なし」（`null`）、
  * パスワードは `generate`、初回変更の要求はオン。
  *
  * **モーダルはURLを持たない**（3.2）。開閉は `UsersPage` が持つ。
@@ -18,6 +18,7 @@ import Modal from './Modal.vue'
 import { ApiError } from '../api/client'
 import * as usersApi from '../api/users'
 import type { CreatedUser } from '../api/users'
+import { useAuthStore } from '../stores/auth'
 import { useRolesStore } from '../stores/roles'
 
 const emit = defineEmits<{ close: []; created: [user: CreatedUser] }>()
@@ -34,14 +35,13 @@ const displayName = ref('')
 const email = ref('')
 /**
  * 送るのは `CreateUserRequest.system_role`（`ApiDesign.md` 6.2）で、値域は
- * `operator` / `administrator` の2つ。**選択肢そのものは `GET /roles` から
- * 来る**（下の roles）が、送信の型は openapi の生成物に合わせる。
+ * `pb_operator` / `pb_administrator` / `null`（なし。既定）。**選択肢そのものは
+ * `GET /roles` から来る**（下の roles）が、送信の型は openapi の生成物に合わせる。
  *
  * カスタムのシステムロール（構想）を作れるようにするなら、6.2 の enum を
  * 広げる改訂が先に要る。ここで `string` へ緩めて先回りしない。
  */
-type SystemRoleKey = NonNullable<usersApi.CreateUserRequest['system_role']>
-const systemRole = ref<SystemRoleKey>('operator')
+const systemRole = ref<usersApi.SystemRoleKey>(null)
 const passwordMode = ref<PasswordMode>('generate')
 const password = ref('')
 const mustChangePassword = ref(true)
@@ -57,6 +57,14 @@ const mustChangePassword = ref(true)
  */
 const rolesStore = useRolesStore()
 const roles = computed(() => rolesStore.systemRoles)
+
+/**
+ * **システムロールを選べるのは `user.role.assign` を持つ人（アドミニストレータ）だけ**
+ * （`GuiDesign.md` 5.6.1）。持たない人（オペレータ）にはブロックごと出さず、
+ * ロールなしで作る——選べるのが「なし」だけになり、サーバも `null` 以外を 403 で拒む。
+ */
+const auth = useAuthStore()
+const canAssignRole = computed(() => auth.can('user.role.assign'))
 
 onMounted(() => {
   void rolesStore.ensureRoles('all')
@@ -94,7 +102,7 @@ async function submit() {
     const user = await usersApi.createUser({
       display_name: displayName.value.trim(),
       email: email.value.trim(),
-      system_role: systemRole.value,
+      system_role: canAssignRole.value ? systemRole.value : null,
       password_mode: passwordMode.value,
       // `generate` のとき送られても サーバは無視する（6.2）が、入力の
       // 残りを送らずに済むならそのほうが素直である。モードを戻したときに
@@ -152,8 +160,21 @@ async function submit() {
         <span v-if="emailDetail" class="detail">{{ emailDetail.message }}</span>
       </label>
 
-      <fieldset class="field">
-        <legend class="label">{{ $ui('システムロール') }} <span class="required">*</span></legend>
+      <fieldset v-if="canAssignRole" class="field">
+        <legend class="label">{{ $ui('システムロール') }}</legend>
+        <label class="choice">
+          <input
+            v-model="systemRole"
+            type="radio"
+            name="system_role"
+            :value="null"
+            :disabled="submitting"
+          />
+          <span class="choice-body">
+            <span class="choice-label">{{ $ui('なし') }}</span>
+            <span class="choice-description">{{ $ui('所属するプロジェクトだけを使います') }}</span>
+          </span>
+        </label>
         <label v-for="r in roles" :key="r.key" class="choice">
           <input
             v-model="systemRole"

@@ -51,15 +51,15 @@ func TestAgentSetupIntegration(t *testing.T) {
 	// 403 の原因がプロジェクトロールなのかシステムロールなのか切り分けられない。
 	adminID := ulidgen.New()
 	adminEmail := "setup-admin-" + uniq + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, adminID, adminEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, adminID, adminEmail, auth.SystemRoleNone)
 
 	memberID := ulidgen.New()
 	memberEmail := "setup-member-" + uniq + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, memberID, memberEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, memberID, memberEmail, auth.SystemRoleNone)
 
 	outsiderID := ulidgen.New()
 	outsiderEmail := "setup-out-" + uniq + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, outsiderID, outsiderEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, outsiderID, outsiderEmail, auth.SystemRoleNone)
 
 	projectID := ulidgen.New()
 	projectKey := "setup-" + suffix

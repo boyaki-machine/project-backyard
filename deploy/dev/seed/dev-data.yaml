@@ -4,30 +4,30 @@ password: pbdev-password        # 全デモアカウント共通
 users:
   - email: admin@example.com
     display_name: 開発管理者
-    system_role: administrator
-  - email: pm@example.com
+    system_role: pb_administrator
+  - email: ops@example.com
+    display_name: 開発オペレータ
+    system_role: pb_operator
+  - email: pm@example.com          # system_role を書かない＝システムロールなし
     display_name: 開発PM
-    system_role: operator
   - email: member@example.com
     display_name: 開発メンバー
-    system_role: operator
   - email: viewer@example.com
     display_name: 開発閲覧者
-    system_role: operator
   # e2e の全件実行用（Development.md 8.8）。Playwright のワーカーごとに1人を使い、
   # アクターあたり 600回/分（ApiDesign.md 2.9）を分け合う。どのプロジェクトにも入れない。
   - email: e2e-admin-1@example.com
     display_name: e2e管理者1
-    system_role: administrator
+    system_role: pb_administrator
   - email: e2e-admin-2@example.com
     display_name: e2e管理者2
-    system_role: administrator
+    system_role: pb_administrator
   - email: e2e-admin-3@example.com
     display_name: e2e管理者3
-    system_role: administrator
+    system_role: pb_administrator
   - email: e2e-admin-4@example.com
     display_name: e2e管理者4
-    system_role: administrator
+    system_role: pb_administrator
 
 projects:
   - key: demo

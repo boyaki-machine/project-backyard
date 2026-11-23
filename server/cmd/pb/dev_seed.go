@@ -65,8 +65,9 @@ var devSeedAllowedHosts = map[string]bool{
 	"db":        true,
 }
 
-// devSystemRoles は app_user.system_role の CHECK 制約（DbDesign.md 6.2）。
-var devSystemRoles = map[string]bool{"operator": true, "administrator": true}
+// devSystemRoles は app_user.system_role の CHECK 制約（DbDesign.md 6.2 / 6.35）。
+// **空はシステムロールなし**（一般の利用者。NULL で入る）。
+var devSystemRoles = map[string]bool{"": true, "pb_operator": true, "pb_administrator": true}
 
 // devData は deploy/dev/seed/dev-data.yaml の形（DbDesign.md 7.6.4）。
 //
@@ -418,7 +419,7 @@ func (d *devData) validate() error {
 			return fmt.Errorf("%s: display_name が空です", where)
 		}
 		if !devSystemRoles[u.SystemRole] {
-			return fmt.Errorf("%s: system_role は operator か administrator です（%q）", where, u.SystemRole)
+			return fmt.Errorf("%s: system_role は pb_operator か pb_administrator です。ロールなしなら書かない（%q）", where, u.SystemRole)
 		}
 	}
 
@@ -837,7 +838,7 @@ func seedUser(ctx context.Context, q gen.Querier, rec *audit.Recorder, u devUser
 	if err := q.CreateAppUser(ctx, gen.CreateAppUserParams{
 		ActorID:    actorID,
 		Email:      u.Email,
-		SystemRole: u.SystemRole,
+		SystemRole: pgtype.Text{String: u.SystemRole, Valid: u.SystemRole != ""},
 	}); err != nil {
 		return "", false, fmt.Errorf("app_user を作成できない（%s）: %w", u.Email, err)
 	}
@@ -1604,7 +1605,11 @@ func printDevAccounts(w io.Writer, data *devData) {
 	// 表示幅は端末側で2桁になるため列がずれる。行のほうは ASCII のみ。
 	fmt.Fprintln(w, "  メールアドレス / システムロール / プロジェクトでの役割")
 	for _, u := range data.Users {
-		fmt.Fprintf(w, "  %-22s %-14s %s\n", u.Email, u.SystemRole, projectRolesOf(u.Email, data.Projects))
+		role := u.SystemRole
+		if role == "" {
+			role = "-"
+		}
+		fmt.Fprintf(w, "  %-22s %-16s %s\n", u.Email, role, projectRolesOf(u.Email, data.Projects))
 	}
 }
 

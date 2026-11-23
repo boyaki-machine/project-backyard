@@ -591,8 +591,8 @@ CREATE TABLE app_user (
   actor_id          char(26) COLLATE "C" PRIMARY KEY REFERENCES actor(id) ON DELETE CASCADE,
   email             citext      NOT NULL UNIQUE,
   is_email_verified boolean     NOT NULL DEFAULT false,
-  system_role       text        NOT NULL DEFAULT 'operator'
-                                CHECK (system_role IN ('operator','administrator')),
+  system_role       text        CHECK (system_role IN ('pb_operator','pb_administrator')),
+                                -- NULL＝システムロールを持たない一般の利用者（既定）。0073 で変更（6.35）
   locale            text        NOT NULL DEFAULT 'ja',
   timezone          text        NOT NULL DEFAULT 'Asia/Tokyo',
   theme             text        NOT NULL DEFAULT 'system'
@@ -618,7 +618,8 @@ CREATE TABLE auth_provider (
   config               jsonb       NOT NULL DEFAULT '{}'::jsonb,
   secret_ref           text,
   is_jit_provisioning  boolean     NOT NULL DEFAULT false,
-  default_system_role  text        NOT NULL DEFAULT 'operator',
+  default_system_role  text        CHECK (default_system_role IN ('pb_operator','pb_administrator')),
+                                   -- NULL＝一般の利用者。0073 で変更（6.35）
   role_mapping         jsonb       NOT NULL DEFAULT '{}'::jsonb,
   allowed_domains      jsonb       NOT NULL DEFAULT '[]'::jsonb,
   created_at           timestamptz NOT NULL DEFAULT now(),
@@ -1448,9 +1449,8 @@ ON CONFLICT DO NOTHING;
 
 | ロール | `ticket.edit` | `ticket.reference.edit` |
 |---|---|---|
-| `administrator` | ✓ | ✓ |
+| `pb_administrator` | ✓ | ✓ |
 | `project_admin` | ✓ | ✓ |
-| `operator` | ✓ | ✓ |
 | `project_member` | ✓ | ✓ |
 | `project_viewer` | — | — |
 
@@ -1507,9 +1507,9 @@ ON CONFLICT DO NOTHING;
 
 **DoD は `body` の追加・編集・削除までで、`is_satisfied` は開けない**（`ApiDesign.md` 9.9）。**`pb_submit_result` が「盤面を動かさない」と決めた判断と正面からぶつかる**ためで、完了の判定は人が行う。
 
-`ticket.plan.edit` は依存・順序・段・親を外すこと・開始と終了予定・時間重複チェックとアンカーを変更する権限である（`ApiDesign.md` 9.4 / 9.5.2）。`administrator` と `project_admin` に配り、エージェントには発行時に追加できる。通常の編集や委任管理には使えない（`Design.md` 8.5.7）。
+`ticket.plan.edit` は依存・順序・段・親を外すこと・開始と終了予定・時間重複チェックとアンカーを変更する権限である（`ApiDesign.md` 9.4 / 9.5.2）。`pb_administrator` と `project_admin` に配り、エージェントには発行時に追加できる。通常の編集や委任管理には使えない（`Design.md` 8.5.7）。
 
-**0044 の `ticket.actual_point.edit` は実績ポイントと算出式の版だけを更新する追加権限である。** `project_admin` と `administrator` に配り、PM のエージェントは発行時にこの scope を選べる。通常の `ticket.self_edit` や `ticket.edit` だけでは書けない。2項目は対で更新し、DB の CHECK で非負値と `actual-v<番号>` の版を保証する。
+**0044 の `ticket.actual_point.edit` は実績ポイントと算出式の版だけを更新する追加権限である。** `project_admin` と `pb_administrator` に配り、PM のエージェントは発行時にこの scope を選べる。通常の `ticket.self_edit` や `ticket.edit` だけでは書けない。2項目は対で更新し、DB の CHECK で非負値と `actual-v<番号>` の版を保証する。
 
 **0044 は既存の reference コメント「実績 v0（たたき台）」の JSON から移す。** `method = actual-v0` と数値の `point` を採り、`point = null` は空欄のまま残す。stg で移行前に123件を確認し、114件が数値、9件が null だった。コメントは根拠として保持する。
 
@@ -2527,6 +2527,70 @@ ALTER TABLE work_session
 - **状態との組を CHECK にしない。** 終了や片付け（6章「共通作業記録」）が保留を解き忘れても、記録を閉じる操作を
   拒まない。解き忘れた `hold` は、終了した記録では意味を持たない
 
+## 6.35 システムロールの再編（0073）
+
+**システムロールを PB の運用を担う2つに作り直し、一般の利用者はシステムロールを持たない形にする**（`Design.md` 6.4.1・6.4.3）。
+それまでの `operator` は新規ユーザーの既定値で、実態は「一般の利用者」だった。
+
+```sql
+-- 0073_system_roles.sql
+-- +goose Up
+INSERT INTO permission (key, category, description, sort_order) VALUES
+  ('project.membership.manage', 'project', 'プロジェクトの所属の管理',           18),
+  ('user.role.assign',          'admin',   'システムロールの付与と管理者の保守',   75),
+  ('system.backup',             'admin',   'バックアップの書き出し',               76)
+ON CONFLICT (key) DO NOTHING;
+
+INSERT INTO role (key, scope, display_name, description, is_builtin, sort_order) VALUES
+  ('pb_operator',      'system', 'オペレータ',
+   'ユーザーの追加と保守・プロジェクトの作成と所属の管理・アーカイブ・監査ログの確認・バックアップの書き出しができます', true, 10),
+  ('pb_administrator', 'system', 'アドミニストレータ',
+   'システム設定・セキュリティを含め、PB のすべてを操作できます',                                                  true, 20);
+
+INSERT INTO role_permission (role_key, permission_key)
+SELECT 'pb_administrator', key FROM permission;
+
+INSERT INTO role_permission (role_key, permission_key)
+SELECT 'pb_operator', key FROM permission
+ WHERE key IN ('user.manage', 'project.create', 'project.archive', 'project.membership.manage',
+               'auditlog.view', 'system.backup');
+
+ALTER TABLE app_user DROP CONSTRAINT app_user_system_role_check;
+ALTER TABLE app_user ALTER COLUMN system_role DROP NOT NULL,
+                     ALTER COLUMN system_role DROP DEFAULT;
+UPDATE app_user
+   SET system_role = CASE system_role WHEN 'administrator' THEN 'pb_administrator' END;
+ALTER TABLE app_user ADD CONSTRAINT app_user_system_role_check
+  CHECK (system_role IN ('pb_operator', 'pb_administrator'));
+
+ALTER TABLE auth_provider ALTER COLUMN default_system_role DROP NOT NULL,
+                          ALTER COLUMN default_system_role DROP DEFAULT;
+UPDATE auth_provider
+   SET default_system_role = CASE default_system_role WHEN 'administrator' THEN 'pb_administrator' END;
+ALTER TABLE auth_provider ADD CONSTRAINT auth_provider_default_system_role_check
+  CHECK (default_system_role IN ('pb_operator', 'pb_administrator'));
+
+-- role_permission は CASCADE で消える。project_member はプロジェクトロールしか指さない
+DELETE FROM role WHERE key IN ('operator', 'administrator');
+
+-- 旧ロール名で計算したキャッシュを捨てる（Design.md 6.4.5）
+UPDATE access_token SET cached_permissions = NULL, permissions_cached_at = NULL;
+```
+
+- **`operator` は空（NULL）へ移す。** `operator` が持っていた閲覧系の権限（`project.view` `ticket.view` `doc.view` `agent.run` など）は、
+  プロジェクトの3ロールがすべて持つので、所属するプロジェクトでの権限は変わらない。所属しないプロジェクトには、もともと届かなかった
+- **`pb_operator` にプロジェクトの中身の権限を与えない**（`Design.md` 6.4.1）。持つのは外枠（作成・アーカイブ・所属の管理）と、
+  ユーザーの保守・監査ログ・バックアップの書き出しの6件である。**`project.delete` と取り込み（復元。`system.settings`）は持たない**
+- **`user.role.assign` は `user.manage` から切り出した昇格の口である。** システムロールの付与・変更と、管理者を対象にした保守を守る。
+  分けないと、`pb_operator` が自分を管理者に上げられる
+- **`project.membership.manage` はプロジェクトの所属の管理である。** システムロールの層で持てば全プロジェクトが対象になり、
+  `GET /projects` で全件が見える（`ApiDesign.md` 5.1）。プロジェクトロールにも渡せる形にしておく
+- **`system.backup` は `system.settings` から書き出しだけを切り出したもの**である。全データを上書きする取り込みは `system.settings` に残す
+- **キーを付け替えず、ロールの行を作り直す。** `role.key` は `role_permission` と `project_member` から参照されており、
+  `ON UPDATE` を持たない。新しい行を足して `app_user` を移し、古い行を消す
+- **ロールの表示名は変えない**（「オペレータ」「アドミニストレータ」）。キーの `pb_` は、プロジェクトロールの `project_` と対になる
+  名前空間であり、画面に出す語ではない
+
 # 7. 初期データ（0010）
 
 ## 7.1 認証プロバイダ
@@ -2588,13 +2652,15 @@ ON CONFLICT (key) DO UPDATE
 
 **`Design.md` 付録A の「`permission` カタログの粒度は28件で確定」は、0010 時点の件数である。** 0017 適用後は30件、0027 適用後は31件、0029 適用後は32件になる。
 
-**`project.delete`（0071）は `administrator` にだけ配る。** プロジェクトの物理削除（`ApiDesign.md` 5.6.1）であり、`project_admin` が持つ `project.archive` と分ける——アーカイブは解除で戻せるが、削除は戻せない。0071 適用後は38件になる。
+**`project.delete`（0071）は `administrator`（0073 以降は `pb_administrator`）にだけ配る。** プロジェクトの物理削除（`ApiDesign.md` 5.6.1）であり、`project_admin` が持つ `project.archive` と分ける——アーカイブは解除で戻せるが、削除は戻せない。0071 適用後は38件になる。
 
-**`tag.edit` / `sprint.manage` / `schedule_baseline.create`（0072）は `administrator` と `project_admin` に配る。** `project.edit` の内側から、PM を支援するエージェントに渡してよい操作だけを切り出したもの（タグの作成・変更、スプリントの作成・変更・開始・終了、当初計画の版の保存。`Design.md` 6.5）。**削除は `project.edit` のまま**。`project.edit` を持つロールには必ず一緒に配る——人の画面は `project.edit` で出し分けており、切り出した権限だけを持つロールを想定しない。0072 適用後は41件になる。
+**`tag.edit` / `sprint.manage` / `schedule_baseline.create`（0072）は `administrator`（0073 以降は `pb_administrator`）と `project_admin` に配る。** `project.edit` の内側から、PM を支援するエージェントに渡してよい操作だけを切り出したもの（タグの作成・変更、スプリントの作成・変更・開始・終了、当初計画の版の保存。`Design.md` 6.5）。**削除は `project.edit` のまま**。`project.edit` を持つロールには必ず一緒に配る——人の画面は `project.edit` で出し分けており、切り出した権限だけを持つロールを想定しない。0072 適用後は41件になる。
+
+**`project.membership.manage` / `user.role.assign` / `system.backup`（0073）はシステムロールの再編で足した**（6.35）。0073 適用後は44件になる。
 
 ## 7.3 ロールと権限の割り当て
 
-以下は 0010 の初期シードである。`operator` の書き込み権限は 0040 で剥奪する（6.20）。
+以下は 0010 の初期シードである。`operator` の書き込み権限は 0040 で剥奪し（6.20）、**システムロールの2つは 0073 で `pb_operator` / `pb_administrator` に作り直す**（6.35。`operator` の利用者はシステムロールなしへ移る）。
 
 ```sql
 INSERT INTO role (key, scope, display_name, description, is_builtin, sort_order) VALUES
@@ -2812,7 +2878,7 @@ $ pb admin create
   → アドミニストレータを作成しました（01K2F8QW3H7YRJ4M5N6P7Q8R9S）
 ```
 
-内部処理は `actor` → `app_user`（`system_role='administrator'`）→ `user_identity`（`provider_key='local'`）→ `local_credential` を1トランザクションで作成する。既に管理者が存在する場合は警告を出して確認を求める。
+内部処理は `actor` → `app_user`（`system_role='pb_administrator'`）→ `user_identity`（`provider_key='local'`）→ `local_credential` を1トランザクションで作成する。既に管理者が存在する場合は警告を出して確認を求める。
 
 ---
 
@@ -2862,30 +2928,30 @@ password: pbdev-password        # 全デモアカウント共通
 users:
   - email: admin@example.com
     display_name: 開発管理者
-    system_role: administrator
-  - email: pm@example.com
+    system_role: pb_administrator
+  - email: ops@example.com
+    display_name: 開発オペレータ
+    system_role: pb_operator
+  - email: pm@example.com          # system_role を書かない＝システムロールなし
     display_name: 開発PM
-    system_role: operator
   - email: member@example.com
     display_name: 開発メンバー
-    system_role: operator
   - email: viewer@example.com
     display_name: 開発閲覧者
-    system_role: operator
   # e2e の全件実行用（Development.md 8.8）。Playwright のワーカーごとに1人を使い、
   # アクターあたり 600回/分（ApiDesign.md 2.9）を分け合う。どのプロジェクトにも入れない。
   - email: e2e-admin-1@example.com
     display_name: e2e管理者1
-    system_role: administrator
+    system_role: pb_administrator
   - email: e2e-admin-2@example.com
     display_name: e2e管理者2
-    system_role: administrator
+    system_role: pb_administrator
   - email: e2e-admin-3@example.com
     display_name: e2e管理者3
-    system_role: administrator
+    system_role: pb_administrator
   - email: e2e-admin-4@example.com
     display_name: e2e管理者4
-    system_role: administrator
+    system_role: pb_administrator
 
 projects:
   - key: demo
@@ -2910,11 +2976,12 @@ projects:
 
 | アカウント | システムロール | `demo` での役割 | 確認できること |
 |---|---|---|---|
-| `admin@example.com` | administrator | — | 「管理」セクションが表示される。ユーザー管理・監査ログに入れる |
-| `pm@example.com` | operator | project_admin | 管理セクションが出ない。プロジェクト設定が触れる |
-| `member@example.com` | operator | project_member | プロジェクト設定が触れない |
-| `viewer@example.com` | operator | project_viewer | 閲覧のみ |
-| `e2e-admin-1`〜`4@example.com` | administrator | — | **e2e の全件実行用**（`Development.md` 8.8）。ワーカーごとに1人を使い、アクターあたりの上限（`ApiDesign.md` 2.9）を分け合う |
+| `admin@example.com` | pb_administrator | — | 「管理」セクションがすべて表示される。ユーザー管理・監査ログ・アプリケーション設定に入れる |
+| `ops@example.com` | pb_operator | — | 管理セクションにユーザー管理と監査ログだけが出る。プロジェクト一覧に全件が並ぶが、`demo` の中身は開けない（アーカイブはできる） |
+| `pm@example.com` | （なし） | project_admin | 管理セクションが出ない。プロジェクト設定が触れる |
+| `member@example.com` | （なし） | project_member | プロジェクト設定が触れない |
+| `viewer@example.com` | （なし） | project_viewer | 閲覧のみ |
+| `e2e-admin-1`〜`4@example.com` | pb_administrator | — | **e2e の全件実行用**（`Development.md` 8.8）。ワーカーごとに1人を使い、アクターあたりの上限（`ApiDesign.md` 2.9）を分け合う |
 
 **プロジェクトロールのUIは構想だが、`project_member` テーブルは存在し `GET /me` の `projects[].role` に反映される**（`ApiDesign.md` 4.1）。したがってメニューの権限による出し分けの検証にそのまま使える。
 
@@ -3177,13 +3244,12 @@ ON CONFLICT DO NOTHING;
 
 | ロール | `doc.view` | `doc.edit` |
 |---|---|---|
-| `administrator` | ✓ | ✓ |
+| `pb_administrator` | ✓ | ✓ |
 | `project_admin` | ✓ | ✓ |
-| `operator` | ✓ | **—** |
 | `project_member` | ✓ | **—** |
 | `project_viewer` | ✓ | — |
 
-**`doc.edit` を `operator` と `project_member` に与えない。** 理由は2つある。
+**`doc.edit` を `project_member` に与えない**（0017 の時点では `operator` にも与えなかった。0073 で `operator` は廃止。6.35）。理由は2つある。
 
 ひとつは `Requirements.md` 10.6.2 との整合である。**憲章は全参加者を縛る**ので、更新できる人を絞る。編集そのものは「PM が自分のエージェントに指示して行う」形を想定している（同 10.7.5）。
 
@@ -3527,7 +3593,7 @@ ON CONFLICT DO NOTHING;
 
 **`project_viewer` にも与える。** `Requirements.md` 10.9.1 の系統B が発行の用途に「実装用＝write可／**閲覧用＝read only**」を挙げており、読むだけのエージェントも走る必要がある。何を読み書きできるかは `agent.run` ではなく、トークンのスコープと個々のツールの必要権限（`Design.md` 8.2）が決める。
 
-`app_user.system_role` は `operator` か `administrator` のいずれかであり（6.2 の CHECK）、`operator` に与えた時点で全利用者がこのキーを持つ。0040 でも `operator` の `agent.run` は維持する。MCP への接続を許し、個々の読み書きは別の権限とトークンスコープで制限する。
+0019 の時点の `app_user.system_role` は `operator` か `administrator` のいずれかであり、`operator` に与えた時点で全利用者がこのキーを持った。**0073 で `operator` を廃止してからは、プロジェクトの3ロールが持つことで同じ範囲になる**（所属しないプロジェクトには、もともと届かない。6.35）。MCP への接続を許し、個々の読み書きは別の権限とトークンスコープで制限する。
 
 `agent.register` / `agent.token.issue` の割り当ては**変えない**。登録とトークン発行は本人の操作（`ApiDesign.md` 4.5）であり、`/me/tokens` と同じく権限キーを要求しないためである。この2つは**他人のエージェントを管理する側**の権限として `project_admin` に残る。
 

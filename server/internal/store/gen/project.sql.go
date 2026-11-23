@@ -436,14 +436,14 @@ LIMIT $4 OFFSET $3
 `
 
 type ListProjectsParams struct {
-	Sort            string
-	SortOrder       string
-	PageOffset      int32
-	PageLimit       int32
-	ActorID         string
-	IsAdministrator bool
-	StatusFilter    string
-	OnlyProjectID   pgtype.Text
+	Sort          string
+	SortOrder     string
+	PageOffset    int32
+	PageLimit     int32
+	ActorID       string
+	SeeAll        bool
+	StatusFilter  string
+	OnlyProjectID pgtype.Text
 }
 
 type ListProjectsRow struct {
@@ -463,9 +463,9 @@ type ListProjectsRow struct {
 // ListProjects は GET /projects の1ページ分を返す。
 //
 // **可視範囲**：自分がメンバーであるプロジェクトのみ。ただし
-// アドミニストレータは全件（5.1）。判定は @is_administrator で受け取る。
-// 「project.view を持つか」では絞らない。オペレータもシステムロールとして
-// project.view を持つため、それでは全件が見えてしまう（手順6a の判断）。
+// システムロールの層で project.membership.manage を持つ人（pb_operator /
+// pb_administrator）は全件（5.1）。判定は呼び出し側が権限から求め、@see_all で受け取る。
+// 役割の名前では判定しない（Design.md 6.4.5）。
 //
 // **件数と進捗を一覧に含める**（5.1）。プロジェクトごとに問い合わせる N+1 を
 // 避けるためであり、LATERAL の集約1回で ticket_count / closed_count を得る。
@@ -490,7 +490,7 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]L
 		arg.PageOffset,
 		arg.PageLimit,
 		arg.ActorID,
-		arg.IsAdministrator,
+		arg.SeeAll,
 		arg.StatusFilter,
 		arg.OnlyProjectID,
 	)
@@ -711,10 +711,10 @@ WHERE (pm.actor_id IS NOT NULL OR $2::boolean)
 `
 
 type SummarizeProjectsParams struct {
-	ActorID         string
-	IsAdministrator bool
-	StatusFilter    string
-	OnlyProjectID   pgtype.Text
+	ActorID       string
+	SeeAll        bool
+	StatusFilter  string
+	OnlyProjectID pgtype.Text
 }
 
 type SummarizeProjectsRow struct {
@@ -732,7 +732,7 @@ type SummarizeProjectsRow struct {
 func (q *Queries) SummarizeProjects(ctx context.Context, arg SummarizeProjectsParams) (SummarizeProjectsRow, error) {
 	row := q.db.QueryRow(ctx, summarizeProjects,
 		arg.ActorID,
-		arg.IsAdministrator,
+		arg.SeeAll,
 		arg.StatusFilter,
 		arg.OnlyProjectID,
 	)

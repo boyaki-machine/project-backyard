@@ -56,7 +56,7 @@ func TestMeTokensIntegration(t *testing.T) {
 		t.Helper()
 		id := ulidgen.New()
 		email := "tok-" + label + "-" + uniq + "@example.com"
-		seedUserWithRole(t, ctx, pool, q, id, email, auth.SystemRoleOperator)
+		seedUserWithRole(t, ctx, pool, q, id, email, auth.SystemRoleNone)
 		return id, email
 	}
 

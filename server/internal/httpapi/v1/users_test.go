@@ -274,12 +274,30 @@ func TestLikePattern(t *testing.T) {
 
 func postUser(t *testing.T, q *fakeQuerier, body string) (*httptest.ResponseRecorder, *fakeTxRunner) {
 	t.Helper()
+	return postUserAs(t, q, body, adminPrincipal())
+}
+
+// postUserAs は呼び出し元を指定して POST する。system_role の指定には
+// user.role.assign が要るため（ApiDesign.md 6.2）、誰が呼ぶかで結果が変わる。
+func postUserAs(t *testing.T, q *fakeQuerier, body string, p *auth.Principal) (*httptest.ResponseRecorder, *fakeTxRunner) {
+	t.Helper()
+	if q.permissions == nil {
+		q.permissions = newFake(t).permissions
+	}
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
+	r = r.WithContext(auth.NewPrincipalContext(r.Context(), p))
 	rec := httptest.NewRecorder()
 	h, tx := newUserHandler(q)
 	h.createUser(rec, r)
 	return rec, tx
+}
+
+// operatorPrincipal は user.manage を持つが user.role.assign を持たないオペレータ。
+func operatorPrincipal() *auth.Principal {
+	p := adminPrincipal()
+	p.SystemRole = auth.SystemRoleOperator
+	return p
 }
 
 func TestCreateUserGeneratesPassword(t *testing.T) {
@@ -323,9 +341,12 @@ func TestCreateUserGeneratesPassword(t *testing.T) {
 	if !cred.MustChange {
 		t.Errorf("must_change = false, want true（省略時の既定）")
 	}
-	// 省略時の system_role は operator（6.2）。
-	if q.createdUsers[0].SystemRole != "operator" {
-		t.Errorf("system_role = %q, want operator", q.createdUsers[0].SystemRole)
+	// 省略時の system_role は NULL（システムロールなし。6.2）。
+	if q.createdUsers[0].SystemRole.Valid {
+		t.Errorf("system_role = %q, want NULL", q.createdUsers[0].SystemRole.String)
+	}
+	if v, ok := body["system_role"]; !ok || v != nil {
+		t.Errorf("応答の system_role = %v（present=%v）, want null", v, ok)
 	}
 	// user_identity.subject は app_user.email と同じ文字列（DbDesign.md 6.2）。
 	if q.createdIdents[0].Subject != q.createdUsers[0].Email {
@@ -349,10 +370,29 @@ func TestCreateUserGeneratesPassword(t *testing.T) {
 	}
 }
 
+// **オペレータはシステムロールを付けてユーザーを作れない**（ApiDesign.md 6.2）。
+// 付けずに作ることはできる。
+func TestCreateUserSystemRoleRequiresRoleAssign(t *testing.T) {
+	q := &fakeQuerier{}
+	rec, _ := postUserAs(t, q, `{"display_name":"昇格","email":"up@example.com","system_role":"pb_administrator"}`, operatorPrincipal())
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("状態コード = %d, want 403 (%s)", rec.Code, rec.Body.String())
+	}
+	if len(q.createdUsers) != 0 {
+		t.Errorf("拒んだのに作っている")
+	}
+
+	q = &fakeQuerier{}
+	rec, _ = postUserAs(t, q, `{"display_name":"一般","email":"plain@example.com"}`, operatorPrincipal())
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("ロールなしの作成: 状態コード = %d, want 201 (%s)", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCreateUserManualPassword(t *testing.T) {
 	q := &fakeQuerier{}
 	rec, _ := postUser(t, q, `{"display_name":"佐藤 花子","email":"sato@example.com",
-		"system_role":"administrator","password_mode":"manual",
+		"system_role":"pb_administrator","password_mode":"manual",
 		"password":"correct-horse-battery","must_change_password":false}`)
 
 	if rec.Code != http.StatusCreated {
@@ -368,8 +408,8 @@ func TestCreateUserManualPassword(t *testing.T) {
 	if v != nil {
 		t.Errorf("generated_password = %v, want null（manual）", v)
 	}
-	if body["system_role"] != "administrator" {
-		t.Errorf("system_role = %v, want administrator", body["system_role"])
+	if body["system_role"] != "pb_administrator" {
+		t.Errorf("system_role = %v, want pb_administrator", body["system_role"])
 	}
 	if q.createdCreds[0].MustChange {
 		t.Errorf("must_change = true, want false（明示的に false を送った）")

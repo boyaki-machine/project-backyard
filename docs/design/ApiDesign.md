@@ -413,7 +413,7 @@ GET /healthcheck
     "kind": "user",
     "display_name": "田中",
     "email": "tanaka@example.com",
-    "system_role": "administrator",
+    "system_role": "pb_administrator",
     "locale": "ja",
     "timezone": "Asia/Tokyo",
     "theme": "dark",
@@ -1040,7 +1040,7 @@ doc.edit  ticket.actual_point.edit  delegation.evaluate  ticket.plan.edit
 tag.edit  sprint.manage  schedule_baseline.create               ← 任意の追加
 ```
 
-**追加の権限は、所有者がエージェントのプロジェクトで持つものだけを受ける**（pb-384）。持たないものを含めると `422`（`details[].field = "scopes"`、`code = "not_owned"`）で、トークンは発行せず、既存のトークンも失効させない。所有者の権限は 6.4.1 の式（システムロール ∪ プロジェクトロール。呼び出し元のトークンのスコープとの積）で求める。**実効権限は所有者との積なので、持たない権限を足しても効かない**が、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。追加の7件はいずれも `administrator` と `project_admin` だけが持つので、**一般メンバー配下のエージェントには割り当てられない**（`Design.md` 6.5）。**既定の11件は問わない**——積で効く範囲が所有者に合わせて決まるのが既定の役目である。
+**追加の権限は、所有者がエージェントのプロジェクトで持つものだけを受ける**（pb-384）。持たないものを含めると `422`（`details[].field = "scopes"`、`code = "not_owned"`）で、トークンは発行せず、既存のトークンも失効させない。所有者の権限は 6.4.1 の式（システムロール ∪ プロジェクトロール。呼び出し元のトークンのスコープとの積）で求める。**実効権限は所有者との積なので、持たない権限を足しても効かない**が、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。追加の7件はいずれも `pb_administrator` と `project_admin` だけが持つので、**一般メンバー配下のエージェントには割り当てられない**（`Design.md` 6.5）。**既定の11件は問わない**——積で効く範囲が所有者に合わせて決まるのが既定の役目である。
 
 **`comment.edit_own` も既定に入れる**（pb-375）。`pb_update_note`（自分のコメントを直す）が要求する権限で、**書いた本人が誤記を直すのは付く相手で変わらない**。他人のコメントには届かない——「自分が書いたものか」は 9.8 の PATCH が行を読んで判定する。
 
@@ -1944,7 +1944,11 @@ GET /api/v1/me/notifications?filter=unread&page=1&per_page=25
 
 ## 5.1 `GET /api/v1/projects`
 
-**必要権限**：`project.view`（自分がメンバーであるプロジェクトのみ返る。管理者は全件）
+**必要権限**：なし（認証済みであればよい）。**返るのは自分が所属するプロジェクトだけで、システムロールの層で `project.membership.manage` を持つ人（`pb_operator` / `pb_administrator`）には全件が返る**
+
+**`project.view` を要求しない。** システムロールを持たない一般の利用者は、システムロールの層に権限を1つも持たないためである（`Design.md` 6.4.1）。見える範囲は所属で絞るので、権限で入口を閉じる意味が無い。
+
+**全件が見える人にも、所属しないプロジェクトの中身は見えない。** 一覧に出るのは名前・説明・状態・件数と進捗であり、チケットと文書は個別の口（5.4 以降）が `404` で拒む（`Design.md` 6.4.5）。所属しない行の `my_role` は `null` である。
 
 ```
 GET /api/v1/projects?status=active&sort=updated_at&order=desc&page=1&per_page=25
@@ -2108,6 +2112,8 @@ GET /api/v1/projects/check-key?key=my-app
 
 **必要権限**：`project.archive`
 
+**所属しない `pb_operator` も届く**——システムロールの層で `project.archive` を持つためである（`Design.md` 6.4.5）。画面の入口はプロジェクト一覧の行にある（`GuiDesign.md` 5.2）。
+
 `status` を切り替える。**物理削除は 5.6.1 の別の口であり、アーカイブを経てからでないと消せない。**
 
 | | archive | unarchive |
@@ -2127,7 +2133,7 @@ GET /api/v1/projects/check-key?key=my-app
 
 ### 5.6.1 `DELETE /api/v1/projects/:key`
 
-**必要権限**：`project.delete`（**`administrator` だけが持つ**。`DbDesign.md` 7.2）
+**必要権限**：`project.delete`（**`pb_administrator` だけが持つ**。`DbDesign.md` 7.2）
 
 プロジェクトを物理削除する。**取り消せない。** チケット・コメント・文書・スプリント・タグ・暦・
 作業記録・通知・委任など、プロジェクトに属する行はすべて消える。
@@ -2411,7 +2417,15 @@ GET /api/v1/projects/:key/agent-setup.zip?client=claude_code&client=codex
 
 # 6. ユーザー管理API
 
-すべて **アドミニストレータ専用**（`user.manage`）。`GuiDesign.md` 5.6 に対応する。
+**必要権限は `user.manage`**（`pb_operator` と `pb_administrator` が持つ）。`GuiDesign.md` 5.6 に対応する。次の3つは別の権限を要する。
+
+| 操作 | 必要権限 | 理由 |
+|---|---|---|
+| システムロールの変更（6.4.1） | `user.role.assign` | 昇格の口。`pb_operator` が自分や他人を管理者に上げられないようにする |
+| **管理者（`pb_administrator`）を対象にしたユーザー個別の書き込み**（6.4・6.5・6.6・6.7・6.9・6.10） | `user.manage` ＋ `user.role.assign` | 管理者のパスワードや第2要素を作り替えられれば、その管理者としてログインできる。無ければ `403 forbidden` |
+| プロジェクトの所属（6.8） | `project.membership.manage` | 後でプロジェクトのロールにも渡せるよう、ユーザー管理と分ける |
+
+**2行目はルート定義に宣言するミドルウェアが判定する**（`RequireUserMaintainable`。`Design.md` 6.4.4）。対象の `{id}` を引き、`pb_administrator` なら `user.role.assign` を求める。**読む口（6.1・6.3）は対象を問わない。** 監査ログ（6.11）は `auditlog.view` で守る。
 
 ## 6.1 `GET /api/v1/admin/users`
 
@@ -2423,7 +2437,7 @@ GET /api/v1/admin/users?kind=all&is_active=all&sort=display_name&order=asc&page=
 |---|---|---|
 | `kind` | `all` | `user` / `agent` / `all`。`GuiDesign.md` 5.6 は人間とエージェントを同一一覧に並べる。**`kind='system'` の actor は返さない**（`DbDesign.md` 6.2 の3種目。利用者が管理する対象ではない） |
 | `is_active` | `all` | `true` / `false` / `all`。**真偽値ではなく3値の文字列**として扱う（未指定と `false` を区別するため） |
-| `q` | — | 表示名・メール・**ロールの表示名**の部分一致。ロールは `role.display_name`（`DbDesign.md` 7.3 のシード。「アドミニストレータ」「オペレータ」）と比べる——**画面に出ている文字列で探せることが目的**なので、画面に出ないキー（`administrator`）は対象にしない。**`%` と `_` はサーバ側でエスケープするため、ワイルドカードとしては働かない** |
+| `q` | — | 表示名・メール・**ロールの表示名**の部分一致。ロールは `role.display_name`（`DbDesign.md` 7.3 のシード。「アドミニストレータ」「オペレータ」）と比べる——**画面に出ている文字列で探せることが目的**なので、画面に出ないキー（`pb_administrator`）は対象にしない。**`%` と `_` はサーバ側でエスケープするため、ワイルドカードとしては働かない** |
 | `sort` | `display_name` | `display_name` / `email` / `system_role` / `is_active` / `last_login_at` / `created_at` |
 | `order` | `asc` | `asc` / `desc`（2.6 の共通仕様）。**名簿は昇順で読むため、`GET /projects` の既定（`desc`）とは違う** |
 
@@ -2431,7 +2445,7 @@ GET /api/v1/admin/users?kind=all&is_active=all&sort=display_name&order=asc&page=
 {
   "items": [
     { "id": "01K2...", "kind": "user", "display_name": "田中",
-      "email": "tanaka@example.com", "system_role": "administrator",
+      "email": "tanaka@example.com", "system_role": "pb_administrator",
       "is_active": true, "last_login_at": 1786438992000,
       "project_count": 3, "created_at": 1782864000000 },
     { "id": "01K2...", "kind": "agent", "display_name": "claude-code (my-app)",
@@ -2448,7 +2462,7 @@ GET /api/v1/admin/users?kind=all&is_active=all&sort=display_name&order=asc&page=
 
 **`kind` によって意味を持たないフィールドは `null` を返し、フィールド自体を省略しない。** フロントの分岐を単純にするため。
 
-**`sort=system_role` は `role.sort_order` で並べる**（`DbDesign.md` 7.3 のシード。オペレータ 10 → アドミニストレータ 20）。表示名の五十音順ではない——シードが意図して序列を持っており、カスタムロール（構想）が増えたときに表示名順では意味のない並びになるため。**`system_role` を持たない行（エージェント）は昇順・降順とも末尾に置く**（`NULLS LAST`）。ロールを持たない行が先頭に来ると、ロールで並べた意味が薄れる。
+**`sort=system_role` は `role.sort_order` で並べる**（`DbDesign.md` 7.3 のシード。オペレータ 10 → アドミニストレータ 20）。表示名の五十音順ではない——シードが意図して序列を持っており、カスタムロール（構想）が増えたときに表示名順では意味のない並びになるため。**`system_role` を持たない行（システムロールなしの利用者とエージェント）は昇順・降順とも末尾に置く**（`NULLS LAST`）。ロールを持たない行が先頭に来ると、ロールで並べた意味が薄れる。
 
 **`sort=is_active` の昇順は無効が先**（`false < true`）。状態で並べ替える動機は「無効な利用者を探す」ことが多いため、そのままにしている。
 
@@ -2466,7 +2480,7 @@ GET /api/v1/admin/users?kind=all&is_active=all&sort=display_name&order=asc&page=
 {
   "display_name": "山田 太郎",
   "email": "yamada@example.com",
-  "system_role": "operator",
+  "system_role": null,
   "password_mode": "generate",
   "password": null,
   "must_change_password": true
@@ -2477,7 +2491,7 @@ GET /api/v1/admin/users?kind=all&is_active=all&sort=display_name&order=asc&page=
 |---|---|
 | `display_name` | 必須。1〜60文字（`actor.display_name` の CHECK 制約と同じ。前後の空白は落とす） |
 | `email` | 必須。形式検証＋未使用（`409 conflict` / `already_exists`）。**254文字以内**（RFC 5321 4.5.3.1.3）。**表示名付き（`山田 <a@example.com>`）は受け付けない** |
-| `system_role` | `operator` / `administrator`。既定 `operator` |
+| `system_role` | `pb_operator` / `pb_administrator` / `null`。**既定 `null`**（システムロールなし）。**`null` 以外を指定するには `user.role.assign` が要る**——無ければ `403 forbidden`。本文の値で決まる判定なので、ここだけはハンドラが行う（`Design.md` 6.4.4） |
 | `password_mode` | `generate` / `manual`。**既定 `generate`**（`GuiDesign.md` 5.6.1 の初期選択） |
 | `password` | `manual` のとき必須。12文字以上。**`generate` のときに送られても無視する**（モードを切り替えるフォームが前の入力を残したまま送るのは自然な作りであり、それを誤りとして弾くと画面側が余計な制御を持つ） |
 | `must_change_password` | **既定 `true`**（`GuiDesign.md` 5.6.1 のチェックボックスが既定でオン）。管理者が決めたパスワードを本人が使い続ける状態を既定にしない |
@@ -2486,7 +2500,7 @@ GET /api/v1/admin/users?kind=all&is_active=all&sort=display_name&order=asc&page=
 // 201 Created — generated_password は「この応答でのみ」返る
 {
   "id": "01K2...", "kind": "user", "display_name": "山田 太郎",
-  "email": "yamada@example.com", "system_role": "operator", "is_active": true,
+  "email": "yamada@example.com", "system_role": null, "is_active": true,
   "generated_password": "quiet-harbor-4172-mint"
 }
 ```
@@ -2518,7 +2532,7 @@ GET /api/v1/admin/users?kind=all&is_active=all&sort=display_name&order=asc&page=
 ```json
 {
   "id": "01K2...", "kind": "user", "display_name": "山田 太郎",
-  "email": "yamada@example.com", "system_role": "operator",
+  "email": "yamada@example.com", "system_role": null,
   "is_active": true, "last_login_at": "...", "created_at": "...", "version": 2,
 
   "identities": [
@@ -2550,20 +2564,41 @@ GET /api/v1/admin/users?kind=all&is_active=all&sort=display_name&order=asc&page=
 
 ## 6.4 `PATCH /api/v1/admin/users/:id`
 
-変更可能：`display_name` `email` `system_role` `is_active`
+変更可能：`display_name` `email` `is_active`
+
+**`system_role` は受け付けない**（送られたら `422 validation_failed`）。変更は 6.4.1 の口で行う——必要権限が違うためである。
 
 `If-Match` による楽観ロック。
 
 | ガード | 応答 |
 |---|---|
-| 自分自身の `system_role` 変更 | `409 self_modification_forbidden` |
+| 対象が `pb_administrator` で、呼び出し元が `user.role.assign` を持たない | `403 forbidden`（6章の前書き） |
 | 自分自身の `is_active: false` | `409 self_modification_forbidden` |
-| 最後の有効なアドミニストレータの降格・無効化 | `409 last_administrator` |
+| 最後の有効なアドミニストレータの無効化 | `409 last_administrator` |
 | `email` 重複 | `409 already_exists` |
 
-**この3つのガードをAPI側に置くことが重要である。** UIだけで防ぐと、直接APIを叩いた場合に**誰もログインできないインスタンス**が生まれうる。
+**これらのガードをAPI側に置くことが重要である。** UIだけで防ぐと、直接APIを叩いた場合に**誰もログインできないインスタンス**が生まれうる。
 
-`system_role` 変更時は当該ユーザーの権限キャッシュを無効化する（`Design.md` 6.4.5）。
+**無効化は権限キャッシュを捨てなくても効く**——認証が毎回 `actor.is_active` を見るためである。
+
+### 6.4.1 `PUT /api/v1/admin/users/:id/system-role`
+
+**必要権限**：`user.role.assign`（`pb_administrator` だけが持つ）
+
+```json
+{ "system_role": "pb_operator" }
+```
+
+`system_role` は `pb_operator` / `pb_administrator` / `null`（システムロールを外す）。**キーは必須**で、省略は `422`。
+`If-Match` による楽観ロック（6.4 と同じ `version`）。応答は 6.4 と同じ `200`。
+
+| ガード | 応答 |
+|---|---|
+| 自分自身 | `409 self_modification_forbidden` |
+| 最後の有効なアドミニストレータの降格 | `409 last_administrator` |
+| 対象がエージェント | `404 not_found`（`app_user` を持たない） |
+
+**値が変わらなければ何も書かずに `200` を返す。** 変わったときは `version` を +1 し、当該ユーザーの権限キャッシュを無効化して（`Design.md` 6.4.5）、`audit_log` に `role.change`（`detail.system_role` に変更前後）を記録する。
 
 **`email` を変更したときは、同じトランザクションで `user_identity.subject` も更新する**（`provider_key='local'` の行のみ）。ログインは `user_identity` を `(provider_key='local', subject=app_user.email)` で引き当てるため（`Design.md` 6.2.1 手順2〜3）、`app_user.email` だけを変えると**当人がログインできなくなる**。OIDC/SAML の `subject` は IdP が払い出す識別子であり（`DbDesign.md` 6.2）、メールとは無関係に不変であるべきなので対象にしない。
 
@@ -2595,11 +2630,12 @@ FK の向きは `agent.actor_id → actor(id)` なので、**エージェント�
 
 | ガード | 応答 |
 |---|---|
+| 対象が `pb_administrator` で、呼び出し元が `user.role.assign` を持たない | `403 forbidden`（6章の前書き） |
 | 自分自身 | `409 self_modification_forbidden` |
 | 最後の有効なアドミニストレータ | `409 last_administrator` |
 | 有効な `task_lease` を保持中（**構想**） | `409 conflict` |
 
-**「最後の有効なアドミニストレータ」は 6.4 と同じ数え方をする**——`system_role='administrator'` かつ `actor.is_active` の人数で判定する。無効なアドミニストレータは認証を通れないため、管理者として「残っている」ことにならない。
+**「最後の有効なアドミニストレータ」は 6.4 と同じ数え方をする**——`system_role='pb_administrator'` かつ `actor.is_active` の人数で判定する。無効なアドミニストレータは認証を通れないため、管理者として「残っている」ことにならない。
 
 削除前に `audit_log` へ `user.delete` を記録し、`detail` に削除時点の表示名・メールを保存する。**削除後に「誰を消したか」を追えなくなることを防ぐ。**
 
@@ -2657,14 +2693,16 @@ PUT    /api/v1/admin/users/:id/memberships/:project_key   { "role": "project_adm
 DELETE /api/v1/admin/users/:id/memberships/:project_key
 ```
 
-`PUT` は追加と変更を兼ねる（冪等）。`GuiDesign.md` 5.6.2 の「プロジェクトごとの権限」ブロックと、5.9.2 のメンバータブから使用する。後者も必要権限は `user.manage` であり、プロジェクト管理者への権限拡張はしない。
+**必要権限**：`project.membership.manage`（システムロールの層。`pb_operator` と `pb_administrator` が持つ）
+
+`PUT` は追加と変更を兼ねる（冪等）。`GuiDesign.md` 5.6.2 の「プロジェクトごとの権限」ブロックと、5.9.2 のメンバータブから使用する。**所属の付与は `pb_operator` の日々の保守に入る**（PM の指定を含む）。プロジェクト管理者への権限拡張は、まだしない。
 
 プロジェクト側からも同じ操作ができるよう、`POST /api/v1/projects/:key/members` を追加する（未実装）。**同一の状態を2経路で変更することになるため、内部実装は共通の1関数に集約する。**
 
 
 ## 6.9 `POST /api/v1/admin/users/:id/mfa/reset`
 
-**必要権限**：`user.manage`
+**必要権限**：`user.manage`（対象が `pb_administrator` なら `user.role.assign` も。6章の前書き）
 
 対象ユーザーの**第2要素をすべて外す**（認証器・リカバリコード・未消費の挑戦）。`204`。
 **冪等**であり、1件も登録が無くても `204` を返す。
@@ -2691,7 +2729,7 @@ DELETE /api/v1/admin/users/:id/memberships/:project_key
 
 ## 6.10 `POST /api/v1/admin/users/:id/passkeys/reset`
 
-**必要権限**：`user.manage`
+**必要権限**：`user.manage`（対象が `pb_administrator` なら `user.role.assign` も。6章の前書き）
 
 対象ユーザーの**パスキーをすべて消す**（未消費の登録の挑戦も）。`204`。
 **冪等**であり、1件も無くても `204` を返す。
@@ -2735,16 +2773,16 @@ CSVは同じ絞り込みに一致する**全件**を同じ順序で返す。`pag
 | 要求 | 返すもの | 必要権限 |
 |---|---|---|
 | `?scope=project` | `scope='project'` の3件 | **不要**（認証済みであればよい） |
-| `?scope=system` | `scope='system'` の2件 | `user.manage` |
+| `?scope=system` | `scope='system'` の2件（`pb_operator` / `pb_administrator`） | `user.manage` |
 | 未指定 | 全5件 | `user.manage` |
 
 ```json
 {
   "items": [
-    { "key": "operator", "scope": "system", "display_name": "オペレータ",
+    { "key": "pb_operator", "scope": "system", "display_name": "オペレータ",
       "is_builtin": true, "sort_order": 10,
-      "permissions": ["project.view", "ticket.view", "ticket.create", "..."] },
-    { "key": "administrator", "scope": "system", "display_name": "アドミニストレータ",
+      "permissions": ["project.create", "project.archive", "project.membership.manage", "..."] },
+    { "key": "pb_administrator", "scope": "system", "display_name": "アドミニストレータ",
       "is_builtin": true, "sort_order": 20, "permissions": ["..."] }
   ]
 }
@@ -5170,7 +5208,7 @@ GET           /api/v1/projects/:key/docs/*path/_revisions/:no
 | `GET` | `doc.view` |
 | `POST` / `PATCH` / `DELETE` | **`doc.edit`** |
 
-**`doc.edit` は `operator` と `project_member` が持たない**（`DbDesign.md` 8.1.4）。憲章は
+**`doc.edit` は `project_member` と `project_viewer` が持たない**（`DbDesign.md` 8.1.4）。憲章は
 全参加者を縛るため、更新できる人を絞る。**「その操作ができない人」が実在しない
 という問題（`Design.md` 付録A）に対する、最初の実例でもある。**
 
@@ -5441,7 +5479,7 @@ GET /api/v1/projects/my-app/docs/rules/_revisions/2
 
 **11.10 は DB の接続状態と統計を返す**。設定ではなく**状態**であり、変更の口を持たない。
 
-**必要権限はいずれも `system.settings`。** この権限は `DbDesign.md` 7.2 のシードにある。
+**必要権限は、書き出し（11.11 の `system.backup`）を除いて `system.settings`。** この権限は `DbDesign.md` 7.2 のシードにある。
 
 ## 11.1 `GET /api/v1/admin/settings`
 
@@ -5969,7 +6007,9 @@ pb-cert-pb.example.com.zip
 
 ## 11.11 `GET /api/v1/admin/backup.tar.gz`
 
-**必要権限**：`system.settings`
+**必要権限**：`system.backup`（`pb_operator` と `pb_administrator` が持つ。11章のほかの口と違い `system.settings` ではない）
+
+**書き出しだけを `system.settings` から切り出す。** 書き出しは読むだけで、日々の保守（`pb_operator`）に入る。全データを上書きする取り込み（11.12）は `system.settings` に残す。
 
 **PB 全体を1つの書庫に書き出して返す**（形式は `DbDesign.md` 9.1.1、画面は `GuiDesign.md` 5.12.2）。
 

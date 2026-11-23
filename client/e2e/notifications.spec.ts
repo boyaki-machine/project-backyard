@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 const session = {
   actor: {
     id: '01K00000000000000000000000', kind: 'user', display_name: '田中',
-    email: 'tanaka@example.com', system_role: 'operator', locale: 'ja',
+    email: 'tanaka@example.com', system_role: null, locale: 'ja',
     timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false,
   },
   permissions: ['project.view'], projects: [], expires_at: 4070908800000,

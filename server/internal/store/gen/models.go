@@ -153,7 +153,7 @@ type AppUser struct {
 	ActorID         string
 	Email           string
 	IsEmailVerified bool
-	SystemRole      string
+	SystemRole      pgtype.Text
 	Locale          string
 	Timezone        string
 	Theme           string
@@ -224,7 +224,7 @@ type AuthProvider struct {
 	Config            []byte
 	SecretRef         pgtype.Text
 	IsJitProvisioning bool
-	DefaultSystemRole string
+	DefaultSystemRole pgtype.Text
 	RoleMapping       []byte
 	AllowedDomains    []byte
 	CreatedAt         time.Time

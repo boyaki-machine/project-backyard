@@ -115,7 +115,7 @@ async function mockApi(page: Page, o: Opts = {}) {
       return reply(route, {
         actor: {
           id: '01K00000000000000000000000', kind: 'user', display_name: '検証 太郎', email: 'e2e@example.com',
-          system_role: 'administrator', locale: 'ja', timezone: o.timezone ?? 'Asia/Tokyo', theme: o.theme ?? 'light',
+          system_role: 'pb_administrator', locale: 'ja', timezone: o.timezone ?? 'Asia/Tokyo', theme: o.theme ?? 'light',
           hue: 'blue', must_change_password: false,
         },
         permissions: [],

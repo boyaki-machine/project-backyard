@@ -51,7 +51,9 @@ func TestAdminUsersIntegration(t *testing.T) {
 	seedUserWithRole(t, ctx, pool, q, adminID, adminEmail, auth.SystemRoleAdministrator)
 	operatorID := ulidgen.New()
 	operatorEmail := "usr-op-" + operatorID + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleNone) // 一般の利用者
+	opsID := ulidgen.New()
+	seedUserWithRole(t, ctx, pool, q, opsID, "usr-ops-"+opsID+"@example.com", auth.SystemRoleOperator)
 
 	adminSession := loginAs(t, r, adminEmail)
 	operatorSession := loginAs(t, r, operatorEmail)
@@ -80,9 +82,9 @@ func TestAdminUsersIntegration(t *testing.T) {
 			t.Fatalf("status = %d, want 201（body=%s）", rec.Code, rec.Body.String())
 		}
 		var body struct {
-			ID                string `json:"id"`
-			SystemRole        string `json:"system_role"`
-			GeneratedPassword string `json:"generated_password"`
+			ID                string  `json:"id"`
+			SystemRole        *string `json:"system_role"`
+			GeneratedPassword string  `json:"generated_password"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 			t.Fatalf("応答が JSON でない: %v", err)
@@ -92,8 +94,8 @@ func TestAdminUsersIntegration(t *testing.T) {
 		if body.GeneratedPassword == "" {
 			t.Fatalf("generated_password が空。6.2 は generate を既定とする")
 		}
-		if body.SystemRole != "operator" {
-			t.Errorf("system_role = %q, want operator（省略時の既定）", body.SystemRole)
+		if body.SystemRole != nil {
+			t.Errorf("system_role = %q, want null（省略時の既定はシステムロールなし）", *body.SystemRole)
 		}
 
 		// 4表すべてに行が入っていること。
@@ -289,14 +291,14 @@ func TestAdminUsersIntegration(t *testing.T) {
 
 		// ── sort=system_role（role.sort_order の順。オペレータ 10 → アドミン 20）──
 		asc := indexOf("?sort=system_role&order=asc")
-		if asc[operatorID] > asc[adminID] {
+		if asc[opsID] > asc[adminID] {
 			t.Errorf("昇順でオペレータ(%d)がアドミニストレータ(%d)より後ろにある。"+
-				"role.sort_order の順（10→20）になっていない", asc[operatorID], asc[adminID])
+				"role.sort_order の順（10→20）になっていない", asc[opsID], asc[adminID])
 		}
 		desc := indexOf("?sort=system_role&order=desc")
-		if desc[adminID] > desc[operatorID] {
+		if desc[adminID] > desc[opsID] {
 			t.Errorf("降順でアドミニストレータ(%d)がオペレータ(%d)より後ろにある",
-				desc[adminID], desc[operatorID])
+				desc[adminID], desc[opsID])
 		}
 
 		// ── sort=is_active（昇順は無効が先）─────────────────────
@@ -330,7 +332,7 @@ func TestAdminUsersIntegration(t *testing.T) {
 			switch it.(map[string]any)["id"] {
 			case adminID:
 				foundAdmin = true
-			case operatorID:
+			case opsID:
 				foundOperator = true
 			}
 		}
@@ -380,7 +382,7 @@ func TestAdminUsersIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("operatorは403", func(t *testing.T) {
+	t.Run("システムロールを持たない利用者は403", func(t *testing.T) {
 		rec := listRecorderUsers(r, operatorSession, "")
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("GET status = %d, want 403（body=%s）", rec.Code, rec.Body.String())

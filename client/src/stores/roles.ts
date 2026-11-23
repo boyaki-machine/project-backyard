@@ -120,14 +120,14 @@ export const useRolesStore = defineStore('roles', () => {
   /**
    * 一覧のロール列（`GuiDesign.md` 5.6）。
    *
-   * **エージェントは `system_role` が `null` になる**（`ApiDesign.md` 6.1）ので、
-   * 列には種別をそのまま出す。「—」にすると、ロールを持たないのか未設定なのかが
-   * 読み取れない。**この文字列は画面が作っており DBに無い**ため、一覧の検索
-   * （`q`）では当たらない。
+   * **システムロールを持たない利用者とエージェントは `system_role` が `null` になる**
+   * （`ApiDesign.md` 6.1）。利用者は「なし」、エージェントは種別をそのまま出す。
+   * 「—」にすると、ロールを持たないのか未設定なのかが読み取れない。**これらの文字列は
+   * 画面が作っており DBに無い**ため、一覧の検索（`q`）では当たらない。
    */
   function userRoleLabel(kind: string, systemRole: string | null | undefined): string {
     if (systemRole != null) return roleLabel(systemRole)
-    return kind === 'agent' ? uiText('エージェント') : '—'
+    return kind === 'agent' ? uiText('エージェント') : uiText('なし')
   }
 
   return {

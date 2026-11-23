@@ -132,7 +132,7 @@ func TestManagedAgentIntegration(t *testing.T) {
 	memberID := ulidgen.New()
 	memberEmail := "control-member-" + memberID + "@example.com"
 	q := gen.New(f.pool)
-	seedUserWithRole(t, ctx, f.pool, q, memberID, memberEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, f.pool, q, memberID, memberEmail, auth.SystemRoleNone)
 	if _, e := f.pool.Exec(ctx, `INSERT INTO project_member(project_id,actor_id,role_key) SELECT id,$1,'project_member' FROM project WHERE key=$2`, memberID, f.key); e != nil {
 		t.Fatal(e)
 	}

@@ -161,7 +161,7 @@ func insertAdmin(ctx context.Context, pool *pgxpool.Pool, displayName, email, pa
 		TargetType: "app_user",
 		TargetID:   actorID,
 		Detail: map[string]any{
-			"system_role": "administrator",
+			"system_role": auth.SystemRoleAdministrator,
 			"via":         "pb admin create",
 		},
 	})

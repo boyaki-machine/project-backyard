@@ -19,34 +19,38 @@ func TestLoadDevDataRepositoryFile(t *testing.T) {
 		t.Fatalf("定義ファイルを読めない: %v", err)
 	}
 
-	// 権限を見分ける4件と、e2e 用の管理者4件（7.6.5）。
-	if len(data.Users) != 8 {
-		t.Errorf("デモアカウントは8件のはず（7.6.5）。実際は %d 件", len(data.Users))
+	// 権限を見分ける5件と、e2e 用の管理者4件（7.6.5）。
+	if len(data.Users) != 9 {
+		t.Errorf("デモアカウントは9件のはず（7.6.5）。実際は %d 件", len(data.Users))
 	}
 	if len(data.Projects) != 1 || data.Projects[0].Key != "demo" {
 		t.Fatalf("demo プロジェクトが定義されていない: %+v", data.Projects)
 	}
 
-	// 7.6.5 の表のとおり、権限の違う4アカウントが揃っていること。
+	// 7.6.5 の表のとおり、権限の違う5アカウントが揃っていること。
 	// これが崩れると手順8のメニュー出し分けを検証できなくなる。
 	roles := map[string]string{}
 	for _, u := range data.Users {
 		roles[u.Email] = u.SystemRole
 	}
-	if roles["admin@example.com"] != "administrator" {
-		t.Errorf("admin@example.com は administrator のはず。実際は %q", roles["admin@example.com"])
+	if roles["admin@example.com"] != "pb_administrator" {
+		t.Errorf("admin@example.com は pb_administrator のはず。実際は %q", roles["admin@example.com"])
 	}
+	if roles["ops@example.com"] != "pb_operator" {
+		t.Errorf("ops@example.com は pb_operator のはず。実際は %q", roles["ops@example.com"])
+	}
+	// 一般の利用者はシステムロールを持たない（DbDesign.md 6.35）。
 	for _, email := range []string{"pm@example.com", "member@example.com", "viewer@example.com"} {
-		if roles[email] != "operator" {
-			t.Errorf("%s は operator のはず。実際は %q", email, roles[email])
+		if roles[email] != "" {
+			t.Errorf("%s はシステムロールなしのはず。実際は %q", email, roles[email])
 		}
 	}
 	// e2e の全件実行がワーカーごとに使う管理者（Development.md 8.8、pb-367）。
 	// 欠けると client/e2e/fixtures/session.ts のログインが落ちる。
 	for i := 1; i <= 4; i++ {
 		email := fmt.Sprintf("e2e-admin-%d@example.com", i)
-		if roles[email] != "administrator" {
-			t.Errorf("%s は administrator のはず。実際は %q", email, roles[email])
+		if roles[email] != "pb_administrator" {
+			t.Errorf("%s は pb_administrator のはず。実際は %q", email, roles[email])
 		}
 	}
 
@@ -121,8 +125,8 @@ func TestDevDataValidate(t *testing.T) {
 		return devData{
 			Password: "pbdev-password",
 			Users: []devUser{
-				{Email: "admin@example.com", DisplayName: "管理者", SystemRole: "administrator"},
-				{Email: "pm@example.com", DisplayName: "PM", SystemRole: "operator"},
+				{Email: "admin@example.com", DisplayName: "管理者", SystemRole: "pb_administrator"},
+				{Email: "pm@example.com", DisplayName: "PM", SystemRole: ""},
 			},
 			Projects: []devProject{{
 				Key: "demo", Name: "デモ", WorkflowTemplate: "simple",
@@ -178,7 +182,7 @@ func TestDevDataValidateStaged(t *testing.T) {
 		return devData{
 			Password: "pbdev-password",
 			Users: []devUser{
-				{Email: "admin@example.com", DisplayName: "管理者", SystemRole: "administrator"},
+				{Email: "admin@example.com", DisplayName: "管理者", SystemRole: "pb_administrator"},
 			},
 			Projects: []devProject{{
 				Key: "demo", Name: "デモ", WorkflowTemplate: "simple",
@@ -251,7 +255,7 @@ func TestDevDataValidateCommentReplies(t *testing.T) {
 		return devData{
 			Password: "pbdev-password",
 			Users: []devUser{
-				{Email: "pm@example.com", DisplayName: "PM", SystemRole: "operator"},
+				{Email: "pm@example.com", DisplayName: "PM", SystemRole: ""},
 			},
 			Projects: []devProject{{
 				Key: "demo", Name: "デモ", WorkflowTemplate: "simple",
