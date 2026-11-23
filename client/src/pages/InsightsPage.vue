@@ -10,7 +10,7 @@ import { uiNumber, uiText, uiLocaleTag } from '../locales/ui'
 const route = useRoute()
 const auth = useAuthStore()
 const key = computed(() => String(route.params.key))
-const canRead = computed(() => auth.canInProject(key.value, 'ticket.view'))
+const canRead = computed(() => auth.canInProject(key.value, 'analytics.view'))
 const from = ref('')
 const to = ref('')
 const summary = ref<AgentUsage | null>(null)

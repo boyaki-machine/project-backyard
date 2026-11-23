@@ -54,7 +54,7 @@ async function mockApi(page: Page) {
       return reply(route, {
         actor: { id: '01K00000000000000000000000', kind: 'user', display_name: '検証 四郎', email: 'e2e@example.com', system_role: 'pb_administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
         permissions: [],
-        projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'ticket.edit'] }],
+        projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.edit'] }],
         expires_at: 4070908800000,
       })
     }

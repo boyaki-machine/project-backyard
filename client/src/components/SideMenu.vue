@@ -155,9 +155,9 @@ const showAdmin = computed(
           <span v-if="ui.narrow || !ui.menuCollapsed" class="label">{{ t('menu.main.backlog') }}</span>
         </RouterLink>
         <!-- ガント（4.1 / 5.14）。**バックログの次に置く**——4.1 の図は間にカンバンを
-             挟むが、まだ出していない。必要権限は同じ `ticket.view`（4.3） -->
+             挟むが、まだ出していない。必要権限は `ticket.view` と `plan.view`（4.3、Design.md 6.4.6） -->
         <RouterLink
-          v-if="showGantt && auth.canInProject(projectKey, 'ticket.view')"
+          v-if="showGantt && auth.canInProject(projectKey, 'ticket.view') && auth.canInProject(projectKey, 'plan.view')"
           class="item"
           :to="`/p/${projectKey}/gantt`"
           :title="t('menu.main.gantt')"
@@ -170,7 +170,7 @@ const showAdmin = computed(
              出すかはプロジェクトの `settings.views` で決まる（4.3） -->
         <template v-for="p in pluginItems" :key="p.id">
           <RouterLink
-            v-if="auth.canInProject(projectKey, p.permission)"
+            v-if="auth.canInProject(projectKey, 'ticket.view') && auth.canInProject(projectKey, p.permission)"
             class="item"
             :to="`/p/${projectKey}/${p.segment}`"
             :title="p.label"
@@ -194,7 +194,9 @@ const showAdmin = computed(
           <span class="icon" aria-hidden="true"><MainMenuIcon name="search" /></span>
           <span v-if="ui.narrow || !ui.menuCollapsed" class="label">{{ t('menu.main.search') }}</span>
         </RouterLink>
+        <!-- 進捗分析（4.3）。集計だけを読む画面なので `analytics.view`（Design.md 6.4.6） -->
         <RouterLink
+          v-if="auth.canInProject(projectKey, 'analytics.view')"
           class="item"
           :to="`/p/${projectKey}/insights`"
           :title="t('menu.main.insights')"

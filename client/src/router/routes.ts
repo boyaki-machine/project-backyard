@@ -278,7 +278,8 @@ const routeSources: RouteRecordRaw[] = [
   {
     path: '/p/:key/gantt',
     component: TicketViewsPage,
-    meta: { permission: 'ticket.view' },
+    // 予定・計画の種類（Design.md 6.4.6）。チケットの ticket.view は API が別に見る
+    meta: { permission: 'plan.view' },
   },
 
   // プラグインのビュー（`plugins/registry.ts`。`GuiDesign.md` 5.15「プラグインの境界」）。
@@ -354,14 +355,14 @@ const routeSources: RouteRecordRaw[] = [
   {
     path: '/p/:key/insights',
     component: InsightsPage,
-    meta: { permission: 'project.view' },
+    meta: { permission: 'analytics.view' },
   },
 
   {
     path: '/p/:key/history',
     component: PlaceholderPage,
     meta: {
-      permission: 'project.view',
+      permission: 'activity.view',
       placeholder: {
         title: 'プロジェクトヒストリー・要約',
         status: '構想',

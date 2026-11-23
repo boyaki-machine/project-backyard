@@ -11,7 +11,7 @@ const session = {
   permissions: ['project.view', 'project.create', 'user.manage', 'auditlog.view', 'system.settings', 'authprovider.manage'],
   projects: [{
     id: '01K00000000000000000000001', key: 'demo', name: 'Demo Project', roles: ['project_owner'],
-    permissions: ['project.view', 'project.edit', 'project.membership.manage', 'ticket.view', 'ticket.create', 'doc.view', 'agent.register'],
+    permissions: ['project.view', 'project.edit', 'project.membership.manage', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.create', 'doc.view', 'agent.register'],
   }],
   expires_at: 4070908800000,
 }
@@ -56,7 +56,7 @@ async function mockApi(page: Page, manageMembers = true) {
 
 async function mockProjectCatalog(page: Page) {
   await page.route('**/api/v1/roles?**', (route) => reply(route, { items: [
-    { key: 'project_owner', scope: 'project', display_name: 'プロジェクトオーナー', description: 'プロジェクトの設定と維持管理を含め、評価を除くすべての操作ができます', is_builtin: true, sort_order: 30, permissions: ['project.view', 'project.edit', 'project.membership.manage', 'ticket.view'] },
+    { key: 'project_owner', scope: 'project', display_name: 'プロジェクトオーナー', description: 'プロジェクトの設定と維持管理を含め、評価を除くすべての操作ができます', is_builtin: true, sort_order: 30, permissions: ['project.view', 'project.edit', 'project.membership.manage', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view'] },
   ] }))
   await page.route('**/api/v1/projects/demo/sprints', (route) => reply(route, { items: [
     { id: '01K00000000000000000000003', name: 'Sprint One', goal: null, start_at: 1790348400000, end_at: 1790953200000, all_day: true, status: 'planned', ticket_count: 1, closed_count: 0 },
@@ -68,7 +68,7 @@ async function mockProjectCatalog(page: Page) {
         { key: 'done', name: '完了', category: 'done', sort_order: 2, requires_human_approval: true, is_agent_reachable: false },
       ] },
       members: [{ actor_id: session.actor.id, kind: 'user', display_name: 'Test User', email: session.actor.email, roles: ['project_owner'], joined_at: 1790391845000 }],
-      my_roles: ['project_owner'], my_permissions: ['project.view', 'project.edit', 'project.membership.manage', 'ticket.view'],
+      my_roles: ['project_owner'], my_permissions: ['project.view', 'project.edit', 'project.membership.manage', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view'],
       settings: {}, version: 1, created_at: 1790391845000, updated_at: 1790391845000,
     }))
 }

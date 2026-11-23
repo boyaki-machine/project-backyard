@@ -79,6 +79,10 @@ const BLOCK_TYPES = backlogTicketTypes.join(',')
 // 持たない利用者には、チケットの2ブロックと集計カードの導線を出さない。
 
 const canViewTickets = computed(() => auth.canInProject(props.projectKey, 'ticket.view'))
+// ブロックはデータ源の種類の閲覧権限で出し分け、無ければ API も呼ばない（GuiDesign.md 5.3、Design.md 6.4.6）
+const canViewAnalytics = computed(() => auth.canInProject(props.projectKey, 'analytics.view'))
+const canViewActivity = computed(() =>
+  auth.canInProject(props.projectKey, 'activity.view') && canViewTickets.value)
 const canCreate = computed(() => auth.canInProject(props.projectKey, 'ticket.create'))
 
 /**
@@ -142,6 +146,7 @@ const labelContext = computed<ActivityLabelContext>(() => ({
 // ── 取得（既存5本。期間集計は専用部品から独立して取得する）───────────────────────────────
 
 async function loadStats(): Promise<void> {
+  if (!canViewAnalytics.value) return
   statsLoading.value = true
   statsError.value = ''
   try {
@@ -201,6 +206,7 @@ async function loadDue(): Promise<void> {
 }
 
 async function loadActivity(): Promise<void> {
+  if (!canViewActivity.value) return
   activityLoading.value = true
   activityError.value = ''
   activityPage.value = 1
@@ -411,7 +417,7 @@ async function createTicket(body: CreateTicketRequest): Promise<void> {
       <p v-if="createError" class="dash-error" role="alert">{{ createError }}</p>
 
       <!-- 集計カード（5.3）。**押すとバックログをその区分で絞って開く** -->
-      <section class="dash-cards" :aria-label="$ui('オンステージの状態別件数')">
+      <section v-if="canViewAnalytics" class="dash-cards" :aria-label="$ui('オンステージの状態別件数')">
         <h2 class="dash-onstage-title">{{ $ui('オンステージの状態別件数') }}</h2>
         <p class="dash-onstage-note">{{ $ui('段に載っているストーリー・タスクとその配下。完了は段に残っている件数です。') }}</p>
         <p v-if="stats !== null && stats.onstage.unknown > 0" class="dash-onstage-note" role="status">
@@ -435,7 +441,7 @@ async function createTicket(body: CreateTicketRequest): Promise<void> {
         </template>
       </section>
 
-      <DashboardTicketTrends :key="projectKey" :project-key="projectKey" />
+      <DashboardTicketTrends v-if="canViewAnalytics" :key="projectKey" :project-key="projectKey" />
 
       <div class="dash-columns">
         <!-- 自分の担当（5.3）─────────────────────────────── -->
@@ -505,7 +511,7 @@ async function createTicket(body: CreateTicketRequest): Promise<void> {
       </div>
 
       <!-- 最近の動き（5.3）。**リンクを持たず、ここで続きを足す** -->
-      <section class="dash-block" :aria-label="$ui('最近の動き')">
+      <section v-if="canViewActivity" class="dash-block" :aria-label="$ui('最近の動き')">
         <div class="dash-block-head">
           <h2 class="dash-block-title">{{ $ui('最近の動き') }}</h2>
         </div>

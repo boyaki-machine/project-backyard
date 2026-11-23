@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import ja from '../src/locales/ja/menu'
 import en from '../src/locales/en/menu'
 
-const permissions = ['project.view', 'project.edit', 'ticket.view', 'doc.view']
+const permissions = ['project.view', 'project.edit', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'doc.view']
 
 async function setup(page: Page, locale: 'ja' | 'en', theme: 'light' | 'dark', timeline = true) {
   await page.route('**/api/v1/**', async (route) => {
