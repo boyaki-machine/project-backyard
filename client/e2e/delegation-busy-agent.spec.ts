@@ -20,7 +20,7 @@ const ticket = {
 const me = {
   actor: { id: 'user', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'pb_administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
   permissions: [],
-  projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'ticket.edit', 'delegation.manage'] }],
+  projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.edit', 'delegation.manage'] }],
   features: { delegation: true }, expires_at: 4070908800000,
 }
 

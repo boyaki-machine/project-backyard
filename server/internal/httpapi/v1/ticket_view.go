@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/boyaki-machine/project-backyard/server/internal/auth"
 	"github.com/boyaki-machine/project-backyard/server/internal/store/gen"
 )
 
@@ -279,6 +280,12 @@ func buildTicketDetail(
 	links, err := ticketLinksFor(ctx, q, row.ID)
 	if err != nil {
 		return ticketDetailView{}, err
+	}
+	// **依存は予定・計画の種類である**（Design.md 6.4.6）。plan.view が無ければ空で返す。
+	// 詳細は取得・作成・遷移・更新の応答で共有されるので、ここで1回だけ絞る。
+	// 認可の結果が文脈に無いときも空にする（見せる側に倒さない）。
+	if a := auth.ProjectAuthzByID(ctx, projectID); a == nil || !auth.HasPermission(a.Permissions, "plan.view") {
+		links = []linkView{}
 	}
 
 	// 9.5.1 の on_stage（pb-369）。一覧と同じ定義を1件ぶん引く

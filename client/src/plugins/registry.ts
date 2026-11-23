@@ -77,7 +77,8 @@ const viewPluginSources: readonly ViewPlugin[] = [
     version: '1.0.0',
     route: {
       segment: 'timeline',
-      permission: 'ticket.view',
+      // 予定・計画の種類（Design.md 6.4.6）。チケットの ticket.view は API が別に見る
+      permission: 'plan.view',
       page: () => import('./event_view/TimelinePage.vue'),
       inTicketViews: true,
       from: 'timeline',

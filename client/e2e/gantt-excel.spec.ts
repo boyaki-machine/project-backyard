@@ -74,7 +74,7 @@ async function mockApi(page: Page, hue: 'blue' | 'green' = 'blue') {
           system_role: 'pb_administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue, must_change_password: false,
         },
         permissions: [],
-        projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view'] }],
+        projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view'] }],
         expires_at: 4070908800000,
       })
     }

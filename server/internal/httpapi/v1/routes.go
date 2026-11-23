@@ -299,7 +299,7 @@ func Mount(r chi.Router, deps Deps) {
 		// **agent-setup と agent-setup.zip は静的なセグメントなので、{key} 配下の
 		// 他のルートと衝突しない**（stats / activity と同じ）。**zip を別パスに
 		// してあるのは、ブラウザの <a download href> で落とすためである。**
-		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).Get("/projects/{key}/agent-usage", h.getAgentUsage)
+		r.With(middleware.RequireProjectPermission(deps.Queries, "analytics.view")).Get("/projects/{key}/agent-usage", h.getAgentUsage)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).Get("/projects/{key}/tickets/{seq}/work-sessions", h.listWorkSessions)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).Get("/projects/{key}/tickets/{seq}/work-policy", h.getWorkPolicy)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "project.edit")).Post("/projects/{key}/tickets/{seq}/work-cleanup", h.cleanupWork)
@@ -308,18 +308,22 @@ func Mount(r chi.Router, deps Deps) {
 		// **承認待ちの保留**（DbDesign.md 6.34）。クライアントのフックが叩く。チケットを持たない——
 		// フックの JSON にはどのチケットの作業かが無いので、その PJ で開いている記録をまとめて扱う。
 		r.With(middleware.RequireProjectPermission(deps.Queries, "agent.run")).Post("/projects/{key}/work-hold", h.changeWorkHold)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).Get("/projects/{key}/agent-usage/runs", h.listAgentRuns)
+		r.With(middleware.RequireProjectPermission(deps.Queries, "analytics.view")).Get("/projects/{key}/agent-usage/runs", h.listAgentRuns)
 
 		r.With(middleware.RequireProjectPermission(deps.Queries, "agent.register")).
 			Get("/projects/{key}/agent-setup", h.getAgentSetup)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "agent.register")).
 			Get("/projects/{key}/agent-setup.zip", h.getAgentSetupZip)
 
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.view")).
+		// **閲覧はデータの種類ごとの権限で守る**（Design.md 6.4.6）。集計・推移は analytics.view。
+		// 活動履歴は activity.view に加えて行の種類の権限が要り、いま行はチケットだけなので
+		// ticket.view を並べる（別の種類の行を足すときは、行ごとに絞る）。
+		r.With(middleware.RequireProjectPermission(deps.Queries, "analytics.view")).
 			Get("/projects/{key}/stats", h.getProjectStats)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.view")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "analytics.view")).
 			Get("/projects/{key}/ticket-trends", h.getTicketTrends)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "project.view")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "activity.view"),
+			middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
 			Get("/projects/{key}/activity", h.listProjectActivity)
 
 		// ── タグ・スプリント（ApiDesign.md 9.11 / 9.12）──────────
@@ -401,7 +405,9 @@ func Mount(r chi.Router, deps Deps) {
 		// **{seq}/move と {seq}/transition(s) は静的なセグメントを含むので、
 		// /tickets/{seq} そのものと並べても衝突しない**（chi は静的な
 		// セグメントをパラメータより先に照合する）。
-		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
+		// **view=gantt / view=timeline は予定・計画の種類なので plan.view を足す**（Design.md 6.4.6）。
+		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view"),
+			middleware.RequireProjectPermissionWhenQuery(deps.Queries, "plan.view", "view", "gantt", "timeline")).
 			Get("/projects/{key}/tickets", h.listTickets)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.create")).
 			Post("/projects/{key}/tickets", h.createTicket)
@@ -449,16 +455,16 @@ func Mount(r chi.Router, deps Deps) {
 			Delete("/projects/{key}/tickets/{seq}", h.deleteTicket)
 		// タイムライン（ApiDesign.md 9.17。pb-296）。**連鎖のずらしは PATCH と同じ OR**（予定だけを
 		// 変える口なので ticket.plan.edit だけの人も通る）。エージェントの委任範囲はハンドラが動かす
-		// 全行で見る。版の読みは ticket.view、削除は project.planning.manage（オーナーと PM）。
+		// 全行で見る。版の読みは plan.view、削除は project.planning.manage（オーナーと PM）。
 		r.With(middleware.RequireAnyProjectPermission(deps.Queries,
 			"ticket.edit", "ticket.self_edit", "ticket.plan.edit")).
 			Post("/projects/{key}/tickets/{seq}/reschedule", h.rescheduleTicket)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "plan.view")).
 			Get("/projects/{key}/schedule-baselines", h.listScheduleBaselines)
 		// 保存は schedule_baseline.create でも通す（9.17。pb-384）。削除は project.planning.manage。
 		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "project.edit", "schedule_baseline.create")).
 			Post("/projects/{key}/schedule-baselines", h.createScheduleBaseline)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "plan.view")).
 			Get("/projects/{key}/schedule-baselines/{id}", h.getScheduleBaseline)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "project.planning.manage")).
 			Delete("/projects/{key}/schedule-baselines/{id}", h.deleteScheduleBaseline)
@@ -629,7 +635,7 @@ func Mount(r chi.Router, deps Deps) {
 		//
 		// **PATCH は lag_days だけ**（9.10.1。pb-231）。一意制約が (source, target, link_type)
 		// である以上、link_type の変更は別の行になるのと同じで、消して作り直す。
-		r.With(middleware.RequireProjectPermission(deps.Queries, "ticket.view")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "plan.view")).
 			Get("/projects/{key}/tickets/{seq}/links", h.listTicketLinks)
 		r.With(middleware.RequireAnyProjectPermission(deps.Queries, "ticket.edit", "ticket.plan.edit")).
 			Post("/projects/{key}/tickets/{seq}/links", h.createTicketLink)

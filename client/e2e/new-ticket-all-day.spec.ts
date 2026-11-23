@@ -27,7 +27,7 @@ function ticket(seq: number, o: Partial<Record<string, unknown>> = {}) {
 
 async function mockApi(page: Page) {
   const created: Record<string, unknown>[] = []
-  const perms = ['project.view', 'ticket.view', 'ticket.create', 'ticket.edit']
+  const perms = ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.create', 'ticket.edit']
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request()
     const path = new URL(req.url()).pathname

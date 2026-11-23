@@ -199,6 +199,10 @@ const canTransition = computed(() => auth.canInProject(props.projectKey, 'ticket
 const canDelete = computed(() => auth.canInProject(props.projectKey, 'ticket.delete'))
 /** 子チケットの追加（5.5）。作成そのものは 9.3 なので `ticket.create` を見る */
 const canCreate = computed(() => auth.canInProject(props.projectKey, 'ticket.create'))
+// 種類ごとの閲覧（Design.md 6.4.6）。依存は plan.view が無ければ空で来るので、欄ごと出さない
+// （「まだありません」と誤って読ませない）。履歴は activity.view が無ければ出さない
+const canViewPlan = computed(() => auth.canInProject(props.projectKey, 'plan.view'))
+const canViewActivity = computed(() => auth.canInProject(props.projectKey, 'activity.view'))
 /** 自律実行を始める・一時停止・再開・承認（5.5「自律実行」。pb-252） */
 const canManageDelegation = computed(() => auth.canInProject(props.projectKey, 'delegation.manage'))
 
@@ -2458,7 +2462,7 @@ defineExpose({
 
         <!-- 関連チケット（5.5「関連チケット」）。**双方向を1つのリストに混ぜる**
              ——サーバが `outgoing` と `incoming` の両方を1本で返す（9.10.1） -->
-        <section class="block">
+        <section v-if="canViewPlan" class="block">
           <div class="block-head">
             <h3 class="block-title">{{ $ui('関連チケット') }}</h3>
             <button v-if="canEdit" type="button" class="block-add" @click="openLinkModal"> {{ $ui('+ 追加') }} </button>
@@ -2555,7 +2559,7 @@ defineExpose({
         <!-- 履歴（5.5「履歴」）。**件数を見出しに出さない**——開くまで
              読み込まないので、畳んだ状態では数を知らない。数を出すために
              起動時に1本足すのは、このセクションを遅延にした判断と矛盾する -->
-        <section class="block">
+        <section v-if="canViewActivity" class="block">
           <TicketActivity
             :project-key="projectKey"
             :seq="ticket.seq"

@@ -456,7 +456,7 @@ func TestTicketDetailIncludesDoDAndLinks(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	h.getTicket(rec, detailReq(http.MethodGet,
-		"/api/v1/projects/demo/tickets/31", "", "31", "ticket.view"))
+		"/api/v1/projects/demo/tickets/31", "", "31", "ticket.view", "plan.view"))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
@@ -483,6 +483,33 @@ func TestTicketDetailIncludesDoDAndLinks(t *testing.T) {
 	ticket, _ := link["ticket"].(map[string]any)
 	if ticket["seq"] != float64(12) || ticket["type"] != "story" {
 		t.Errorf("links[0].ticket = %+v", ticket)
+	}
+}
+
+// **依存は予定・計画の種類である**（Design.md 6.4.6）。plan.view が無ければ links は空配列で、
+// ほかの項目（dod）はそのまま返る。上のテストが「通る側」である。
+func TestTicketDetailHidesLinksWithoutPlanView(t *testing.T) {
+	q := ticketDetailFake()
+	q.ticket.idBySeq[12] = testTicketID4
+	q.ticket.dodRows = []gen.GetTicketDoDItemRow{sampleDoD(testDoDID, "ユニットテストが通ること", true, 10)}
+	q.ticket.linkRows = []gen.ListTicketLinksRow{
+		sampleLink(testLinkID, "outgoing", "blocks", 0, 12, "DB設計", "story"),
+	}
+	h, _ := ticketHandler(q)
+
+	rec := httptest.NewRecorder()
+	h.getTicket(rec, detailReq(http.MethodGet,
+		"/api/v1/projects/demo/tickets/31", "", "31", "ticket.view"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	view := viewOf(t, rec)
+	links, ok := view["links"].([]any)
+	if !ok || len(links) != 0 {
+		t.Fatalf("links = %v, want 空配列（null ではない）", view["links"])
+	}
+	if dod, _ := view["dod"].([]any); len(dod) != 1 {
+		t.Errorf("dod = %v, want 1件", view["dod"])
 	}
 }
 

@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * エージェント実績の取得
-         * @description ticket.view が必要。期間とモデルの指定は ApiDesign.md 9.16。
+         * @description analytics.view が必要（Design.md 6.4.6）。期間とモデルの指定は ApiDesign.md 9.16。
          */
         get: operations["getAgentUsage"];
         put?: never;
@@ -33,7 +33,7 @@ export interface paths {
         };
         /**
          * エージェント実績の取得
-         * @description ticket.view が必要。期間とモデルの指定は ApiDesign.md 9.16。
+         * @description analytics.view が必要（Design.md 6.4.6）。期間とモデルの指定は ApiDesign.md 9.16。
          */
         get: operations["listAgentUsageRuns"];
         put?: never;
@@ -1728,7 +1728,7 @@ export interface paths {
         };
         /**
          * チケットの状態別推移
-         * @description project.viewが必要。現在存在するstory/taskの各日終了時点の状態別件数。
+         * @description analytics.viewが必要（Design.md 6.4.6）。現在存在するstory/taskの各日終了時点の状態別件数。
          *     当日は現在時点。過去は履歴から復元し判定不能はunknown。削除済みは除外。
          *     new_todoはtodoの内数で選択期間中に作成されたもの。着手中はレビューを含む。
          *     latestは最終日の値。日別件数を足さない。ApiDesign.md 9.13.3。
@@ -1759,7 +1759,7 @@ export interface paths {
         /**
          * プロジェクトの集計
          * @description プロジェクトダッシュボードの4枚のカードと「要対応」ブロックのデータ源
-         *     （ApiDesign.md 9.13.1、GuiDesign.md 5.3）。**必要権限は `project.view`**
+         *     （ApiDesign.md 9.13.1、GuiDesign.md 5.3）。**必要権限は `analytics.view`**
          *     （メンバーでない場合はプロジェクトごと 404）。
          *
          *     **`status` ではなく `status_category` で集計する。** ワークフローが
@@ -1804,7 +1804,7 @@ export interface paths {
         };
         /**
          * 業務履歴の一覧
-         * @description チケットの変更履歴（ApiDesign.md 9.13.2）。**必要権限は `project.view`**。
+         * @description チケットの変更履歴（ApiDesign.md 9.13.2）。**必要権限は `activity.view` と `ticket.view`**（Design.md 6.4.6）。
          *     消費者は2つとも「全件を時系列で読む」——ダッシュボードの「最近の動き」
          *     （GuiDesign.md 5.3）と、チケット詳細の「履歴」セクション（同 5.5）である。
          *
@@ -1849,7 +1849,7 @@ export interface paths {
         };
         /**
          * 当初計画の版の一覧
-         * @description `created_at` の新しい順（ApiDesign.md 9.17.3）。**必要権限は `ticket.view`**。ページネーションも ETag も持たない。
+         * @description `created_at` の新しい順（ApiDesign.md 9.17.3）。**必要権限は `plan.view`**。ページネーションも ETag も持たない。
          */
         get: operations["listScheduleBaselines"];
         put?: never;
@@ -1882,7 +1882,7 @@ export interface paths {
         };
         /**
          * 当初計画の1版
-         * @description 版の中身（ApiDesign.md 9.17.3）。**必要権限は `ticket.view`**。書き換わらないので `If-None-Match` で 304。
+         * @description 版の中身（ApiDesign.md 9.17.3）。**必要権限は `plan.view`**。書き換わらないので `If-None-Match` で 304。
          */
         get: operations["getScheduleBaseline"];
         put?: never;
@@ -2369,7 +2369,8 @@ export interface paths {
         /**
          * チケット一覧
          * @description プロジェクトのチケットを返す（ApiDesign.md 9.2）。**必要権限は `ticket.view`**
-         *     （メンバーでない場合はプロジェクトごと 404）。
+         *     （メンバーでない場合はプロジェクトごと 404）。`view=gantt` / `view=timeline` は
+         *     **`plan.view` も要る**（Design.md 6.4.6）。
          *
          *     バックログ画面（GuiDesign.md 5.4）とチケット検索（GuiDesign.md 5.13）のデータ源であり、
          *     未実装のカンバンも同じエンドポイントから描く。**ガント（GuiDesign.md 5.14）は
@@ -3058,7 +3059,7 @@ export interface paths {
         /**
          * 関連チケットの一覧
          * @description チケット間リンク（ApiDesign.md 9.10.1、DbDesign.md 6.6）。**必要権限は
-         *     `ticket.view`**。
+         *     `plan.view`**（Design.md 6.4.6）。
          *
          *     **双方向を1本で返す**——当該チケットが `source` である行（`outgoing`）と
          *     `target` である行（`incoming`）の両方。GuiDesign.md 5.5 の「関連チケット」は
@@ -8908,6 +8909,7 @@ export interface components {
             /**
              * @description 関連チケット（ApiDesign.md 9.10.1）。
              *     **双方向**（`outgoing` → `incoming`）で、`ticket` に入るのは相手である。
+             *     **`plan.view` が無ければ空の配列**（Design.md 6.4.6）。
              */
             links: components["schemas"]["TicketLink"][];
             /**

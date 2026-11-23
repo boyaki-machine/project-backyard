@@ -13,9 +13,18 @@ import (
 )
 
 const countMyNotifications = `-- name: CountMyNotifications :one
-SELECT count(*) FROM notification
-WHERE recipient_id = $1
-  AND (NOT $2::boolean OR read_at IS NULL)
+SELECT count(*) FROM notification n
+WHERE n.recipient_id = $1
+  AND (NOT $2::boolean OR n.read_at IS NULL)
+  AND (
+    n.project_id IS NULL
+    OR EXISTS (SELECT 1 FROM project_member pm
+                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                WHERE pm.project_id = n.project_id AND pm.actor_id = n.recipient_id
+                  AND rp.permission_key = 'ticket.view')
+    OR EXISTS (SELECT 1 FROM app_user u
+                 JOIN role_permission rp ON rp.role_key = u.system_role
+                WHERE u.actor_id = n.recipient_id AND rp.permission_key = 'ticket.view'))
 `
 
 type CountMyNotificationsParams struct {
@@ -32,7 +41,17 @@ func (q *Queries) CountMyNotifications(ctx context.Context, arg CountMyNotificat
 }
 
 const countMyUnreadNotifications = `-- name: CountMyUnreadNotifications :one
-SELECT count(*) FROM notification WHERE recipient_id = $1 AND read_at IS NULL
+SELECT count(*) FROM notification n
+WHERE n.recipient_id = $1 AND n.read_at IS NULL
+  AND (
+    n.project_id IS NULL
+    OR EXISTS (SELECT 1 FROM project_member pm
+                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                WHERE pm.project_id = n.project_id AND pm.actor_id = n.recipient_id
+                  AND rp.permission_key = 'ticket.view')
+    OR EXISTS (SELECT 1 FROM app_user u
+                 JOIN role_permission rp ON rp.role_key = u.system_role
+                WHERE u.actor_id = n.recipient_id AND rp.permission_key = 'ticket.view'))
 `
 
 // CountMyUnreadNotifications は未読の数（4.8.2）。部分索引で数える。
@@ -72,6 +91,12 @@ type CreateNotificationParams struct {
 //
 // **本人の口のクエリは、すべて recipient_id を条件に含める。** 他人の通知の id では
 // 行が返らず、ハンドラが 404 にする（4.8）。
+//
+// **受けた人がそのプロジェクトで ticket.view を持たない通知は、無いものとして扱う**
+// （Design.md 6.4.6、ApiDesign.md 4.8）。作るときではなく読むときに見るので、ロールを
+// 外せば過去の通知も見えなくなり、戻せばまた見える。実効権限（Design.md 6.4.1）の
+// 左辺と同じ材料（プロジェクトロール ∪ システムロール）で見る。本人の口は人のセッション
+// だけなので（RequireHumanSession）、スコープの積は取らない。
 // CreateNotification は使い手の処理から通知を1件作る（DbDesign.md 6.33.1）。
 func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotificationParams) error {
 	_, err := q.db.Exec(ctx, createNotification,
@@ -106,7 +131,17 @@ func (q *Queries) DeleteExpiredNotifications(ctx context.Context, readBefore tim
 
 const deleteMyNotification = `-- name: DeleteMyNotification :one
 DELETE FROM notification
-WHERE id = $1 AND (recipient_id = $2 OR source_id = $2)
+WHERE id = $1
+  AND ((recipient_id = $2 AND (
+    notification.project_id IS NULL
+    OR EXISTS (SELECT 1 FROM project_member pm
+                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                WHERE pm.project_id = notification.project_id AND pm.actor_id = notification.recipient_id
+                  AND rp.permission_key = 'ticket.view')
+    OR EXISTS (SELECT 1 FROM app_user u
+                 JOIN role_permission rp ON rp.role_key = u.system_role
+                WHERE u.actor_id = notification.recipient_id AND rp.permission_key = 'ticket.view')))
+       OR source_id = $2)
 RETURNING recipient_id, kind
 `
 
@@ -123,6 +158,7 @@ type DeleteMyNotificationRow struct {
 // DeleteMyNotification は受けた人か出した人が消す（4.8.5）。
 //
 // **宛先と種類を返す**のは、受けた人以外が消したときの監査（4.8.7）に使うためである。
+// **受けた人として消すときだけ、見えるかを問う**（出した人は自分が出したものを消せる）。
 func (q *Queries) DeleteMyNotification(ctx context.Context, arg DeleteMyNotificationParams) (DeleteMyNotificationRow, error) {
 	row := q.db.QueryRow(ctx, deleteMyNotification, arg.ID, arg.ActorID)
 	var i DeleteMyNotificationRow
@@ -155,6 +191,15 @@ SELECT n.id, n.kind, n.title, n.body, n.link, n.link_label,
 FROM notification n
 LEFT JOIN project p ON p.id = n.project_id
 WHERE n.id = $1 AND n.recipient_id = $2
+  AND (
+    n.project_id IS NULL
+    OR EXISTS (SELECT 1 FROM project_member pm
+                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                WHERE pm.project_id = n.project_id AND pm.actor_id = n.recipient_id
+                  AND rp.permission_key = 'ticket.view')
+    OR EXISTS (SELECT 1 FROM app_user u
+                 JOIN role_permission rp ON rp.role_key = u.system_role
+                WHERE u.actor_id = n.recipient_id AND rp.permission_key = 'ticket.view'))
 `
 
 type GetMyNotificationParams struct {
@@ -206,6 +251,15 @@ FROM notification n
 LEFT JOIN project p ON p.id = n.project_id
 WHERE n.recipient_id = $1
   AND (NOT $2::boolean OR n.read_at IS NULL)
+  AND (
+    n.project_id IS NULL
+    OR EXISTS (SELECT 1 FROM project_member pm
+                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                WHERE pm.project_id = n.project_id AND pm.actor_id = n.recipient_id
+                  AND rp.permission_key = 'ticket.view')
+    OR EXISTS (SELECT 1 FROM app_user u
+                 JOIN role_permission rp ON rp.role_key = u.system_role
+                WHERE u.actor_id = n.recipient_id AND rp.permission_key = 'ticket.view'))
 ORDER BY n.created_at DESC, n.id DESC
 LIMIT $4::int OFFSET $3::int
 `
@@ -274,6 +328,15 @@ func (q *Queries) ListMyNotifications(ctx context.Context, arg ListMyNotificatio
 const markAllMyNotificationsRead = `-- name: MarkAllMyNotificationsRead :execrows
 UPDATE notification SET read_at = now()
 WHERE recipient_id = $1 AND read_at IS NULL
+  AND (
+    notification.project_id IS NULL
+    OR EXISTS (SELECT 1 FROM project_member pm
+                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                WHERE pm.project_id = notification.project_id AND pm.actor_id = notification.recipient_id
+                  AND rp.permission_key = 'ticket.view')
+    OR EXISTS (SELECT 1 FROM app_user u
+                 JOIN role_permission rp ON rp.role_key = u.system_role
+                WHERE u.actor_id = notification.recipient_id AND rp.permission_key = 'ticket.view'))
 `
 
 // MarkAllMyNotificationsRead は自分宛ての未読をすべて既読にする（4.8.4）。
@@ -292,6 +355,15 @@ SET read_at = CASE
       ELSE NULL
     END
 WHERE id = $2 AND recipient_id = $3
+  AND (
+    notification.project_id IS NULL
+    OR EXISTS (SELECT 1 FROM project_member pm
+                 JOIN role_permission rp ON rp.role_key = pm.role_key
+                WHERE pm.project_id = notification.project_id AND pm.actor_id = notification.recipient_id
+                  AND rp.permission_key = 'ticket.view')
+    OR EXISTS (SELECT 1 FROM app_user u
+                 JOIN role_permission rp ON rp.role_key = u.system_role
+                WHERE u.actor_id = notification.recipient_id AND rp.permission_key = 'ticket.view'))
 `
 
 type SetMyNotificationReadParams struct {

@@ -41,7 +41,7 @@ async function setup(page: Page, opts: { delayMs?: number } = {}) {
   }
   const project = () => ({
     key: 'demo', name: server.name, description: null, status: 'active', timezone: 'Asia/Tokyo', version: server.version,
-    settings: server.settings, members: [], my_permissions: ['project.view', 'project.edit', 'ticket.view'],
+    settings: server.settings, members: [], my_permissions: ['project.view', 'project.edit', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view'],
     workflow: { key: 'simple', name: 'シンプル', statuses: [todo] },
   })
   await page.route('**/api/v1/**', async (route) => {
@@ -54,7 +54,7 @@ async function setup(page: Page, opts: { delayMs?: number } = {}) {
         actor: { id: 'admin', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'pb_administrator',
           locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
         permissions: [],
-        projects: [{ key: 'demo', name: server.name, roles: ['project_owner'], permissions: ['project.view', 'project.edit', 'ticket.view'] }],
+        projects: [{ key: 'demo', name: server.name, roles: ['project_owner'], permissions: ['project.view', 'project.edit', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view'] }],
         expires_at: 4070908800000,
       })
     }

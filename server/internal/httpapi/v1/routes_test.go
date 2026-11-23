@@ -545,7 +545,7 @@ func TestTicketDeleteNeedsItsOwnPermission(t *testing.T) {
 // ときに気づけるよう明示で測る。
 func TestTicketSeqAndSubroutesDoNotCollide(t *testing.T) {
 	q := detailRouteFake(t, "project_owner",
-		"ticket.view", "ticket.edit", "ticket.transition", "ticket.delete")
+		"ticket.view", "plan.view", "ticket.edit", "ticket.transition", "ticket.delete")
 	q.ticket.sortRowBySeq[31] = gen.GetTicketSortRowRow{
 		ID: testTicketID, Type: "task", SortKey: txt("0|n:"), Version: 1,
 	}
@@ -706,16 +706,19 @@ func dashRouteFake(t *testing.T, projectRole string) *fakeQuerier {
 	// ロールを持たない利用者にも権限が渡り、「メンバーかどうか」ではなく
 	// 「システムロール」を測ることになる（tagRouteFake と同じ理由）。
 	q.permissions[auth.SystemRoleNone] = []string{}
-	q.permissions["project_viewer"] = []string{"ticket.view"}
-	q.permissions["project_member"] = []string{"ticket.view", "project.view"}
+	// メンバーは種類ごとの閲覧を持ち、閲覧者は ticket.view と project.view だけを持つ
+	// （Design.md 6.4.6。旧い権限では集計・活動履歴に届かないことを測る）。
+	q.permissions["project_viewer"] = []string{"ticket.view", "project.view"}
+	q.permissions["project_member"] = []string{"ticket.view", "project.view", "analytics.view", "activity.view"}
 	q.projectIDByKey = map[string]string{"demo": testProjectID}
 	q.ticket.activityAll = nil
 	q.withProjectMember("demo", projectRole)
 	return q
 }
 
-// **2本とも project.view である**（9.13）。ticket.view では通らない。
-func TestDashboardRoutesRequireProjectView(t *testing.T) {
+// **集計・推移は analytics.view、活動履歴は activity.view（と ticket.view）である**（9.13、
+// Design.md 6.4.6）。project.view と ticket.view だけでは通らない。
+func TestDashboardRoutesRequireDataViewPermissions(t *testing.T) {
 	paths := []string{
 		"/api/v1/projects/demo/stats",
 		"/api/v1/projects/demo/activity",
@@ -729,7 +732,7 @@ func TestDashboardRoutesRequireProjectView(t *testing.T) {
 			}
 		})
 		t.Run(path+"/viewer", func(t *testing.T) {
-			// ticket.view はあるが project.view が無い。**403 であって 404 ではない**
+			// ticket.view と project.view はあるが種類の権限が無い。**403 であって 404 ではない**
 			// ——到達はできる（メンバーである）が権限が足りない。
 			rec := callAsMember(dashRouteFake(t, "project_viewer"), http.MethodGet, path, "")
 			if rec.Code != http.StatusForbidden {

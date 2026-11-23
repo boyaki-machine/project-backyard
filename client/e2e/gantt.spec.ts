@@ -119,7 +119,7 @@ async function mockApi(page: Page, o: Opts = {}) {
           hue: 'blue', must_change_password: false,
         },
         permissions: [],
-        projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'ticket.edit'] }],
+        projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.edit'] }],
         expires_at: 4070908800000,
       })
     }

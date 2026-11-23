@@ -15,12 +15,12 @@ test.afterEach(async ({ page }) => {
 
 const ROLE_KEYS = ['project_owner', 'project_manager', 'project_member', 'project_viewer', 'project_evaluator']
 const ROLE_NAMES = ['プロジェクトオーナー', 'プロジェクトマネージャ', 'メンバー', '閲覧者', '評価者']
-const PM_PERMS = ['project.view', 'project.membership.manage', 'project.planning.manage', 'ticket.view', 'ticket.edit', 'doc.view']
+const PM_PERMS = ['project.view', 'project.membership.manage', 'project.planning.manage', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.edit', 'doc.view']
 const ROLE_PERMS: Record<string, string[]> = {
   project_owner: [...PM_PERMS, 'project.edit'],
   project_manager: PM_PERMS,
-  project_member: ['project.view', 'ticket.view', 'ticket.edit', 'doc.view'],
-  project_viewer: ['project.view', 'ticket.view', 'doc.view'],
+  project_member: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.edit', 'doc.view'],
+  project_viewer: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'doc.view'],
   project_evaluator: ['contribution.view'],
 }
 

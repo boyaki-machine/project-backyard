@@ -26,7 +26,7 @@ const session = {
       key: 'demo',
       name: 'Demo project',
       roles: ['project_owner'],
-      permissions: ['project.view', 'project.edit', 'ticket.view', 'doc.view'],
+      permissions: ['project.view', 'project.edit', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'doc.view'],
     },
   ],
   expires_at: 4070908800000,

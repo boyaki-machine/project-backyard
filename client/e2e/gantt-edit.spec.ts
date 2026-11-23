@@ -97,7 +97,7 @@ async function mockApi(page: Page, o: { edit?: boolean; snap?: number; theme?: '
           system_role: 'pb_administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: o.theme ?? 'light', hue: 'blue', must_change_password: false,
         },
         permissions: [],
-        projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', ...(o.edit === false ? [] : ['ticket.edit'])] }],
+        projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', ...(o.edit === false ? [] : ['ticket.edit'])] }],
         expires_at: 4070908800000,
       })
     }

@@ -387,6 +387,12 @@ type Querier interface {
 	//
 	// **本人の口のクエリは、すべて recipient_id を条件に含める。** 他人の通知の id では
 	// 行が返らず、ハンドラが 404 にする（4.8）。
+	//
+	// **受けた人がそのプロジェクトで ticket.view を持たない通知は、無いものとして扱う**
+	// （Design.md 6.4.6、ApiDesign.md 4.8）。作るときではなく読むときに見るので、ロールを
+	// 外せば過去の通知も見えなくなり、戻せばまた見える。実効権限（Design.md 6.4.1）の
+	// 左辺と同じ材料（プロジェクトロール ∪ システムロール）で見る。本人の口は人のセッション
+	// だけなので（RequireHumanSession）、スコープの積は取らない。
 	// CreateNotification は使い手の処理から通知を1件作る（DbDesign.md 6.33.1）。
 	CreateNotification(ctx context.Context, arg CreateNotificationParams) error
 	// CreatePasskey は検証の済んだパスキーを1件保存する（ApiDesign.md 4.7.3）。
@@ -510,6 +516,7 @@ type Querier interface {
 	// DeleteMyNotification は受けた人か出した人が消す（4.8.5）。
 	//
 	// **宛先と種類を返す**のは、受けた人以外が消したときの監査（4.8.7）に使うためである。
+	// **受けた人として消すときだけ、見えるかを問う**（出した人は自分が出したものを消せる）。
 	DeleteMyNotification(ctx context.Context, arg DeleteMyNotificationParams) (DeleteMyNotificationRow, error)
 	// DeleteNotificationByAdmin は管理者が誰宛てでも消す（4.8.6）。
 	DeleteNotificationByAdmin(ctx context.Context, id string) (DeleteNotificationByAdminRow, error)

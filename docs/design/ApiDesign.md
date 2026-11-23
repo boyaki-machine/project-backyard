@@ -1026,21 +1026,22 @@ GET           /api/v1/agent-client-kinds        （カタログ。必要権限�
 | 項目 | 規則 |
 |---|---|
 | `expires_in_days` | **必須**。1〜365 の整数。無期限は許さない（`Design.md` 6.5「有効期限必須」） |
-| `scopes` | 省略可。**省略すると `Design.md` 6.5 の既定11件**。渡すときは**許可リストの中だけ**（下記）。カタログに無い値・許可リスト外の値は `422` |
+| `scopes` | 省略可。**省略すると `Design.md` 6.5 の既定14件**。渡すときは**許可リストの中だけ**（下記）。カタログに無い値・許可リスト外の値は `422` |
 
 **画面は既定と許可リストを 4.5.9 から引く**。`scopes` が絶対指定なので、「既定に `doc.edit` を足す」を送るには既定の中身が要るが、**画面に写しを持たせない。**
 
-**許可リストは、既定11件と任意の追加7件である。** 追加できるのは `doc.edit`・`ticket.actual_point.edit`・`delegation.evaluate`・`ticket.plan.edit`・`tag.edit`・`sprint.manage`・`schedule_baseline.create`。
+**許可リストは、既定14件と任意の追加7件である。** 追加できるのは `doc.edit`・`ticket.actual_point.edit`・`delegation.evaluate`・`ticket.plan.edit`・`tag.edit`・`sprint.manage`・`schedule_baseline.create`。
 
 ```
 agent.run  comment.create  comment.edit_own  doc.view  project.view
 ticket.assign  ticket.create  ticket.transition  ticket.view
-ticket.reference.edit  ticket.self_edit                         ← 既定の11件
+ticket.reference.edit  ticket.self_edit
+plan.view  analytics.view  activity.view                       ← 既定の14件
 doc.edit  ticket.actual_point.edit  delegation.evaluate  ticket.plan.edit
 tag.edit  sprint.manage  schedule_baseline.create               ← 任意の追加
 ```
 
-**追加の権限は、所有者がエージェントのプロジェクトで持つものだけを受ける**（pb-384）。持たないものを含めると `422`（`details[].field = "scopes"`、`code = "not_owned"`）で、トークンは発行せず、既存のトークンも失効させない。所有者の権限は 6.4.1 の式（システムロール ∪ プロジェクトロール。呼び出し元のトークンのスコープとの積）で求める。**実効権限は所有者との積なので、持たない権限を足しても効かない**が、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。追加の7件はいずれも `pb_administrator`・`project_owner`・`project_manager` だけが持つので、**一般メンバー配下のエージェントには割り当てられない**（`Design.md` 6.5）。**既定の11件は問わない**——積で効く範囲が所有者に合わせて決まるのが既定の役目である。
+**追加の権限は、所有者がエージェントのプロジェクトで持つものだけを受ける**（pb-384）。持たないものを含めると `422`（`details[].field = "scopes"`、`code = "not_owned"`）で、トークンは発行せず、既存のトークンも失効させない。所有者の権限は 6.4.1 の式（システムロール ∪ プロジェクトロール。呼び出し元のトークンのスコープとの積）で求める。**実効権限は所有者との積なので、持たない権限を足しても効かない**が、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。追加の7件はいずれも `pb_administrator`・`project_owner`・`project_manager` だけが持つので、**一般メンバー配下のエージェントには割り当てられない**（`Design.md` 6.5）。**既定の14件は問わない**——積で効く範囲が所有者に合わせて決まるのが既定の役目である。
 
 **`comment.edit_own` も既定に入れる**（pb-375）。`pb_update_note`（自分のコメントを直す）が要求する権限で、**書いた本人が誤記を直すのは付く相手で変わらない**。他人のコメントには届かない——「自分が書いたものか」は 9.8 の PATCH が行を読んで判定する。
 
@@ -1055,6 +1056,15 @@ tag.edit  sprint.manage  schedule_baseline.create               ← 任意の追
 **① 既定を増やす変更には、発行済みトークンの所有者へ再発行を案内することを含める。② 当面は変更案内と発行日時の確認を使い、差分バッジや403への推測メッセージは追加しない。③ スコープは発行時の固定値を維持する。** 変更する側は、そのチケットの成果記録と変更案内に追加した権限・対象版・旧トークンには自動反映されないこと・再発行手順を記載し、利用する所有者へ案内する。所有者は「自分の設定」のエージェント画面の発行日時と変更案内を照合し、発行時の確認記録から必要な権限と個別に付けた追加権限を確認して、必要なら再発行し接続先のトークンを差し替える。現在の一覧APIと画面は保存済みスコープを再表示しないので、発行日時だけで権限の欠落を断定しない。画面からの再発行は現在の既定を使うため、意図的に既定より狭めていた場合は発行APIの `scopes` で必要な集合を再指定し、黙って既定へ広げない。古いトークンは即時失効するため、利用中の作業と調整して行い、起動時に資格情報を読み込むクライアントは接続の再読み込みまたはセッションの再起動も行う。既定より狭いスコープは意図的な選択でもあり、差分だけではトークンが古いと断定できない。403も所有者の権限不足と区別できないので、認可エラーの意味は変えない。`0002` の `access_token.scopes` と発行処理は選択した権限をトークンごとに保存しており、既定を参照で解決すると利用者が再発行を選ばなくてもトークン側の権限上限が広がる。発行時の選択を監査・切り分けの根拠として残し、自動的な権限拡大を避けるため、DDL・認証処理・既存トークンを書き換えない。
 
 見送る案の判断材料と再検討条件は本節に置き、該当する事象が起きたチケットから本節を参照する。
+
+#### 権限を分けたときの運用
+
+**既存の権限を分けて新しい権限を作ったときは、上の運用ではなく、発行済みトークンのスコープにも足す**（`Design.md` 6.4.6、`DbDesign.md` 6.37）。上の運用が避けるのは**トークンの上限を後から広げること**であり、分けたときに足さないのは逆に**発行時に読めていたものを黙って読めなくすること**になる。足すのは、分ける前の権限を持つトークンだけで、足した後に読めるデータは分ける前と同じである。**空配列（絞り込みなし）のトークンは書き換えない**——もともと全権が乗る。
+
+| 分ける前に読めたもの | 分ける前の権限 | スコープに足す権限 |
+|---|---|---|
+| 活動履歴・統計・推移 | `project.view` | `activity.view` `analytics.view` |
+| ガント・タイムライン・依存・当初計画の版・エージェントの使用量 | `ticket.view` | `plan.view` `analytics.view` |
 
 | 見送る案 | 判断の材料 | 再検討する事象 |
 |---|---|---|
@@ -1503,9 +1513,9 @@ Codex では `transport=direct` と `transport=bridge` で手引きも分ける�
 
 ```json
 {
-  "default": ["agent.run", "comment.create", "doc.view", "project.view", "ticket.assign",
-              "ticket.create", "ticket.reference.edit", "ticket.self_edit",
-              "ticket.transition", "ticket.view"],
+  "default": ["activity.view", "agent.run", "analytics.view", "comment.create", "comment.edit_own",
+              "doc.view", "plan.view", "project.view", "ticket.assign", "ticket.create",
+              "ticket.reference.edit", "ticket.self_edit", "ticket.transition", "ticket.view"],
   "grantable": ["doc.edit", "ticket.actual_point.edit", "delegation.evaluate", "ticket.plan.edit",
                 "tag.edit", "sprint.manage", "schedule_baseline.create"]
 }
@@ -1849,6 +1859,8 @@ Codex では `transport=direct` と `transport=bridge` で手引きも分ける�
 | `POST` | `/me/notifications/read-all` | すべて既読にする |
 | `DELETE` | `/me/notifications/:id` | 削除する（受けた人・出した人） |
 | `DELETE` | `/admin/notifications/:id` | 管理者が削除する |
+
+**そのプロジェクトで `ticket.view` を持たない通知は、無いものとして扱う**（`Design.md` 6.4.6）。一覧・未読の数から除き、個別の操作（既読・削除）は `404`、すべて既読にするは触らない。`project_id` が空の通知は除かない。**作るときではなく読むときに見る**ので、ロールを外した後は過去の通知も見えなくなり、戻せばまた見える。
 
 **通知を作る口は持たない**（`DbDesign.md` 6.33）。通知はサーバ内の使い手の処理だけが作り、取り下げる。
 
@@ -3199,6 +3211,8 @@ ETag: W/"tkt-a3f19c2b-48-1723372992000000000-lnk-12-9f3a6c01d24e7b58"
 
 **ガント（`GuiDesign.md` 5.14）は、同じエンドポイントに `view=gantt` を付けて取る。** 取るものはチケットという資源のままであり、変わるのは件数の上限と、チケットどうしの依存を同梱することだけである。**ガントという資源は無いので、パスを分けない。**
 
+**必要権限**：`ticket.view` と **`plan.view`**（`Design.md` 6.4.6）。クエリで種類が変わるので、`RequireProjectPermissionWhenQuery` で `view=gantt` / `view=timeline` のときだけ足す
+
 | 項目 | `view` なし | `view=gantt` |
 |---|---|---|
 | 件数の上限 | 200（`per_page`） | **5,000**。`page` / `per_page` は受けない（送ると `422 invalid`） |
@@ -3246,7 +3260,7 @@ ETag: W/"tkt-a3f19c2b-48-1723372992000000000-lnk-12-9f3a6c01d24e7b58"
 **タイムライン（`GuiDesign.md` 5.15）は、同じエンドポイントに `view=timeline` を付けて取る。** 9.2.6 と同じく、取るものはチケットという資源のままで、**パスを分けない**。
 起動時と、**5秒ごとの定期取得**（`If-None-Match` で `304`。9.2.5）に使う。
 
-**必要権限**：`ticket.view`
+**必要権限**：`ticket.view` と `plan.view`（9.2.6 と同じ）
 
 | 項目 | `view=gantt`（9.2.6） | `view=timeline` |
 |---|---|---|
@@ -3453,7 +3467,7 @@ ETag: W/"tkt-a3f19c2b-48-1723372992000000000-lnk-12-9f3a6c01d24e7b58"
 | `epic` | **祖先をたどって最初に見つかるエピック**。形は `parent` と同じ。親がエピックなら親そのもの。**自分自身は数えない。** 無ければ `null` |
 | `children` | 直下の子の `[{seq, title, type, status, assignee}]`（孫は含めない） |
 | `dod` | 完了条件の配列（9.9） |
-| `links` | 関連リンクの配列（9.10.1） |
+| `links` | 関連リンクの配列（9.10.1）。**`plan.view` が無ければ空配列**（`Design.md` 6.4.6） |
 | `references` | 外部参照の配列（9.10.2）。`kind` の昇順、同じ `kind` の中は `sort_order` → `created_at` の昇順 |
 | `comment_count` | コメント件数（本文は含めない）。`deleted_at IS NULL` のものを数える |
 | `execution_mode` | `human_only` / `agent_only` / `agent_draft` |
@@ -4068,7 +4082,7 @@ GET|POST     /api/v1/projects/:key/tickets/:seq/links
 PATCH|DELETE /api/v1/projects/:key/tickets/:seq/links/:id
 ```
 
-**必要権限**：`GET` は `ticket.view`、更新系は `ticket.edit` または `ticket.plan.edit`
+**必要権限**：`GET` は `plan.view`（`Design.md` 6.4.6）、更新系は `ticket.edit` または `ticket.plan.edit`
 
 ```json
 { "target_seq": 12, "link_type": "FS", "lag_days": 0, "lag_seconds": 600 }
@@ -4481,7 +4495,7 @@ POST         /api/v1/projects/:key/sprints/:id/finish
 
 ## 9.13 `GET /projects/:key/stats` / `GET /projects/:key/activity`
 
-プロジェクトダッシュボード（`GuiDesign.md` 5.3）のデータ源。**必要権限**：`project.view`
+プロジェクトダッシュボード（`GuiDesign.md` 5.3）のデータ源。**必要権限**：`stats` は `analytics.view`、`activity` は `activity.view` と `ticket.view`（行がチケットだけなので。`Design.md` 6.4.6）
 
 ### 9.13.1 `GET /api/v1/projects/:key/stats`
 
@@ -4596,7 +4610,7 @@ ETag: W/"act-a3f19c2b-142-1723372992000000000"
 
 ### 9.13.3 `GET /api/v1/projects/:key/ticket-trends` — 状態別推移（pb-12）
 
-**必要権限は `project.view`。** 現在存在する `story` / `task` の各日終了時点の状態別件数を返す。親子は各1件。エピック・削除済みを除き、オンステージ・担当・スプリントでは絞らない。ポイント・工数は集計しない。
+**必要権限は `analytics.view`。** 現在存在する `story` / `task` の各日終了時点の状態別件数を返す。親子は各1件。エピック・削除済みを除き、オンステージ・担当・スプリントでは絞らない。ポイント・工数は集計しない。
 
 | クエリ | 規則 |
 |---|---|
@@ -4978,7 +4992,7 @@ GET /api/v1/projects/:key/agent-usage
 GET /api/v1/projects/:key/agent-usage/runs
 ```
 
-**どちらも `ticket.view` が必要である。** プロジェクト所属とトークンのプロジェクト制限を適用する。本文・コメント・認証情報は返さない。
+**どちらも `analytics.view` が必要である**（`Design.md` 6.4.6）。プロジェクト所属とトークンのプロジェクト制限を適用する。本文・コメント・認証情報は返さない。
 
 共通クエリは `from_date` / `to_date`（プロジェクト基準の日付、終端日を含む）と `client_kind` / `model_name` / `model_version`。日付省略時は今日を含む直近30暦日。片側だけの指定、存在しない日付、逆転した期間、3660日を超える期間は422 `validation_failed` / `invalid`。日付は基準タイムゾーンの0時から終端翌日の0時までに変換し、実行は提出日時、評価は評価日時で所属させる。モデル条件は提出・評価時点の値に対する完全一致である。
 
@@ -5011,8 +5025,8 @@ GET /api/v1/projects/:key/agent-usage/runs
 | 口 | 必要権限（ルートに宣言する） | 節 |
 |---|---|---|
 | `POST /api/v1/projects/:key/tickets/:seq/reschedule` | `ticket.edit` / `ticket.self_edit` / `ticket.plan.edit` の**いずれか**（`PATCH` 9.5.2 と同じ OR） | 9.17.2 |
-| `GET /api/v1/projects/:key/schedule-baselines` | `ticket.view` | 9.17.3 |
-| `GET /api/v1/projects/:key/schedule-baselines/:id` | `ticket.view` | 9.17.3 |
+| `GET /api/v1/projects/:key/schedule-baselines` | `plan.view` | 9.17.3 |
+| `GET /api/v1/projects/:key/schedule-baselines/:id` | `plan.view` | 9.17.3 |
 | `POST /api/v1/projects/:key/schedule-baselines` | **`project.edit` か `schedule_baseline.create`**（pb-384） | 9.17.3 |
 | `DELETE /api/v1/projects/:key/schedule-baselines/:id` | **`project.edit`** | 9.17.3 |
 
@@ -5179,7 +5193,7 @@ If-Match: "4"
 
 #### `GET /api/v1/projects/:key/schedule-baselines`
 
-**必要権限**：`ticket.view`
+**必要権限**：`plan.view`（`Design.md` 6.4.6）
 
 ```json
 {
@@ -5195,7 +5209,7 @@ If-Match: "4"
 
 #### `GET /api/v1/projects/:key/schedule-baselines/:id`
 
-**必要権限**：`ticket.view`
+**必要権限**：`plan.view`
 
 ```json
 {
