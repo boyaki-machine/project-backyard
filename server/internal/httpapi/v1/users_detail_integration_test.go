@@ -61,7 +61,7 @@ func TestAdminUserDetailIntegration(t *testing.T) {
 	seedUserWithRole(t, ctx, pool, q, admin2ID, admin2Email, auth.SystemRoleAdministrator)
 	operatorID := ulidgen.New()
 	operatorEmail := "dtl-op-" + operatorID + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleNone)
 
 	adminSession := loginAs(t, r, adminEmail)
 	operatorSession := loginAs(t, r, operatorEmail)
@@ -190,7 +190,7 @@ func TestAdminUserDetailIntegration(t *testing.T) {
 	t.Run("自分自身のロール変更と無効化は409", func(t *testing.T) {
 		version := userVersion(t, r, adminSession, adminID)
 
-		role := patchUserAs(r, adminSession, adminID, version, `{"system_role":"operator"}`)
+		role := putSystemRoleAs(r, adminSession, adminID, version, `{"system_role":"pb_operator"}`)
 		if role.Code != http.StatusConflict {
 			t.Fatalf("ロール変更 status = %d, want 409（body=%s）", role.Code, role.Body.String())
 		}
@@ -254,13 +254,13 @@ func TestAdminUserDetailIntegration(t *testing.T) {
 
 		// 降格でも減る。**現在値は毎回読み直す**（前の操作の結果を固定値で書かない）。
 		v = userVersion(t, r, adminSession, admin2ID)
-		if rec := patchUserAs(r, adminSession, admin2ID, v, `{"system_role":"operator"}`); rec.Code != http.StatusOK {
+		if rec := putSystemRoleAs(r, adminSession, admin2ID, v, `{"system_role":null}`); rec.Code != http.StatusOK {
 			t.Fatalf("降格 status = %d, want 200（body=%s）", rec.Code, rec.Body.String())
 		}
 		t.Cleanup(func() {
 			// **途中で落ちても admin2 を管理者へ戻す。**
 			cv := userVersion(t, r, adminSession, admin2ID)
-			if rec := patchUserAs(r, adminSession, admin2ID, cv, `{"system_role":"administrator"}`); rec.Code != http.StatusOK {
+			if rec := putSystemRoleAs(r, adminSession, admin2ID, cv, `{"system_role":"pb_administrator"}`); rec.Code != http.StatusOK {
 				t.Errorf("admin2 を戻せない status = %d（body=%s）", rec.Code, rec.Body.String())
 			}
 		})
@@ -567,6 +567,14 @@ func patchUserAs(
 	r http.Handler, token, id string, version int, body string,
 ) *httptest.ResponseRecorder {
 	return bodyWithCookie(r, http.MethodPatch, "/api/v1/admin/users/"+id, token, body,
+		strconv.Quote(strconv.Itoa(version)))
+}
+
+// putSystemRoleAs は 6.4.1 の PUT /admin/users/:id/system-role を送る。
+func putSystemRoleAs(
+	r http.Handler, token, id string, version int, body string,
+) *httptest.ResponseRecorder {
+	return bodyWithCookie(r, http.MethodPut, "/api/v1/admin/users/"+id+"/system-role", token, body,
 		strconv.Quote(strconv.Itoa(version)))
 }
 

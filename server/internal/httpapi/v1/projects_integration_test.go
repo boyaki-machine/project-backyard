@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgtype"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -55,7 +56,7 @@ func TestProjectsIntegration(t *testing.T) {
 		auth.SystemRoleAdministrator)
 	operatorID := ulidgen.New()
 	seedUserWithRole(t, ctx, pool, q, operatorID, "proj-op-"+operatorID+"@example.com",
-		auth.SystemRoleOperator)
+		auth.SystemRoleNone)
 
 	adminSession := loginAs(t, r, "proj-admin-"+adminID+"@example.com")
 	operatorSession := loginAs(t, r, "proj-op-"+operatorID+"@example.com")
@@ -258,7 +259,7 @@ func seedUserWithRole(
 	})
 
 	if err := q.CreateAppUser(ctx, gen.CreateAppUserParams{
-		ActorID: actorID, Email: email, SystemRole: systemRole,
+		ActorID: actorID, Email: email, SystemRole: pgtype.Text{String: systemRole, Valid: systemRole != ""},
 	}); err != nil {
 		t.Fatalf("app_user を作れない: %v", err)
 	}

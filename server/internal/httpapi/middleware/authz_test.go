@@ -80,12 +80,15 @@ const (
 func seededQuerier() *authzQuerier {
 	return &authzQuerier{
 		rolePermissions: map[string][]string{
+			// pb_operator はプロジェクトの中身の権限を持たない（DbDesign.md 6.35）
 			auth.SystemRoleOperator: {
-				"project.view", "ticket.view", "export.excel", "agent.run",
+				"user.manage", "project.create", "project.archive", "project.membership.manage",
+				"auditlog.view", "system.backup",
 			},
 			auth.SystemRoleAdministrator: {
 				"project.view", "project.create", "project.edit", "project.archive",
-				"ticket.view", "ticket.create", "ticket.close", "user.manage", "role.manage",
+				"project.membership.manage", "ticket.view", "ticket.create", "ticket.close",
+				"user.manage", "user.role.assign", "role.manage",
 			},
 			"project_viewer": {"project.view", "ticket.view", "knowledge.view"},
 			"project_admin":  {"project.view", "project.edit", "ticket.view", "ticket.close"},
@@ -185,8 +188,8 @@ func TestRequirePermissionAllowsAdministrator(t *testing.T) {
 func TestRequirePermissionDeniesOperator(t *testing.T) {
 	q := seededQuerier()
 
-	w, reached := serveAuthz(principal(auth.SystemRoleOperator), "/admin/users", "/admin/users",
-		RequirePermission(q, "user.manage"))
+	w, reached := serveAuthz(principal(auth.SystemRoleOperator), "/admin/users/{id}/system-role", "/admin/users/x/system-role",
+		RequirePermission(q, "user.role.assign"))
 
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403（body=%s）", w.Code, w.Body.String())
@@ -202,8 +205,8 @@ func TestRequirePermissionDeniesOperator(t *testing.T) {
 func TestRequirePermissionRecordsPermissionDenied(t *testing.T) {
 	q := seededQuerier()
 
-	serveAuthz(principal(auth.SystemRoleOperator), "/admin/users", "/admin/users",
-		RequirePermission(q, "user.manage"))
+	serveAuthz(principal(auth.SystemRoleOperator), "/admin/users/{id}/system-role", "/admin/users/x/system-role",
+		RequirePermission(q, "user.role.assign"))
 
 	if len(q.audits) != 1 {
 		t.Fatalf("監査ログが %d 件。Design.md 6.4.5 は permission.denied の記録を求める", len(q.audits))
@@ -219,11 +222,11 @@ func TestRequirePermissionRecordsPermissionDenied(t *testing.T) {
 		t.Errorf("actor_id = %q, want %q", a.ActorID.String, testActorID)
 	}
 	d := auditDetail(t, a)
-	if d["required_permission"] != "user.manage" {
-		t.Errorf("detail.required_permission = %v, want user.manage", d["required_permission"])
+	if d["required_permission"] != "user.role.assign" {
+		t.Errorf("detail.required_permission = %v, want user.role.assign", d["required_permission"])
 	}
-	if d["path"] != "/admin/users" {
-		t.Errorf("detail.path = %v, want /admin/users", d["path"])
+	if d["path"] != "/admin/users/x/system-role" {
+		t.Errorf("detail.path = %v, want /admin/users/x/system-role", d["path"])
 	}
 }
 
@@ -356,8 +359,8 @@ func TestRequireProjectPermissionDeniesMemberWithoutPermission(t *testing.T) {
 }
 
 func TestRequireProjectPermissionHidesProjectFromNonMember(t *testing.T) {
-	// 非メンバーのオペレータ。システムロールとして project.view を持つが、
-	// それは「どのプロジェクトか」を決めない（DbDesign.md 7.3）。
+	// 非メンバーのオペレータ。中身の権限（project.view）をシステムロールで持たないので
+	// 届かない（Design.md 6.4.5）。
 	q := seededQuerier().withMember("my-app", "")
 
 	w, reached := serveAuthz(principal(auth.SystemRoleOperator), projectPattern, "/projects/my-app",
@@ -375,6 +378,34 @@ func TestRequireProjectPermissionHidesProjectFromNonMember(t *testing.T) {
 	}
 }
 
+// **非メンバーでも、要求する権限をシステムロールの層で持てば届く**（Design.md 6.4.5）。
+// pb_operator は project.archive を持つので、所属しないプロジェクトをアーカイブできる。
+// 同じ人がチケット（ticket.view）を求めると 404 になる——403 ではない。
+func TestRequireProjectPermissionLetsOperatorReachArchiveOnly(t *testing.T) {
+	q := seededQuerier().withMember("my-app", "")
+	w, reached := serveAuthz(principal(auth.SystemRoleOperator), projectPattern, "/projects/my-app",
+		RequireProjectPermission(q, "project.archive"))
+	if w.Code != http.StatusNoContent || !reached {
+		t.Fatalf("archive: status = %d, reached = %v, want 204 / true（body=%s）", w.Code, reached, w.Body.String())
+	}
+
+	q = seededQuerier().withMember("my-app", "")
+	w, reached = serveAuthz(principal(auth.SystemRoleOperator), projectPattern, "/projects/my-app",
+		RequireProjectPermission(q, "ticket.view"))
+	if w.Code != http.StatusNotFound || reached {
+		t.Fatalf("ticket.view: status = %d, reached = %v, want 404 / false", w.Code, reached)
+	}
+}
+
+// システムロールを持たない非メンバーは、どのルートにも届かない。
+func TestRequireProjectPermissionHidesProjectFromNoRole(t *testing.T) {
+	q := seededQuerier().withMember("my-app", "")
+	w, reached := serveAuthz(principal(auth.SystemRoleNone), projectPattern, "/projects/my-app",
+		RequireProjectPermission(q, "project.archive"))
+	if w.Code != http.StatusNotFound || reached {
+		t.Fatalf("status = %d, reached = %v, want 404 / false", w.Code, reached)
+	}
+}
 func TestRequireProjectPermissionAllowsAdministratorWhoIsNotMember(t *testing.T) {
 	// ApiDesign.md 5.1 が一覧について「管理者は全件」と定めており、
 	// 一覧に出たものを開けないのは矛盾する。
@@ -536,7 +567,7 @@ func TestRequirePermissionUnlessQueryExemptsMatchingValue(t *testing.T) {
 	q := seededQuerier()
 
 	w, reached := serveAuthz(principal(auth.SystemRoleOperator), "/roles", "/roles?scope=project",
-		RequirePermissionUnlessQuery(q, "user.manage", "scope", "project"))
+		RequirePermissionUnlessQuery(q, "user.role.assign", "scope", "project"))
 
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204（body=%s）", w.Code, w.Body.String())
@@ -563,7 +594,7 @@ func TestRequirePermissionUnlessQueryGuardsOtherValues(t *testing.T) {
 	} {
 		q := seededQuerier()
 		w, reached := serveAuthz(principal(auth.SystemRoleOperator), "/roles", target,
-			RequirePermissionUnlessQuery(q, "user.manage", "scope", "project"))
+			RequirePermissionUnlessQuery(q, "user.role.assign", "scope", "project"))
 
 		if w.Code != http.StatusForbidden {
 			t.Errorf("%s: status = %d, want 403（body=%s）", target, w.Code, w.Body.String())
@@ -579,7 +610,7 @@ func TestRequirePermissionUnlessQueryAllowsPermittedActor(t *testing.T) {
 	for _, target := range []string{"/roles", "/roles?scope=system", "/roles?scope=project"} {
 		q := seededQuerier()
 		w, reached := serveAuthz(principal(auth.SystemRoleAdministrator), "/roles", target,
-			RequirePermissionUnlessQuery(q, "user.manage", "scope", "project"))
+			RequirePermissionUnlessQuery(q, "user.role.assign", "scope", "project"))
 
 		if w.Code != http.StatusNoContent {
 			t.Errorf("%s: status = %d, want 204（body=%s）", target, w.Code, w.Body.String())
@@ -601,7 +632,7 @@ func TestRequirePermissionUnlessQueryMatchesExactly(t *testing.T) {
 	} {
 		q := seededQuerier()
 		w, _ := serveAuthz(principal(auth.SystemRoleOperator), "/roles", target,
-			RequirePermissionUnlessQuery(q, "user.manage", "scope", "project"))
+			RequirePermissionUnlessQuery(q, "user.role.assign", "scope", "project"))
 
 		if w.Code != http.StatusForbidden {
 			t.Errorf("%s: status = %d, want 403（完全一致のみ素通しすること）", target, w.Code)

@@ -71,7 +71,7 @@ async function mockApi(page: Page, hue: 'blue' | 'green' = 'blue') {
       return reply(route, {
         actor: {
           id: '01K00000000000000000000000', kind: 'user', display_name: '検証 次郎', email: 'e2e@example.com',
-          system_role: 'administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue, must_change_password: false,
+          system_role: 'pb_administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue, must_change_password: false,
         },
         permissions: [],
         projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view', 'ticket.view'] }],

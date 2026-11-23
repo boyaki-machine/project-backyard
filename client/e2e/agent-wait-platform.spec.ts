@@ -11,7 +11,7 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 const agentID = '01K00000000000000000000001'
 const actor = {
   id: '01K00000000000000000000000', kind: 'user', display_name: 'Test User',
-  email: 'test@example.com', system_role: 'administrator', locale: 'ja',
+  email: 'test@example.com', system_role: 'pb_administrator', locale: 'ja',
   timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false,
 }
 

@@ -197,7 +197,7 @@ func (h *handler) completeLogin(
 		ActorID:            row.ActorID,
 		DisplayName:        row.DisplayName,
 		Email:              row.Email,
-		SystemRole:         row.SystemRole,
+		SystemRole:         row.SystemRole.String,
 		Locale:             row.Locale,
 		Timezone:           row.Timezone,
 		Theme:              row.Theme,
@@ -254,7 +254,10 @@ func (h *handler) finishLogin(
 		apierr.Write(w, r, apierr.New(apierr.InternalError).WithCause(err))
 		return
 	}
-	middleware.SaveSystemPermissionCache(ctx, h.q, session.TokenID, p.SystemRole, systemPerms)
+	// システムロールを持たない利用者には書かない（SystemPermissions と同じ。計算にDBを引かない）
+	if p.SystemRole != "" {
+		middleware.SaveSystemPermissionCache(ctx, h.q, session.TokenID, p.SystemRole, systemPerms)
+	}
 
 	// ログイン応答は GET /me と同じ内容を返す（ApiDesign.md 3.1）。
 	// 新しいセッションは scopes を持たないため、縮小は起きない。

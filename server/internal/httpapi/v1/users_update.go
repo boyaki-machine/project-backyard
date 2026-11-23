@@ -3,12 +3,16 @@
 //	PATCH  /api/v1/admin/users/:id  6.4  部分更新・If-Match 必須
 //	DELETE /api/v1/admin/users/:id  6.5  物理削除
 //
-// **3つのガードを API 側に置くことがこの2本の要点である**（6.4）。UIだけで
+// **ガードを API 側に置くことがこの2本の要点である**（6.4）。UIだけで
 // 防ぐと、直接APIを叩いた場合に**誰もログインできないインスタンス**が生まれうる。
 //
-//	自分自身の system_role 変更・無効化・削除   409 self_modification_forbidden
-//	最後の有効なアドミニストレータの降格・無効化・削除  409 last_administrator
+//	自分自身の無効化・削除                      409 self_modification_forbidden
+//	最後の有効なアドミニストレータの無効化・削除  409 last_administrator
 //	email 重複                                  409 already_exists
+//
+// **system_role は PATCH で変えない**（6.4.1 の PUT /system-role。users_system_role.go）。
+// 対象が管理者のときの user.role.assign はルート定義のミドルウェアが求める
+// （RequireUserMaintainable）。
 //
 // PATCH の応答は 6.3 と同形式（buildUserDetail）。5.5 の PATCH が 5.4 と
 // 同形式であるのと同じ扱いで、同じ形を2か所で作らない。
@@ -16,6 +20,7 @@ package v1
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -42,25 +47,28 @@ const deletedUserDisplayName = "削除されたユーザー"
 // updateUserRequest は 6.4 のリクエスト本体。
 //
 // **「送られなかった」と「送られた」を区別できる型で受ける**（updateProjectRequest
-// と同じ）。4項目とも NULL への更新が無い列なので、*string / *bool で足りる。
+// と同じ）。3項目とも NULL への更新が無い列なので、*string / *bool で足りる。
+//
+// **system_role は受け取って弾く**（6.4。変更は 6.4.1 の口）。null が送られた場合も
+// 弾けるよう、生の値で受ける。黙って無視すると、ロールを変えたつもりの呼び出し元が
+// 成功を受け取る。
 type updateUserRequest struct {
-	DisplayName *string `json:"display_name"`
-	Email       *string `json:"email"`
-	SystemRole  *string `json:"system_role"`
-	IsActive    *bool   `json:"is_active"`
+	DisplayName *string         `json:"display_name"`
+	Email       *string         `json:"email"`
+	SystemRole  json.RawMessage `json:"system_role"`
+	IsActive    *bool           `json:"is_active"`
 }
 
 // updateUserFields は検証を通ったあとの確定値。nil は「変更しない」。
 type updateUserFields struct {
 	displayName *string
 	email       *string
-	systemRole  *string
 	isActive    *bool
 }
 
 // changed は変更が1つでもあるかを返す。
 func (f updateUserFields) changed() bool {
-	return f.displayName != nil || f.email != nil || f.systemRole != nil || f.isActive != nil
+	return f.displayName != nil || f.email != nil || f.isActive != nil
 }
 
 // patchUser は PATCH /api/v1/admin/users/:id を処理する（ApiDesign.md 6.4）。
@@ -101,10 +109,9 @@ func (h *handler) patchUser(w http.ResponseWriter, r *http.Request) {
 		}
 
 		rows, err := q.UpdateAdminUserProfile(ctx, gen.UpdateAdminUserProfileParams{
-			Email:      nargText(fields.email),
-			SystemRole: nargText(fields.systemRole),
-			ActorID:    id,
-			Version:    version,
+			Email:   nargText(fields.email),
+			ActorID: id,
+			Version: version,
 		})
 		if err != nil {
 			return err // メールの一意制約違反はそのまま返す。呼び出し側で 409 に写す
@@ -137,15 +144,6 @@ func (h *handler) patchUser(w http.ResponseWriter, r *http.Request) {
 				UserID:  id,
 			}); err != nil {
 				return fmt.Errorf("user_identity.subject を更新できない: %w", err)
-			}
-		}
-
-		// **ロールを変えたら権限キャッシュを捨てる**（Design.md 6.4.5）。
-		// 消せなかったまま成功を返すと、降格したはずの利用者が TTL の間だけ
-		// 旧権限で動く。したがって失敗は業務処理ごと失敗させる。
-		if fields.systemRole != nil && *fields.systemRole != cur.SystemRole {
-			if err := q.InvalidateActorPermissionCache(ctx, id); err != nil {
-				return fmt.Errorf("権限キャッシュを無効化できない: %w", err)
 			}
 		}
 
@@ -214,7 +212,7 @@ func (h *handler) deleteUser(w http.ResponseWriter, r *http.Request) {
 			Detail: map[string]any{
 				"display_name":   cur.DisplayName,
 				"email":          cur.Email,
-				"system_role":    cur.SystemRole,
+				"system_role":    textPtr(cur.SystemRole),
 				"deleted_agents": deletedAgents,
 			},
 		}); err != nil {
@@ -296,7 +294,7 @@ func reassignCommentsToSystemActor(ctx context.Context, q gen.Querier, actorID s
 
 // ── ガード（ApiDesign.md 6.4 / 6.5）───────────────────────────
 
-// guardUserUpdate は 6.4 の表のうち、DBの制約で表せない3つを判定する。
+// guardUserUpdate は 6.4 の表のうち、DBの制約で表せないものを判定する。
 //
 // **メールの重複はここで見ない。** 6.2 と同じく UNIQUE 制約に委ねる
 // （事前に確認してから INSERT すると、その間に割り込まれる。5.3 の TOCTOU 対策）。
@@ -304,18 +302,17 @@ func guardUserUpdate(
 	ctx context.Context, q gen.Querier,
 	p *auth.Principal, cur gen.GetAdminUserRow, f updateUserFields,
 ) error {
-	demoting := f.systemRole != nil && *f.systemRole != cur.SystemRole
 	deactivating := f.isActive != nil && !*f.isActive && cur.IsActive
 
-	// **自分自身のロール変更と無効化を禁じる**（6.4）。表示名とメールは
+	// **自分自身の無効化を禁じる**（6.4）。表示名とメールは
 	// 自分でも変えてよい——禁止の目的は「管理者が自分の権限を失って
 	// 誰も管理できなくなる」ことの防止であり、表示名はそれに当たらない。
-	if cur.ID == p.ActorID && (demoting || deactivating) {
+	if cur.ID == p.ActorID && deactivating {
 		return apierr.New(apierr.SelfModificationForbidden).
-			WithMessage("自分自身のロール変更・無効化はできません。他のアドミニストレータに依頼してください")
+			WithMessage("自分自身を無効化することはできません。他のアドミニストレータに依頼してください")
 	}
 
-	if demoting || deactivating {
+	if deactivating {
 		if err := guardLastAdministrator(ctx, q, cur); err != nil {
 			return err
 		}
@@ -342,7 +339,7 @@ func guardUserDelete(
 // **対象が有効なアドミニストレータでなければ何も見ない。** 無効な管理者や
 // オペレータをいくら消しても、管理できる者が居なくなることはない。
 func guardLastAdministrator(ctx context.Context, q gen.Querier, cur gen.GetAdminUserRow) error {
-	if cur.SystemRole != systemRoleAdministrator || !cur.IsActive {
+	if cur.SystemRole.String != systemRoleAdministrator || !cur.IsActive {
 		return nil
 	}
 	n, err := q.CountActiveAdministrators(ctx)
@@ -360,11 +357,8 @@ func guardLastAdministrator(ctx context.Context, q gen.Querier, cur gen.GetAdmin
 
 // recordUserUpdate は 6.4 の監査を書く。
 //
-// **user.update を常に、system_role が変わったときは加えて role.change を
-// 記録する**（手順13a の判断）。2.10 が両方を挙げているのは、ロール変更を
-// 単独で追える必要があるためである（監査ログ画面 GuiDesign.md 5.7 の
-// 「操作」による絞り込み）。user.update だけにすると detail の中身を
-// 開かないとロール変更を見つけられない。
+// **ロールの変更は記録しない**——6.4.1 の口が role.change を単独で記録する
+// （監査ログ画面 GuiDesign.md 5.7 の「操作」で絞り込めるようにするため）。
 //
 // detail には**変更した項目だけ**を前後の形で入れる。送られなかった項目まで
 // 並べると、何が変わったのかが読み取れなくなる。
@@ -384,32 +378,16 @@ func recordUserUpdate(
 	if f.email != nil {
 		detail["email"] = changeDetail(cur.Email, *f.email)
 	}
-	if f.systemRole != nil {
-		detail["system_role"] = changeDetail(cur.SystemRole, *f.systemRole)
-	}
 	if f.isActive != nil {
 		detail["is_active"] = map[string]any{"before": cur.IsActive, "after": *f.isActive}
 	}
 
-	if err := rec.Record(ctx, q, audit.Entry{
+	return rec.Record(ctx, q, audit.Entry{
 		Action:     audit.UserUpdate,
 		Result:     audit.Success,
 		TargetType: "app_user",
 		TargetID:   id,
 		Detail:     detail,
-	}); err != nil {
-		return err
-	}
-
-	if f.systemRole == nil || *f.systemRole == cur.SystemRole {
-		return nil
-	}
-	return rec.Record(ctx, q, audit.Entry{
-		Action:     audit.RoleChange,
-		Result:     audit.Success,
-		TargetType: "app_user",
-		TargetID:   id,
-		Detail:     map[string]any{"system_role": changeDetail(cur.SystemRole, *f.systemRole)},
 	})
 }
 
@@ -457,16 +435,11 @@ func validateUpdateUser(req updateUserRequest) (updateUserFields, *apierr.Error)
 		}
 	}
 
-	if req.SystemRole != nil {
-		switch *req.SystemRole {
-		case systemRoleOperator, systemRoleAdministrator:
-			f.systemRole = req.SystemRole
-		default:
-			details = append(details, apierr.Detail{
-				Field: "system_role", Code: "invalid",
-				Message: "system_role は operator または administrator で指定してください",
-			})
-		}
+	if len(req.SystemRole) > 0 {
+		details = append(details, apierr.Detail{
+			Field: "system_role", Code: "not_allowed",
+			Message: "システムロールは PUT /admin/users/{id}/system-role で変更してください",
+		})
 	}
 
 	f.isActive = req.IsActive

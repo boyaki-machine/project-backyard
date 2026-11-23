@@ -516,7 +516,7 @@ func TestTimelineIntegration(t *testing.T) {
 	// ── 当初計画の版（9.17.3）──────────────────────────────────
 	memberID := ulidgen.New()
 	memberEmail := "tl-member-" + memberID + "@example.com"
-	seedUserWithRole(t, ctx, f.pool, gen.New(f.pool), memberID, memberEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, f.pool, gen.New(f.pool), memberID, memberEmail, auth.SystemRoleNone)
 	if _, err := f.pool.Exec(ctx, `INSERT INTO project_member (project_id, actor_id, role_key) VALUES ($1, $2, 'project_member')`,
 		f.projectID, memberID); err != nil {
 		t.Fatal(err)

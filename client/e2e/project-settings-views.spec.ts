@@ -51,7 +51,7 @@ async function setup(page: Page, opts: { delayMs?: number } = {}) {
     const reply = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     if (path === '/api/v1/me') {
       return reply({
-        actor: { id: 'admin', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'administrator',
+        actor: { id: 'admin', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'pb_administrator',
           locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
         permissions: [],
         projects: [{ key: 'demo', name: server.name, role: 'project_admin', permissions: ['project.view', 'project.edit', 'ticket.view'] }],

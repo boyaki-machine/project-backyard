@@ -205,15 +205,21 @@ func requireProjectPermissions(q gen.Querier, name string, permissions ...string
 				return
 			}
 
-			if !a.Reachable {
-				denyNotFound(w, r, q, label, a.ProjectID, key,
-					"プロジェクトのメンバーではなく、アドミニストレータでもない")
-				return
-			}
-
 			granted := slices.ContainsFunc(permissions, func(perm string) bool {
 				return auth.HasPermission(a.Permissions, perm)
 			})
+
+			// **非メンバーが届くのは、要求する権限をシステムロールの層で持つときだけ**
+			// （Design.md 6.4.5）。非メンバーの a.Permissions はシステムロール由来の
+			// 権限（スコープとの積）だけなので、granted がそのまま「システムロールで持つか」になる。
+			// pb_administrator は全権限を持つので全ルートに届き、pb_operator は
+			// project.archive のルートにだけ届く。チケット・文書は 403 ではなく 404 にする。
+			if !a.Reachable && !granted {
+				denyNotFound(w, r, q, label, a.ProjectID, key,
+					"プロジェクトのメンバーではなく、要求する権限をシステムロールでも持たない")
+				return
+			}
+
 			if !granted {
 				denyForbidden(w, r, q, label, a.ProjectID, key)
 				return
@@ -263,9 +269,10 @@ func projectAuthz(ctx context.Context, q gen.Querier, p *auth.Principal, key str
 		return nil, ctx, err
 	}
 
-	// 到達可否は「当人が見てよいか」と「このトークンで触れてよいか」の積。
+	// メンバーとしての到達可否は「所属しているか」と「このトークンで触れてよいか」の積。
 	// 後者は access_token.project_id による限定である（Principal.CanReachProject）。
-	a.Reachable = (a.RoleKey != "" || p.IsAdministrator()) && p.CanReachProject(a.ProjectID)
+	// 非メンバーの到達はルートの要求する権限で決まるので、ミドルウェアの側で判定する。
+	a.Reachable = a.RoleKey != "" && p.CanReachProject(a.ProjectID)
 	a.Permissions = auth.EffectivePermissions(systemPerms, projectPermissions, p.Scopes)
 	return a, auth.NewProjectAuthzContext(ctx, a), nil
 }

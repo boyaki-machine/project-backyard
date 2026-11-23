@@ -262,33 +262,34 @@ type fakeQuerier struct {
 	//
 	// detailUser が GetAdminUser の戻り。detailUserErr に pgx.ErrNoRows を
 	// 入れると「居ない（または kind が user でない）」を表せる。
-	detailUser        gen.GetAdminUserRow
-	detailUserErr     error
-	identityRows      []gen.ListUserIdentitiesRow
-	membershipRows    []gen.ListUserProjectMembershipsRow
-	sessionRows       []gen.ListUserSessionsRow
-	activeAdmins      int64
-	updateUserParams  []gen.UpdateAdminUserProfileParams
-	updateUserRows    int64
-	updateUserErr     error
-	updateActorParams []gen.UpdateAdminUserActorParams
-	subjectUpdates    []gen.UpdateLocalIdentitySubjectParams
-	appUserExists     bool
-	commentCount      int64
-	deletedActors     []string
-	deleteUserRows    int64
-	credentialID      string
-	credentialErr     error
-	credentialResets  []gen.ResetLocalCredentialParams
-	revokedActors     []string
-	revokedSessions   int64
-	upsertedMembers   []gen.UpsertProjectMemberParams
-	membershipRow     gen.GetProjectMembershipRow
-	deletedMembers    []gen.DeleteProjectMemberParams
-	deleteMemberRows  int64
-	invalidatedCaches []string
-	projectIDByKey    map[string]string
-	projectRoles      map[string]bool
+	detailUser             gen.GetAdminUserRow
+	detailUserErr          error
+	identityRows           []gen.ListUserIdentitiesRow
+	membershipRows         []gen.ListUserProjectMembershipsRow
+	sessionRows            []gen.ListUserSessionsRow
+	activeAdmins           int64
+	updateUserParams       []gen.UpdateAdminUserProfileParams
+	updateSystemRoleParams []gen.UpdateAdminUserSystemRoleParams
+	updateUserRows         int64
+	updateUserErr          error
+	updateActorParams      []gen.UpdateAdminUserActorParams
+	subjectUpdates         []gen.UpdateLocalIdentitySubjectParams
+	appUserExists          bool
+	commentCount           int64
+	deletedActors          []string
+	deleteUserRows         int64
+	credentialID           string
+	credentialErr          error
+	credentialResets       []gen.ResetLocalCredentialParams
+	revokedActors          []string
+	revokedSessions        int64
+	upsertedMembers        []gen.UpsertProjectMemberParams
+	membershipRow          gen.GetProjectMembershipRow
+	deletedMembers         []gen.DeleteProjectMemberParams
+	deleteMemberRows       int64
+	invalidatedCaches      []string
+	projectIDByKey         map[string]string
+	projectRoles           map[string]bool
 
 	// 自分自身（手順15。ApiDesign.md 4.2 / 4.3）
 	//
@@ -962,7 +963,7 @@ func loginRow(t *testing.T) gen.FindLocalLoginByEmailRow {
 		DisplayName:  "田中",
 		IsActive:     true,
 		Email:        testEmail,
-		SystemRole:   auth.SystemRoleAdministrator,
+		SystemRole:   pgtype.Text{String: auth.SystemRoleAdministrator, Valid: true},
 		Locale:       "ja",
 		Timezone:     "Asia/Tokyo",
 		IdentityID:   testIdentity,
@@ -976,8 +977,8 @@ func newFake(t *testing.T) *fakeQuerier {
 	return &fakeQuerier{
 		loginRow: loginRow(t),
 		permissions: map[string][]string{
-			auth.SystemRoleAdministrator: {"project.view", "ticket.view", "user.manage"},
-			auth.SystemRoleOperator:      {"project.view", "ticket.view"},
+			auth.SystemRoleAdministrator: {"project.view", "ticket.view", "user.manage", "user.role.assign", "project.membership.manage"},
+			auth.SystemRoleOperator:      {"user.manage", "project.membership.manage", "project.archive"},
 			"project_admin":              {"ticket.close"},
 		},
 	}
@@ -1163,6 +1164,15 @@ func (q *fakeQuerier) CountActiveAdministrators(context.Context) (int64, error) 
 func (q *fakeQuerier) UpdateAdminUserProfile(_ context.Context, arg gen.UpdateAdminUserProfileParams) (int64, error) {
 	q.opLog = append(q.opLog, "UpdateAdminUserProfile")
 	q.updateUserParams = append(q.updateUserParams, arg)
+	if q.updateUserErr != nil {
+		return 0, q.updateUserErr
+	}
+	return q.updateUserRows, nil
+}
+
+func (q *fakeQuerier) UpdateAdminUserSystemRole(_ context.Context, arg gen.UpdateAdminUserSystemRoleParams) (int64, error) {
+	q.opLog = append(q.opLog, "UpdateAdminUserSystemRole")
+	q.updateSystemRoleParams = append(q.updateSystemRoleParams, arg)
 	if q.updateUserErr != nil {
 		return 0, q.updateUserErr
 	}

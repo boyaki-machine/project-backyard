@@ -64,6 +64,22 @@ const loadError = ref<ApiError | null>(null)
 /** 自分自身か。ロール変更・無効化・削除はここで押せなくする（5.6.2） */
 const isSelf = computed(() => user.value !== null && auth.actor?.id === user.value.id)
 
+/**
+ * システムロールの付与と、アドミニストレータの保守ができるか（`user.role.assign`。
+ * `Design.md` 6.4.3）。オペレータは持たない。
+ */
+const canAssignRole = computed(() => auth.can('user.role.assign'))
+
+/**
+ * **対象を変える操作を出してよいか**（`GuiDesign.md` 5.6.2）。対象がアドミニストレータで、
+ * 見ている人が `user.role.assign` を持たない（オペレータ）なら出さない——押しても
+ * サーバが 403 で拒む（`ApiDesign.md` 6章の前書き）。押せない理由が状態ではなく
+ * 権限なので、`disabled` ではなく消す（設計原則4）。
+ */
+const canMaintain = computed(
+  () => user.value !== null && (canAssignRole.value || user.value.system_role !== 'pb_administrator'),
+)
+
 /** 想定外の例外も 2.5 の形に揃える。画面は `ApiError` だけを扱えばよくなる */
 function toApiError(e: unknown): ApiError {
   return e instanceof ApiError
@@ -255,7 +271,7 @@ async function saveBasic(): Promise<void> {
 }
 
 // ── システムロール（5.6.2）──────────────────────────────────
-const roleDraft = ref<'operator' | 'administrator'>('operator')
+const roleDraft = ref<usersApi.SystemRoleKey>(null)
 const savingRole = ref(false)
 const roleError = ref<ApiError | null>(null)
 const roleSaved = ref(false)
@@ -270,13 +286,14 @@ watch(roleDraft, () => {
 
 async function saveRole(): Promise<void> {
   const u = user.value
-  if (u === null || !roleChanged.value || savingRole.value || isSelf.value) return
+  if (u === null || !roleChanged.value || savingRole.value || isSelf.value || !canAssignRole.value) return
 
   savingRole.value = true
   roleError.value = null
   roleSaved.value = false
   try {
-    const res = await usersApi.updateUser(u.id, u.version, { system_role: roleDraft.value })
+    // 6.4.1 の専用の口。PATCH（6.4）は system_role を受け付けない
+    const res = await usersApi.updateUserSystemRole(u.id, u.version, roleDraft.value)
     apply(res)
     roleSaved.value = true
   } catch (e: unknown) {
@@ -654,7 +671,7 @@ function onMenuSelect(key: string): void {
 
       <template v-if="user" #subtitle>{{ user.email }}</template>
 
-      <template v-if="user" #actions>
+      <template v-if="user && canMaintain" #actions>
         <UserActionsMenu
           :items="menuItems"
           :label="$ui('{value0} の操作メニュー', { value0: user.display_name })"
@@ -685,12 +702,17 @@ function onMenuSelect(key: string): void {
       </div>
 
       <div v-else-if="user" class="blocks">
+        <!-- 管理者を変える操作を出さない理由（5.6.2）。消した操作の代わりに1行だけ出す -->
+        <p v-if="!canMaintain" class="hint maintain-note" role="note">
+          {{ $ui('アドミニストレータの保守はアドミニストレータが行います') }}
+        </p>
+
         <!-- ── 基本情報 ─────────────────────────────────────── -->
         <section class="block">
           <div class="block-head">
             <h2 class="block-title">{{ $ui('基本情報') }}</h2>
             <button
-              v-if="!editing"
+              v-if="!editing && canMaintain"
               type="button"
               class="secondary small"
               @click="startEdit"
@@ -781,7 +803,25 @@ function onMenuSelect(key: string): void {
         <section class="block">
           <h2 class="block-title">{{ $ui('システムロール') }}</h2>
 
-          <div class="choices" role="radiogroup" :aria-label="$ui('システムロール')">
+          <!-- 付与できない人（オペレータ）には、いまのロールを読み取りで出すだけ（5.6.2） -->
+          <p v-if="!canAssignRole" class="role-readonly">
+            {{ rolesStore.userRoleLabel('user', user.system_role) }}
+          </p>
+
+          <div v-if="canAssignRole" class="choices" role="radiogroup" :aria-label="$ui('システムロール')">
+            <label class="choice">
+              <input
+                v-model="roleDraft"
+                type="radio"
+                name="system_role"
+                :value="null"
+                :disabled="savingRole || isSelf"
+              />
+              <span class="choice-body">
+                <span class="choice-label">{{ $ui('なし') }}</span>
+                <span class="choice-description">{{ $ui('所属するプロジェクトだけを使います') }}</span>
+              </span>
+            </label>
             <label v-for="r in systemRoles" :key="r.key" class="choice">
               <input
                 v-model="roleDraft"
@@ -797,7 +837,7 @@ function onMenuSelect(key: string): void {
             </label>
           </div>
 
-          <div class="actions-row">
+          <div v-if="canAssignRole" class="actions-row">
             <!-- 押せない理由を添える（5.6.2）。項目そのものは消さない -->
             <span v-if="isSelf" class="hint">{{ $ui('自分自身のロールは変更できません') }}</span>
             <button
@@ -900,6 +940,7 @@ function onMenuSelect(key: string): void {
                 </td>
                 <td class="row-actions">
                   <button
+                    v-if="canMaintain"
                     type="button"
                     class="secondary small"
                     :disabled="resetting"
@@ -924,6 +965,7 @@ function onMenuSelect(key: string): void {
                 <td class="row-actions">
                   <!-- **黙って消さず、押せない理由を添える**（5.6.2 の作法） -->
                   <button
+                    v-if="canMaintain"
                     type="button"
                     class="secondary small"
                     :disabled="mfaCount === 0 || mfaResetting"
@@ -942,6 +984,7 @@ function onMenuSelect(key: string): void {
                 </td>
                 <td class="row-actions">
                   <button
+                    v-if="canMaintain"
                     type="button"
                     class="secondary small"
                     :disabled="passkeyCount === 0 || passkeyResetting"
@@ -978,7 +1021,7 @@ function onMenuSelect(key: string): void {
             </tbody>
           </table>
 
-          <div class="actions-row">
+          <div v-if="canMaintain" class="actions-row">
             <button
               type="button"
               class="secondary"
@@ -1239,6 +1282,19 @@ select:disabled {
   color: var(--pb-text-muted);
   font-size: 13px;
   line-height: 1.7;
+}
+
+/* 対象がアドミニストレータで、保守できない人に出す1行（5.6.2） */
+.maintain-note {
+  padding: 8px 12px;
+  border: 1px solid var(--pb-border);
+  border-radius: 6px;
+}
+
+/* 付与できない人に出す、いまのロール（読み取りのみ） */
+.role-readonly {
+  margin: 0;
+  font-size: 14px;
 }
 
 /* ── ロールの選択（追加モーダルと同じ形）─────────────────── */

@@ -6,7 +6,7 @@
 
 -- ListRolePermissions はロール1つに割り当てられた権限キーを返す。
 --
--- app_user.system_role（'operator' / 'administrator'）は role.key と同じ
+-- app_user.system_role（'pb_operator' / 'pb_administrator'。NULL はロールなし）は role.key と同じ
 -- 語彙であるため、システムロールの権限もこのクエリで引ける（DbDesign.md 7.3）。
 --
 -- name: ListRolePermissions :many

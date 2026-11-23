@@ -6,7 +6,7 @@ const session = {
     kind: 'user',
     display_name: 'Test User',
     email: 'test@example.com',
-    system_role: 'administrator',
+    system_role: 'pb_administrator',
     locale: 'ja',
     timezone: 'Asia/Tokyo',
     theme: 'light',

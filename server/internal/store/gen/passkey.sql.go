@@ -245,7 +245,7 @@ type FindPasskeyLoginRow struct {
 	DisplayName       string
 	IsActive          bool
 	Email             string
-	SystemRole        string
+	SystemRole        pgtype.Text
 	Locale            string
 	Timezone          string
 	Theme             string

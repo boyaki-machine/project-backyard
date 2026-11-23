@@ -483,8 +483,8 @@ func TestCreateProjectRollsBackWhenAuditFails(t *testing.T) {
 // project.create を持たなければ 403（Design.md 6.4.4）。
 func TestCreateProjectRequiresPermission(t *testing.T) {
 	q, tx := createFake(t)
-	q.permissions[auth.SystemRoleOperator] = []string{"project.view"}
-	token := tokenAs(q, auth.SystemRoleOperator)
+	q.permissions[auth.SystemRoleNone] = []string{"project.view"}
+	token := tokenAs(q, auth.SystemRoleNone)
 
 	rec := postProject(q, tx, token, validCreateBody)
 	if rec.Code != http.StatusForbidden {

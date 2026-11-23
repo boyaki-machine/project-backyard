@@ -3,13 +3,13 @@
 -- 手順3で pb admin create が直接書いていたSQLを sqlc へ移したもの。
 
 -- name: CountAdministrators :one
-SELECT count(*) FROM app_user WHERE system_role = 'administrator';
+SELECT count(*) FROM app_user WHERE system_role = 'pb_administrator';
 
 -- name: CreateUserActor :exec
 INSERT INTO actor (id, kind, display_name) VALUES (@id, 'user', @display_name);
 
 -- name: CreateAdministrator :exec
-INSERT INTO app_user (actor_id, email, system_role) VALUES (@actor_id, @email, 'administrator');
+INSERT INTO app_user (actor_id, email, system_role) VALUES (@actor_id, @email, 'pb_administrator');
 
 -- name: CreateUserIdentity :exec
 INSERT INTO user_identity (id, user_id, provider_key, subject)
@@ -33,9 +33,10 @@ SELECT count(*) FROM app_user;
 SELECT actor_id FROM app_user WHERE email = @email;
 
 -- system_role を引数に取る点だけが CreateAdministrator と違う。
+-- **NULL を渡せばシステムロールなし**（一般の利用者。DbDesign.md 6.35）。
 -- name: CreateAppUser :exec
 INSERT INTO app_user (actor_id, email, system_role)
-VALUES (@actor_id, @email, @system_role);
+VALUES (@actor_id, @email, sqlc.narg('system_role'));
 
 -- actor を消せば app_user / user_identity / local_credential /
 -- project_member / access_token は ON DELETE CASCADE で追従する（DbDesign.md 6.2 / 6.3）。
@@ -292,7 +293,7 @@ ORDER BY t.issued_at DESC;
 SELECT count(*)
 FROM app_user u
 JOIN actor a ON a.id = u.actor_id
-WHERE u.system_role = 'administrator' AND a.is_active;
+WHERE u.system_role = 'pb_administrator' AND a.is_active;
 
 -- ── 更新（ApiDesign.md 6.4）─────────────────────────────────
 
@@ -304,9 +305,10 @@ WHERE u.system_role = 'administrator' AND a.is_active;
 -- 直後に古い version でもう一度 PATCH が通ってしまう。したがって呼び出し側は
 -- **どのフィールドを変えるときも必ずこの文を通す**こと。
 --
--- 部分更新は sqlc.narg + COALESCE（UpdateProject と同じ）。email も
--- system_role も NULL への更新は無く（どちらも NOT NULL 列）、
--- description のような「送られたか」を別に受ける必要はない。
+-- 部分更新は sqlc.narg + COALESCE（UpdateProject と同じ）。email は
+-- NOT NULL 列で NULL への更新は無く、「送られたか」を別に受ける必要はない。
+-- **system_role はここでは変えない**——NULL（ロールなし）へ戻せる必要があり、
+-- 必要権限も違う（ApiDesign.md 6.4.1。UpdateAdminUserSystemRole）。
 --
 -- 不一致・不在はどちらも 0 行になる。呼び出し側が行の有無を引いて
 -- 409（conflict）と 404（not_found）を分ける。
@@ -314,7 +316,16 @@ WHERE u.system_role = 'administrator' AND a.is_active;
 -- name: UpdateAdminUserProfile :execrows
 UPDATE app_user SET
   email       = COALESCE(sqlc.narg('email')::citext, email),
-  system_role = COALESCE(sqlc.narg('system_role'), system_role),
+  version     = version + 1
+WHERE actor_id = @actor_id AND version = @version;
+
+-- UpdateAdminUserSystemRole は PUT /admin/users/:id/system-role の更新である
+-- （ApiDesign.md 6.4.1）。**NULL を書ける**（システムロールを外す）ので COALESCE を使わない。
+-- 楽観ロックは UpdateAdminUserProfile と同じ version で取る。
+--
+-- name: UpdateAdminUserSystemRole :execrows
+UPDATE app_user SET
+  system_role = sqlc.narg('system_role'),
   version     = version + 1
 WHERE actor_id = @actor_id AND version = @version;
 

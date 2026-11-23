@@ -60,11 +60,11 @@ func TestMeAgentsIntegration(t *testing.T) {
 	// doc.view を持つが、doc.edit はプロジェクトロールから得る。
 	ownerID := ulidgen.New()
 	ownerEmail := "agt-owner-" + uniq + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, ownerID, ownerEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, ownerID, ownerEmail, auth.SystemRoleNone)
 
 	otherID := ulidgen.New()
 	otherEmail := "agt-other-" + uniq + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, otherID, otherEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, otherID, otherEmail, auth.SystemRoleNone)
 
 	adminID := ulidgen.New()
 	adminEmail := "agt-admin-" + uniq + "@example.com"
@@ -621,7 +621,7 @@ func TestMeAgentsIntegration(t *testing.T) {
 
 		victimID := ulidgen.New()
 		victimEmail := "agt-victim-" + strings.ToLower(victimID) + "@example.com"
-		seedUserWithRole(t, ctx, pool, q, victimID, victimEmail, auth.SystemRoleOperator)
+		seedUserWithRole(t, ctx, pool, q, victimID, victimEmail, auth.SystemRoleNone)
 		if err := q.AddProjectMember(ctx, gen.AddProjectMemberParams{
 			ProjectID: projectID, ActorID: victimID, RoleKey: "project_member",
 		}); err != nil {

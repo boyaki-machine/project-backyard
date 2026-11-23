@@ -84,6 +84,8 @@ type Deps struct {
 //	middleware.RequireProjectPermission(deps.Queries, "ticket.close") プロジェクト層（{key} が要る）
 //	middleware.RequirePermissionUnlessQuery(deps.Queries, "user.manage", "scope", "project")
 //	                                        クエリの値で素通しする例外（7.1 の GET /roles だけ）
+//	middleware.RequireUserMaintainable(deps.Queries, "user.role.assign")
+//	                                        対象（{id}）が管理者のときだけ求める（6章の書き込み）
 //
 // 認証・自分自身の3本（ApiDesign.md 3.1 / 3.2 / 4.1）に .With(...) が
 // 付いていないのは、いずれも「必要権限：不要」または「認証済み・本人」で
@@ -225,16 +227,16 @@ func Mount(r chi.Router, deps Deps) {
 
 		// ── プロジェクト（ApiDesign.md 5章）──────────────────
 		//
-		// 一覧が要求するのは project.view であり、**どのプロジェクトが見えるかは
-		// 決めない**（オペレータもシステムロールとして project.view を持つ）。
-		// 可視範囲の絞り込みはハンドラ側のクエリが行う（5.1、手順6a の判断）。
-		r.With(middleware.RequirePermission(deps.Queries, "project.view")).
-			Get("/projects", h.listProjects)
+		// **一覧は権限を要求しない**（5.1）。システムロールを持たない一般の利用者は
+		// システムロールの層に権限を持たないため、project.view を求めると誰も
+		// 一覧を見られない。見える範囲は所属で絞り、全件が見えるのはシステムロールの
+		// 層で project.membership.manage を持つ人だけである（ハンドラ側のクエリ）。
+		r.Get("/projects", h.listProjects)
 		// check-key は作成前の確認であり、作成と同じ権限を要求する（5.2）。
 		// 誰でも叩けると、キーの当たりを付けてプロジェクトの存在を探れる。
 		r.With(middleware.RequirePermission(deps.Queries, "project.create")).
 			Get("/projects/check-key", h.checkProjectKey)
-		// project.create を持つのはアドミニストレータのみ（5.3、
+		// project.create を持つのは pb_operator と pb_administrator（5.3、
 		// DbDesign.md 7.3）。ここで役割を名指ししないのは、権限の割り当てが
 		// role_permission のデータ側で決まるためである（Design.md 6.4.2）。
 		r.With(middleware.RequirePermission(deps.Queries, "project.create")).
@@ -242,10 +244,10 @@ func Mount(r chi.Router, deps Deps) {
 
 		// ── プロジェクト個別（5.4〜5.6）────────────────────────
 		//
-		// **ここから先は RequireProjectPermission を使う。** システムロールだけを
-		// 見る RequirePermission では、非メンバーのオペレータ（system_role として
-		// project.view を持つ）が他人のプロジェクトを読めてしまう。到達できない
-		// プロジェクトは 404 に倒す（Design.md 6.4.5）。
+		// **ここから先は RequireProjectPermission を使う。** 非メンバーが届くのは、
+		// 要求する権限をシステムロールの層で持つときだけである（pb_operator は
+		// アーカイブだけ、pb_administrator は全ルート）。到達できないプロジェクトは
+		// 404 に倒す（Design.md 6.4.5）。
 		//
 		// **{key} は check-key より後に並べても効く。** chi は静的なセグメントを
 		// パラメータより優先するため、/projects/check-key は必ず上の行に届く。
@@ -259,7 +261,7 @@ func Mount(r chi.Router, deps Deps) {
 			Post("/projects/{key}/archive", h.archiveProject)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "project.archive")).
 			Post("/projects/{key}/unarchive", h.unarchiveProject)
-		// 物理削除（5.6.1）。project.delete は administrator だけが持つ（DbDesign.md 7.2）
+		// 物理削除（5.6.1）。project.delete は pb_administrator だけが持つ（DbDesign.md 7.2）
 		r.With(middleware.RequireProjectPermission(deps.Queries, "project.delete")).
 			Delete("/projects/{key}", h.deleteProject)
 
@@ -684,10 +686,9 @@ func Mount(r chi.Router, deps Deps) {
 
 		// ── ユーザー管理（ApiDesign.md 6章）────────────────────
 		//
-		// **6章はすべてアドミニストレータ専用**（同章の前書き）。プロジェクト層は
-		// 関係しないので RequirePermission で足りる。user.manage を持つのは
-		// アドミニストレータのみ（DbDesign.md 7.3）だが、ここで
-		// 役割を名指ししないのは割り当てが role_permission のデータ側で
+		// **6章の必要権限は user.manage**（同章の前書き。pb_operator と
+		// pb_administrator が持つ）。プロジェクト層は関係しないので RequirePermission で
+		// 足りる。ここで役割を名指ししないのは割り当てが role_permission のデータ側で
 		// 決まるためである（Design.md 6.4.2）。
 		r.With(middleware.RequirePermission(deps.Queries, "user.manage")).
 			Get("/admin/users", h.listUsers)
@@ -701,35 +702,48 @@ func Mount(r chi.Router, deps Deps) {
 
 		// ── ユーザー個別（6.3〜6.8）────────────────────────────
 		//
-		// **プロジェクト個別（5.4〜5.6）と違い RequirePermission のままでよい。**
-		// 誰のアカウントを触るかによって必要権限が変わらないためである
-		// （6章はすべて user.manage）。自分自身や最後のアドミニストレータを
-		// 守るのは認可ではなく業務のガードであり、ハンドラ側にある（6.4 / 6.5）。
+		// **書き込みは、対象が pb_administrator なら user.role.assign も要る**
+		// （6章の前書き。RequireUserMaintainable）。管理者を作り替えられると、その
+		// 管理者としてログインできるため。読む口（6.3）は対象を問わない。
+		// 自分自身や最後のアドミニストレータを守るのは認可ではなく業務のガードであり、
+		// ハンドラ側にある（6.4 / 6.5）。
 		//
 		// **{id} は静的なセグメントより後に並べても効く。** chi は静的な
 		// セグメントをパラメータより優先するため、/admin/users への
 		// GET / POST は上の2行に届く。
 		r.With(middleware.RequirePermission(deps.Queries, "user.manage")).
 			Get("/admin/users/{id}", h.getUser)
-		r.With(middleware.RequirePermission(deps.Queries, "user.manage")).
+		r.With(middleware.RequirePermission(deps.Queries, "user.manage"),
+			middleware.RequireUserMaintainable(deps.Queries, "user.role.assign")).
 			Patch("/admin/users/{id}", h.patchUser)
-		r.With(middleware.RequirePermission(deps.Queries, "user.manage")).
+		// システムロールの変更（6.4.1）。**user.manage ではなく user.role.assign**
+		// ——pb_operator が自分や他人をアドミニストレータへ上げられないようにする。
+		r.With(middleware.RequirePermission(deps.Queries, "user.role.assign")).
+			Put("/admin/users/{id}/system-role", h.putUserSystemRole)
+		r.With(middleware.RequirePermission(deps.Queries, "user.manage"),
+			middleware.RequireUserMaintainable(deps.Queries, "user.role.assign")).
 			Delete("/admin/users/{id}", h.deleteUser)
-		r.With(middleware.RequirePermission(deps.Queries, "user.manage")).
+		r.With(middleware.RequirePermission(deps.Queries, "user.manage"),
+			middleware.RequireUserMaintainable(deps.Queries, "user.role.assign")).
 			Post("/admin/users/{id}/password-reset", h.resetUserPassword)
-		r.With(middleware.RequirePermission(deps.Queries, "user.manage")).
+		r.With(middleware.RequirePermission(deps.Queries, "user.manage"),
+			middleware.RequireUserMaintainable(deps.Queries, "user.role.assign")).
 			Post("/admin/users/{id}/sessions/revoke", h.revokeUserSessions)
 		// 第2要素の解除（ApiDesign.md 6.9）。**6.6 のリセットと同じ
 		// 権限だが別の操作である**——あちらはパスワード、こちらは認証器。
-		r.With(middleware.RequirePermission(deps.Queries, "user.manage")).
+		r.With(middleware.RequirePermission(deps.Queries, "user.manage"),
+			middleware.RequireUserMaintainable(deps.Queries, "user.role.assign")).
 			Post("/admin/users/{id}/mfa/reset", h.resetUserMfa)
 		// パスキーの全削除（ApiDesign.md 6.10）。**6.9 と同じ権限だが別の操作
 		// である**——あちらは第2要素、こちらはパスワードの代わりになる鍵。
-		r.With(middleware.RequirePermission(deps.Queries, "user.manage")).
+		r.With(middleware.RequirePermission(deps.Queries, "user.manage"),
+			middleware.RequireUserMaintainable(deps.Queries, "user.role.assign")).
 			Post("/admin/users/{id}/passkeys/reset", h.resetUserPasskeys)
-		r.With(middleware.RequirePermission(deps.Queries, "user.manage")).
+		// 所属（6.8）。ユーザー管理と分けた project.membership.manage で守る——
+		// 後でプロジェクトのロールにも渡せる形にしておく（DbDesign.md 6.35）。
+		r.With(middleware.RequirePermission(deps.Queries, "project.membership.manage")).
 			Put("/admin/users/{id}/memberships/{key}", h.putUserMembership)
-		r.With(middleware.RequirePermission(deps.Queries, "user.manage")).
+		r.With(middleware.RequirePermission(deps.Queries, "project.membership.manage")).
 			Delete("/admin/users/{id}/memberships/{key}", h.deleteUserMembership)
 
 		// ── アプリケーション設定（ApiDesign.md 11章）──────────────
@@ -790,10 +804,11 @@ func Mount(r chi.Router, deps Deps) {
 
 		// ── バックアップと復元（ApiDesign.md 11.11〜11.12）────
 		//
-		// **書き出しは読むだけ、取り込みは PB 全体を入れ替える。** 権限は
-		// 同じ system.settings だが、取り込みは**画面で pb_owner の資格情報も
+		// **書き出しは読むだけ、取り込みは PB 全体を入れ替える。** 書き出しは
+		// system.backup（pb_operator も持つ。ApiDesign.md 11.11）、取り込みは
+		// system.settings のまま。取り込みは**画面で pb_owner の資格情報も
 		// 受け取る**（DbDesign.md 3.4）——PB はそれを持たない。
-		r.With(middleware.RequirePermission(deps.Queries, "system.settings")).
+		r.With(middleware.RequirePermission(deps.Queries, "system.backup")).
 			Get("/admin/backup.tar.gz", h.downloadBackup)
 		r.With(middleware.RequirePermission(deps.Queries, "system.settings")).
 			Post("/admin/restore", h.restoreBackup)

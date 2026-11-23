@@ -1835,4 +1835,12 @@ export const uiMessages: Record<string, string> = {
   "チケット・コメント・文書ごと消え、戻せません。": "Tickets, comments, and documents are deleted and cannot be restored.",
   "削除しても監査ログは残ります。": "Audit logs are kept after deletion.",
   "アーカイブしてから削除できます。": "Archive the project before deleting it.",
+  "所属するプロジェクトだけを使います": "Uses only the projects they belong to.",
+  "未所属": "Not a member",
+  "アーカイブ": "Archive",
+  "{value0} のアーカイブを解除します。メンバーは再び更新できるようになります。": "Unarchive {value0}. Members will be able to update it again.",
+  "{value0} をアーカイブします。一覧の既定の表示から外れ、メンバーは更新できなくなります。解除すれば元に戻せます。": "Archive {value0}. It is hidden from the default list and members can no longer update it. You can unarchive it later.",
+  "アドミニストレータの保守はアドミニストレータが行います": "Only administrators can maintain administrator accounts.",
+  "ユーザーの追加と保守・プロジェクトの作成と所属の管理・アーカイブ・監査ログの確認・バックアップの書き出しができます": "Can add and maintain users, create projects and manage memberships, archive projects, review audit logs, and export backups.",
+  "システム設定・セキュリティを含め、PB のすべてを操作できます": "Can operate everything in PB, including system settings and security.",
 }

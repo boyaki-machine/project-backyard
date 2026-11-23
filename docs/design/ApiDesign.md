@@ -2579,7 +2579,7 @@ GET /api/v1/admin/users?kind=all&is_active=all&sort=display_name&order=asc&page=
 
 **これらのガードをAPI側に置くことが重要である。** UIだけで防ぐと、直接APIを叩いた場合に**誰もログインできないインスタンス**が生まれうる。
 
-`is_active` を変えたときは当該ユーザーの権限キャッシュを無効化する（`Design.md` 6.4.5）。
+**無効化は権限キャッシュを捨てなくても効く**——認証が毎回 `actor.is_active` を見るためである。
 
 ### 6.4.1 `PUT /api/v1/admin/users/:id/system-role`
 

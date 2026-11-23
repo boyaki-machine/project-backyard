@@ -360,7 +360,7 @@ func (h *handler) completePasskeyLogin(
 		ActorID:            row.UserID,
 		DisplayName:        row.DisplayName,
 		Email:              row.Email,
-		SystemRole:         row.SystemRole,
+		SystemRole:         row.SystemRole.String,
 		Locale:             row.Locale,
 		Timezone:           row.Timezone,
 		Theme:              row.Theme,

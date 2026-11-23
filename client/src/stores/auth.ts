@@ -38,8 +38,6 @@ export const useAuthStore = defineStore('auth', () => {
   /** 所属プロジェクトと、そこでの実効権限 */
   const projects = computed<SessionProject[]>(() => session.value?.projects ?? [])
 
-  const isAdministrator = computed(() => actor.value?.system_role === 'administrator')
-
   /**
    * 自律実行が有効か（`ApiDesign.md` 4.1 の `features.delegation`。`Delegation.md` 1.3）。
    * **無効なら、自律実行の入口を出さない**（`GuiDesign.md` 5.5「自律実行」）。
@@ -73,7 +71,7 @@ export const useAuthStore = defineStore('auth', () => {
   function canInProject(key: string, permission: string): boolean {
     const p = projectByKey(key)
     if (p) return p.permissions.includes(permission)
-    // 非メンバーのアドミニストレータはシステムロール層だけで判定する。
+    // 非メンバーはシステムロール層だけで判定する（届くのはその権限を持つときだけ）。
     return can(permission)
   }
 
@@ -81,11 +79,13 @@ export const useAuthStore = defineStore('auth', () => {
    * そのプロジェクトに到達してよいか（`GuiDesign.md` 7.2 手順2）。
    *
    * サーバ側 `RequireProjectPermission` と同じ規則にする（`Design.md` 6.4.5）。
-   * 非メンバーかつ非アドミニストレータなら 404 相当であり、**403 にはしない**
-   * （存在そのものを漏らさないため）。
+   * **非メンバーが届くのは、要求する権限をシステムロールの層で持つときだけ**である。
+   * プロジェクトの画面はどれも `project.view` を要するので、それで判定する
+   * （アドミニストレータは届き、オペレータは届かない）。届かなければ 404 相当であり、
+   * **403 にはしない**（存在そのものを漏らさないため）。役割の名前では判定しない。
    */
   function canReachProject(key: string): boolean {
-    return isAdministrator.value || projectByKey(key) !== undefined
+    return projectByKey(key) !== undefined || can('project.view')
   }
 
   /**
@@ -229,7 +229,6 @@ export const useAuthStore = defineStore('auth', () => {
     actor,
     permissions,
     projects,
-    isAdministrator,
     delegationEnabled,
     mustChangePassword,
     projectByKey,

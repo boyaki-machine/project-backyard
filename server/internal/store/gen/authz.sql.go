@@ -270,7 +270,7 @@ ORDER BY permission_key
 // 書き写さない。写すと DbDesign.md 7.2 / 7.3 のシードと二重管理になる。
 // ListRolePermissions はロール1つに割り当てられた権限キーを返す。
 //
-// app_user.system_role（'operator' / 'administrator'）は role.key と同じ
+// app_user.system_role（'pb_operator' / 'pb_administrator'。NULL はロールなし）は role.key と同じ
 // 語彙であるため、システムロールの権限もこのクエリで引ける（DbDesign.md 7.3）。
 func (q *Queries) ListRolePermissions(ctx context.Context, roleKey string) ([]string, error) {
 	rows, err := q.db.Query(ctx, listRolePermissions, roleKey)
@@ -359,7 +359,7 @@ WHERE id = $2
 type SaveTokenPermissionCacheParams struct {
 	CachedPermissions []byte
 	ID                string
-	SystemRole        string
+	SystemRole        pgtype.Text
 }
 
 // ── 実効権限のセッションキャッシュ（Design.md 6.4.5、手順6b） ──────────

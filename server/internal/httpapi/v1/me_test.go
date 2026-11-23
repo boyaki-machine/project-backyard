@@ -70,8 +70,8 @@ func TestMeReturnsSessionView(t *testing.T) {
 		t.Error("expires_at が null（セッションには期限がある）")
 	}
 	perms := view["permissions"].([]any)
-	if len(perms) != 3 {
-		t.Errorf("permissions = %v, want 3件", perms)
+	if want := len(newFake(t).permissions[auth.SystemRoleAdministrator]); len(perms) != want {
+		t.Errorf("permissions = %v, want %d件", perms, want)
 	}
 }
 
@@ -128,10 +128,10 @@ func TestMeFoldsProjectMemberships(t *testing.T) {
 	if first["key"] != "my-app" || first["role"] != "project_admin" {
 		t.Errorf("projects[0] = %v", first)
 	}
-	// システムロール（3件）にプロジェクトロールの ticket.close が合流する。
+	// システムロールの権限にプロジェクトロールの ticket.close が合流する。
 	perms := first["permissions"].([]any)
-	if len(perms) != 4 {
-		t.Errorf("projects[0].permissions = %v, want 4件（システム3 ∪ プロジェクト1）", perms)
+	if want := len(newFake(t).permissions[auth.SystemRoleAdministrator]) + 1; len(perms) != want {
+		t.Errorf("projects[0].permissions = %v, want %d件（システム ∪ プロジェクト1）", perms, want)
 	}
 }
 

@@ -46,8 +46,8 @@ func TestLoginSuccess(t *testing.T) {
 
 	// permissions はシステムロール由来の実効権限（ApiDesign.md 4.1）。
 	perms, _ := view["permissions"].([]any)
-	if len(perms) != 3 {
-		t.Errorf("permissions = %v, want 3件", view["permissions"])
+	if want := len(newFake(t).permissions[auth.SystemRoleAdministrator]); len(perms) != want {
+		t.Errorf("permissions = %v, want %d件", view["permissions"], want)
 	}
 
 	// projects は所属が無くても null ではなく空配列で返る。

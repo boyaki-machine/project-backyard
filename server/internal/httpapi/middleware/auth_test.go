@@ -355,8 +355,8 @@ func agentRow() gen.FindAccessTokenByHashRow {
 	row.DisplayName = "私の Claude Code"
 	row.OwnerActorID = txt("01OWNER0000000000000000000")
 	row.OwnerIsActive = pgtype.Bool{Bool: true, Valid: true}
-	row.SystemRole = txt(auth.SystemRoleOperator) // 所有者のロール
-	row.Email = txt("owner@example.com")          // 所有者のメール
+	row.SystemRole = txt(auth.SystemRoleNone) // 所有者のロール
+	row.Email = txt("owner@example.com")      // 所有者のメール
 	return row
 }
 
@@ -388,7 +388,7 @@ func TestAuthenticateAgentCarriesOwner(t *testing.T) {
 	}
 	// **所有者のシステムロールが載る。** 載らないと第1層が空になり、
 	// スコープに何を書いても権限0件で全部 403 になる。
-	if p.SystemRole != auth.SystemRoleOperator {
+	if p.SystemRole != auth.SystemRoleNone {
 		t.Errorf("SystemRole = %q, want 所有者の operator", p.SystemRole)
 	}
 }

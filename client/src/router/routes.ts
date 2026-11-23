@@ -71,10 +71,13 @@ const routeSources: RouteRecordRaw[] = [
 
   // 新規作成モーダルは URL を持つ唯一のモーダル（GuiDesign.md 3.2 の `?new=1`）。
   // モーダル本体は手順10b。
+  //
+  // **権限を求めない**（`ApiDesign.md` 5.1）。システムロールを持たない一般の利用者は
+  // システムロールの層に権限を持たないので、`project.view` を求めると誰も開けない。
+  // 見える範囲はサーバが所属で絞る。
   {
     path: '/projects',
     component: ProjectsPage,
-    meta: { permission: 'project.view' },
   },
 
   // 実画面（GuiDesign.md 5.3）。手順19b でプレースホルダから差し替えた。

@@ -1392,10 +1392,12 @@ export interface paths {
         };
         /**
          * プロジェクト一覧
-         * @description 自分がメンバーであるプロジェクトを返す。アドミニストレータは全件（ApiDesign.md 5.1）。
+         * @description 自分が所属するプロジェクトを返す。システムロールの層で `project.membership.manage` を
+         *     持つ人（オペレータ・アドミニストレータ）には全件を返す（ApiDesign.md 5.1）。
          *
-         *     **必要権限は `project.view`。** ただしこの権限は「どのプロジェクトが見えるか」を
-         *     決めない（オペレータもシステムロールとして持つ）。可視範囲はメンバーシップで絞る。
+         *     **必要権限は無い（認証済みであればよい）。** システムロールを持たない一般の利用者は
+         *     システムロールの層に権限を持たないため、`project.view` を要求すると誰も一覧を見られない。
+         *     全件が見える人にも、所属しないプロジェクトの中身（チケット・文書）は見えない。
          *
          *     `ticket_count` / `closed_count` / `progress` を含めるのは、プロジェクトごとに
          *     件数を問い合わせる N+1 を避けるためである（5.1）。
@@ -1480,7 +1482,7 @@ export interface paths {
         /**
          * プロジェクトの物理削除
          * @description プロジェクトと、それに属する行をすべて消す（ApiDesign.md 5.6.1）。**取り消せない。**
-         *     必要権限は `project.delete`（`administrator` だけが持つ）。
+         *     必要権限は `project.delete`（`pb_administrator` だけが持つ）。
          *
          *     **アーカイブ済みのときだけ消せる**（そうでなければ 409）。本文の `confirm_key` が
          *     URL のプロジェクトキーと一致しなければ 422（`details[].field` が `confirm_key`）。
@@ -2428,9 +2430,8 @@ export interface paths {
          * @description 物理削除（ApiDesign.md 9.5.3、DbDesign.md 4.6 の既定）。
          *     **必要権限は `ticket.delete`**。
          *
-         *     **「持たない人」が実在する唯一のチケット権限である**——`operator`
-         *     （システムロール）は `ticket.delete` を持たず、持つのは `administrator` と
-         *     `project_admin` だけである（migration 0010）。
+         *     **「持たない人」が実在するチケット権限である**——持つのは `pb_administrator` と
+         *     `project_admin` だけである（migration 0010 / 0073）。
          *
          *     **子チケットは削除しない。** `ticket.parent_id` は `ON DELETE SET NULL` であり、
          *     子は親を失って表示上のトップレベルへ上がる。**この挙動を確認ダイアログに明示する**
@@ -4148,8 +4149,8 @@ export interface paths {
         put?: never;
         /**
          * 文書の作成
-         * @description 文書を1件作る（ApiDesign.md 10.4）。**必要権限は `doc.edit`**——**`operator` と
-         *     `project_member` はこれを持たない**（DbDesign.md 8.1.4）。憲章は全参加者を縛るため、
+         * @description 文書を1件作る（ApiDesign.md 10.4）。**必要権限は `doc.edit`**——**`project_member` と
+         *     `project_viewer` はこれを持たない**（DbDesign.md 8.1.4）。憲章は全参加者を縛るため、
          *     更新できる人を絞る。
          *
          *     `slug` は同じ親の下で一意で、重複は 409 `already_exists`。`parent_path` を省略・`null`
@@ -4386,7 +4387,7 @@ export interface paths {
         /**
          * ユーザー一覧
          * @description 人間とエージェントを同じ一覧に返す（ApiDesign.md 6.1、DbDesign.md 6.2 の
-         *     `actor` 統合設計）。**必要権限は `user.manage`**（アドミニストレータのみ）。
+         *     `actor` 統合設計）。**必要権限は `user.manage`**（オペレータとアドミニストレータ）。
          *
          *     `kind` によって意味を持たないフィールドは `null` を返し、フィールド自体を
          *     省略しない。**`agent` は `kind='agent'` の行にだけ入る**（人間の行では `null`）。
@@ -4400,6 +4401,7 @@ export interface paths {
         /**
          * ユーザーの作成
          * @description ユーザーを作成する（ApiDesign.md 6.2）。必要権限は `user.manage`。
+         *     **`system_role` に `null` 以外を指定するには `user.role.assign` も要る**（無ければ 403）。
          *
          *     サーバ側は `actor` → `app_user` → `user_identity`（`provider_key='local'`,
          *     `subject=email`）→ `local_credential` と `audit_log` への記録を
@@ -4449,6 +4451,8 @@ export interface paths {
         /**
          * ユーザーの削除
          * @description 物理削除する（ApiDesign.md 6.5、DbDesign.md 4.6）。必要権限は `user.manage`。
+         *     **対象が `pb_administrator` なら `user.role.assign` も要る**（ApiDesign.md 6章の前書き）。
+         *     無ければ 403。管理者を作り替えられると、その管理者としてログインできるため。
          *
          *     `actor` の削除により `app_user` / `user_identity` / `local_credential` /
          *     `access_token` / `project_member` が CASCADE で消える。
@@ -4472,8 +4476,11 @@ export interface paths {
         head?: never;
         /**
          * ユーザーの更新
-         * @description `display_name` / `email` / `system_role` / `is_active` を更新する
-         *     （ApiDesign.md 6.4）。必要権限は `user.manage`。
+         * @description `display_name` / `email` / `is_active` を更新する
+         *     （ApiDesign.md 6.4）。**`system_role` は受け付けない**（送られたら 422）。
+         *     変更は `PUT /admin/users/{id}/system-role` で行う——必要権限が違うためである。必要権限は `user.manage`。
+         *     **対象が `pb_administrator` なら `user.role.assign` も要る**（ApiDesign.md 6章の前書き）。
+         *     無ければ 403。管理者を作り替えられると、その管理者としてログインできるため。
          *
          *     **送られたフィールドだけを更新する**（部分更新）。
          *
@@ -4486,14 +4493,48 @@ export interface paths {
          *     追随する。** ログインは `subject = app_user.email` で突き合わせるため
          *     （Design.md 6.2.1 手順2〜3）、片方だけ変えると当人がログインできなくなる。
          *
-         *     `system_role` を変えたときは当該アクターの権限キャッシュを無効化する
-         *     （Design.md 6.4.5）。監査には常に `user.update` を、ロールが変わったときは
-         *     加えて `role.change` を記録する。
+         *     監査には `user.update` を記録する。ロールの変更は `PUT /system-role` が
+         *     `role.change` として記録する。
          *
-         *     **3つのガードは API 側にある**（6.4）。UIだけで防ぐと、直接APIを叩いた
+         *     **ガードは API 側にある**（6.4）。UIだけで防ぐと、直接APIを叩いた
          *     場合に誰もログインできないインスタンスが生まれうる。
          */
         patch: operations["updateUser"];
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/system-role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description ULID（`actor.id`。ApiDesign.md 6.3）。**形式は検証しない**——不正な ID は
+                 *     単に行が見つからず 404 になる。存在しないものと形式が違うものを別の応答に
+                 *     分けると、ID の総当たりに手がかりを与えるため（1.2-5）。
+                 */
+                id: components["parameters"]["UserID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * システムロールの変更
+         * @description システムロールを付与・変更・解除する（ApiDesign.md 6.4.1）。**必要権限は `user.role.assign`**
+         *     （アドミニストレータだけが持つ）。`user.manage` から切り出したのは、オペレータが自分や
+         *     他人をアドミニストレータへ上げられないようにするためである（Design.md 6.4.3）。
+         *
+         *     `system_role` に `null` を送るとシステムロールを外す。**キーの省略は 422。**
+         *     値が変わらなければ何も書かずに 200 を返す。変わったときは `version` を +1 し、
+         *     当該アクターの権限キャッシュを無効化して（Design.md 6.4.5）、`role.change` を記録する。
+         *
+         *     **`If-Match` は必須**（2.8。6.4 と同じ `version`）。
+         */
+        put: operations["updateUserSystemRole"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/users/{id}/password-reset": {
@@ -4516,6 +4557,8 @@ export interface paths {
          * パスワードのリセット
          * @description 当該ユーザーの `local_credential` を差し替える（ApiDesign.md 6.6）。
          *     必要権限は `user.manage`。
+         *     **対象が `pb_administrator` なら `user.role.assign` も要る**（ApiDesign.md 6章の前書き）。
+         *     無ければ 403。管理者を作り替えられると、その管理者としてログインできるため。
          *
          *     `failed_attempts` と `locked_until` をリセットし、**全セッションを失効**する。
          *     ロックされた利用者を救うのがこの操作の主な用途であり、パスワードだけ
@@ -4553,6 +4596,8 @@ export interface paths {
         /**
          * 全セッションの失効
          * @description 当該アクターの全トークンを失効する（ApiDesign.md 6.7）。必要権限は `user.manage`。
+         *     **対象が `pb_administrator` なら `user.role.assign` も要る**（ApiDesign.md 6章の前書き）。
+         *     無ければ 403。管理者を作り替えられると、その管理者としてログインできるため。
          *
          *     **`token_type` で絞らない。** 6.7 が「エージェントのトークンにも適用される」と
          *     定めており、セッションだけを消すとAPIトークンで入り続けられる。
@@ -4589,6 +4634,8 @@ export interface paths {
          * 第2要素の解除
          * @description 対象ユーザーの認証器・リカバリコード・未消費の挑戦をすべて消す
          *     （ApiDesign.md 6.9）。必要権限は `user.manage`。
+         *     **対象が `pb_administrator` なら `user.role.assign` も要る**（ApiDesign.md 6章の前書き）。
+         *     無ければ 403。管理者を作り替えられると、その管理者としてログインできるため。
          *
          *     **本人がリカバリコードまで失ったときの口である**（Design.md 6.7.5）。
          *     対象は次のログインからパスワードだけで入れるようになる。
@@ -4633,6 +4680,8 @@ export interface paths {
          * パスキーの全削除
          * @description 対象ユーザーのパスキーと未消費の登録の挑戦をすべて消す（ApiDesign.md 6.10）。
          *     必要権限は `user.manage`。
+         *     **対象が `pb_administrator` なら `user.role.assign` も要る**（ApiDesign.md 6章の前書き）。
+         *     無ければ 403。管理者を作り替えられると、その管理者としてログインできるため。
          *
          *     **乗っ取りの疑いがあるときの口である**（Design.md 6.8.6）。パスキーはパスワード無しで
          *     入れる鍵なので、乗っ取った人が登録した1本は、パスワードのリセットも第2要素の解除も消さない。
@@ -4671,7 +4720,7 @@ export interface paths {
         get?: never;
         /**
          * プロジェクトメンバーシップの付与・変更
-         * @description ユーザーにプロジェクトロールを与える（ApiDesign.md 6.8）。必要権限は `user.manage`。
+         * @description ユーザーにプロジェクトロールを与える（ApiDesign.md 6.8）。必要権限は `project.membership.manage`。
          *     `GuiDesign.md` 5.6.2 の「プロジェクトごとの権限」ブロックに対応する。
          *
          *     **追加と変更を兼ねる（冪等）。** 既にメンバーならロールを上書きし、
@@ -4689,7 +4738,7 @@ export interface paths {
         post?: never;
         /**
          * プロジェクトメンバーシップの剥奪
-         * @description ユーザーをプロジェクトから外す（ApiDesign.md 6.8）。必要権限は `user.manage`。
+         * @description ユーザーをプロジェクトから外す（ApiDesign.md 6.8）。必要権限は `project.membership.manage`。
          *
          *     **冪等である。** 元からメンバーでなくても 204 を返す。ただし監査
          *     （`role.change`）は実際に消えたときだけ書く——空振りを記録すると
@@ -5043,7 +5092,8 @@ export interface paths {
         /**
          * PB 全体の書き出し（tar.gz ダウンロード）
          * @description PB 全体を1つの書庫に書き出して返す（ApiDesign.md 11.11、DbDesign.md 9.1.1）。
-         *     **必要権限は `system.settings`。**
+         *     **必要権限は `system.backup`**（オペレータとアドミニストレータ）。11章のほかの口と違い
+         *     `system.settings` ではない——書き出しは読むだけで、取り込み（11.12）だけを残す。
          *
          *     **全表を `REPEATABLE READ` の1トランザクションで読む。** 表ごとに別の
          *     トランザクションにすると、**読んでいる途中の書き込みが表のあいだで食い違い**、
@@ -5455,7 +5505,7 @@ export interface components {
              * @description 同上。
              * @enum {string|null}
              */
-            system_role: "administrator" | "operator" | null;
+            system_role: "pb_administrator" | "pb_operator" | null;
             /**
              * @example ja
              * @enum {string|null}
@@ -5517,9 +5567,9 @@ export interface components {
             hue?: "blue" | "green";
             /**
              * @description **変更できない。** 送られると 422（`details[].code` が `not_allowed`）。
-             * @enum {string}
+             * @enum {string|null}
              */
-            system_role?: "administrator" | "operator";
+            system_role?: "pb_administrator" | "pb_operator" | null;
         };
         /** @description ApiDesign.md 4.5.7。ページネーションも ETag も持たない。 */
         AgentClientKindList: {
@@ -5917,7 +5967,7 @@ export interface components {
              *
              *     **追加の権限は、所有者がエージェントのプロジェクトで持つものだけを受ける**（pb-384）。
              *     持たないものを含めると 422（`details[].code = "not_owned"`）で、トークンは発行しない。
-             *     追加の7件はいずれも `administrator` と `project_admin` だけが持つ。
+             *     追加の7件はいずれも `pb_administrator` と `project_admin` だけが持つ。
              */
             scopes?: string[];
         };
@@ -6458,10 +6508,10 @@ export interface components {
             /** @description エージェントは `null`。 */
             email: string | null;
             /**
-             * @description エージェントは `null`。
+             * @description システムロールを持たない利用者とエージェントは `null`。
              * @enum {string|null}
              */
-            system_role: "operator" | "administrator" | null;
+            system_role: "pb_operator" | "pb_administrator" | null;
             /**
              * @description **`kind='agent'` の行にだけ入る**（人間の行では `null`）。中身（`client_kind` /
              *     `model_name` / `project_key` / `trust_level`）は DbDesign.md 8.2.1 の
@@ -6512,11 +6562,11 @@ export interface components {
              */
             email: string;
             /**
-             * @description 省略時は `operator`。
-             * @default operator
-             * @enum {string}
+             * @description 省略時は `null`（システムロールなし）。**`null` 以外を指定するには
+             *     `user.role.assign` が要る**（無ければ 403）。
+             * @enum {string|null}
              */
-            system_role: "operator" | "administrator";
+            system_role?: "pb_operator" | "pb_administrator" | null;
             /**
              * @description 省略時は `generate`（GuiDesign.md 5.6.1 の初期選択）。
              * @default generate
@@ -6545,8 +6595,11 @@ export interface components {
             kind: "user";
             display_name: string;
             email: string;
-            /** @enum {string} */
-            system_role: "operator" | "administrator";
+            /**
+             * @description システムロールを持たなければ `null`。
+             * @enum {string|null}
+             */
+            system_role: "pb_operator" | "pb_administrator" | null;
             is_active: boolean;
             /**
              * @description **この応答でのみ返る。** 再表示できず、監査ログにも残さない。
@@ -6571,8 +6624,11 @@ export interface components {
             kind: "user";
             display_name: string;
             email: string;
-            /** @enum {string} */
-            system_role: "operator" | "administrator";
+            /**
+             * @description システムロールを持たなければ `null`。
+             * @enum {string|null}
+             */
+            system_role: "pb_operator" | "pb_administrator" | null;
             is_active: boolean;
             /**
              * Format: int64
@@ -6679,6 +6735,15 @@ export interface components {
              */
             expires_at: number | null;
         };
+        /** @description ApiDesign.md 6.4.1。 */
+        UpdateUserSystemRoleRequest: {
+            /**
+             * @description `null` でシステムロールを外す。自分自身の変更は `409 self_modification_forbidden`、
+             *     最後の有効なアドミニストレータの降格は `409 last_administrator`。
+             * @enum {string|null}
+             */
+            system_role: "pb_operator" | "pb_administrator" | null;
+        };
         /**
          * @description ユーザーの更新（ApiDesign.md 6.4）。**送られたフィールドだけを更新する。**
          *     4項目とも `null` への更新は無い。
@@ -6692,13 +6757,6 @@ export interface components {
              *     **変更すると `user_identity.subject` も追随する。**
              */
             email?: string;
-            /**
-             * @description 変更すると権限キャッシュが無効化される（Design.md 6.4.5）。
-             *     自分自身の変更は `409 self_modification_forbidden`、最後の有効な
-             *     アドミニストレータの降格は `409 last_administrator`。
-             * @enum {string}
-             */
-            system_role?: "operator" | "administrator";
             /**
              * @description `false` にすると次のリクエストから認証を通れなくなる（`Authenticate` が
              *     `actor.is_active` を見る）。**セッションは失効させない**——必要なら
@@ -15868,7 +15926,7 @@ export interface operations {
                 /**
                  * @description 表示名・メールアドレス・**ロールの表示名**の部分一致。ロールは `role.display_name`
                  *     （「アドミニストレータ」「オペレータ」）と比べる。**画面に出ないキー
-                 *     （`administrator`）は対象にしない。** `%` と `_` はサーバ側でエスケープするため
+                 *     （`pb_administrator`）は対象にしない。** `%` と `_` はサーバ側でエスケープするため
                  *     ワイルドカードとしては働かない。**画面は検索欄を常時表示する**（GuiDesign.md 5.6）。
                  */
                 q?: string;
@@ -16121,8 +16179,80 @@ export interface operations {
              *
              *     - `conflict` — `If-Match` が現在の `version` と一致しない（2.8）
              *     - `already_exists` — `email` が既に使われている
-             *     - `self_modification_forbidden` — 自分自身のロール変更・無効化
-             *     - `last_administrator` — 最後の有効なアドミニストレータの降格・無効化
+             *     - `self_modification_forbidden` — 自分自身の無効化
+             *     - `last_administrator` — 最後の有効なアドミニストレータの無効化
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateUserSystemRole: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 取得時の `version`。`"3"` のように引用符で囲む（RFC 9110 8.8.3）。 */
+                "If-Match": string;
+            };
+            path: {
+                /**
+                 * @description ULID（`actor.id`。ApiDesign.md 6.3）。**形式は検証しない**——不正な ID は
+                 *     単に行が見つからず 404 になる。存在しないものと形式が違うものを別の応答に
+                 *     分けると、ID の総当たりに手がかりを与えるため（1.2-5）。
+                 */
+                id: components["parameters"]["UserID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserSystemRoleRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新後のユーザー（6.3 と同形式）。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            /** @description 権限不足（`forbidden`）または CSRF トークンの不一致（`csrf_failed`）。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ユーザーが存在しない、またはエージェント（`not_found`）。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description 次のいずれか（ApiDesign.md 6.4.1）。
+             *
+             *     - `conflict` — `If-Match` が現在の `version` と一致しない（2.8）
+             *     - `self_modification_forbidden` — 自分自身のロール変更
+             *     - `last_administrator` — 最後の有効なアドミニストレータの降格
              */
             409: {
                 headers: {

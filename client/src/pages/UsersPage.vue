@@ -783,7 +783,10 @@ async function retry(): Promise<void> {
                 <td class="date">{{ formatDate(u.created_at) }}</td>
                 <!-- 行クリック（詳細へ遷移）を誘発しない。メニュー側でも止めている -->
                 <td class="actions-col" @click.stop>
+                  <!-- アドミニストレータの行は、user.role.assign を持たない人（オペレータ）には
+                       メニューごと出さない（5.6。押しても 403 になる） -->
                   <UserActionsMenu
+                    v-if="auth.can('user.role.assign') || u.system_role !== 'pb_administrator'"
                     :items="menuItems(u)"
                     :label="$ui('{value0} の操作メニュー', { value0: u.display_name })"
                     compact

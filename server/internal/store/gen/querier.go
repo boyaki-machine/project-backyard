@@ -307,6 +307,7 @@ type Querier interface {
 	// **書いた／既にあったに関わらず、呼び出し側は改めて GetAppSecret で読む。**
 	CreateAppSecretIfAbsent(ctx context.Context, arg CreateAppSecretIfAbsentParams) error
 	// system_role を引数に取る点だけが CreateAdministrator と違う。
+	// **NULL を渡せばシステムロールなし**（一般の利用者。DbDesign.md 6.35）。
 	CreateAppUser(ctx context.Context, arg CreateAppUserParams) error
 	// コメントに関するクエリ（DbDesign.md 6.7、ApiDesign.md 9.8）。
 	//
@@ -1577,9 +1578,9 @@ type Querier interface {
 	// ListProjects は GET /projects の1ページ分を返す。
 	//
 	// **可視範囲**：自分がメンバーであるプロジェクトのみ。ただし
-	// アドミニストレータは全件（5.1）。判定は @is_administrator で受け取る。
-	// 「project.view を持つか」では絞らない。オペレータもシステムロールとして
-	// project.view を持つため、それでは全件が見えてしまう（手順6a の判断）。
+	// システムロールの層で project.membership.manage を持つ人（pb_operator /
+	// pb_administrator）は全件（5.1）。判定は呼び出し側が権限から求め、@see_all で受け取る。
+	// 役割の名前では判定しない（Design.md 6.4.5）。
 	//
 	// **件数と進捗を一覧に含める**（5.1）。プロジェクトごとに問い合わせる N+1 を
 	// 避けるためであり、LATERAL の集約1回で ticket_count / closed_count を得る。
@@ -1626,7 +1627,7 @@ type Querier interface {
 	// 書き写さない。写すと DbDesign.md 7.2 / 7.3 のシードと二重管理になる。
 	// ListRolePermissions はロール1つに割り当てられた権限キーを返す。
 	//
-	// app_user.system_role（'operator' / 'administrator'）は role.key と同じ
+	// app_user.system_role（'pb_operator' / 'pb_administrator'。NULL はロールなし）は role.key と同じ
 	// 語彙であるため、システムロールの権限もこのクエリで引ける（DbDesign.md 7.3）。
 	//
 	ListRolePermissions(ctx context.Context, roleKey string) ([]string, error)
@@ -2433,14 +2434,20 @@ type Querier interface {
 	// 直後に古い version でもう一度 PATCH が通ってしまう。したがって呼び出し側は
 	// **どのフィールドを変えるときも必ずこの文を通す**こと。
 	//
-	// 部分更新は sqlc.narg + COALESCE（UpdateProject と同じ）。email も
-	// system_role も NULL への更新は無く（どちらも NOT NULL 列）、
-	// description のような「送られたか」を別に受ける必要はない。
+	// 部分更新は sqlc.narg + COALESCE（UpdateProject と同じ）。email は
+	// NOT NULL 列で NULL への更新は無く、「送られたか」を別に受ける必要はない。
+	// **system_role はここでは変えない**——NULL（ロールなし）へ戻せる必要があり、
+	// 必要権限も違う（ApiDesign.md 6.4.1。UpdateAdminUserSystemRole）。
 	//
 	// 不一致・不在はどちらも 0 行になる。呼び出し側が行の有無を引いて
 	// 409（conflict）と 404（not_found）を分ける。
 	//
 	UpdateAdminUserProfile(ctx context.Context, arg UpdateAdminUserProfileParams) (int64, error)
+	// UpdateAdminUserSystemRole は PUT /admin/users/:id/system-role の更新である
+	// （ApiDesign.md 6.4.1）。**NULL を書ける**（システムロールを外す）ので COALESCE を使わない。
+	// 楽観ロックは UpdateAdminUserProfile と同じ version で取る。
+	//
+	UpdateAdminUserSystemRole(ctx context.Context, arg UpdateAdminUserSystemRoleParams) (int64, error)
 	// UpdateAgentActor は表示名と有効・無効を更新する（ApiDesign.md 4.5.4）。
 	//
 	// **owner_actor_id を条件に含めるため agent と結合する。** actor だけを
