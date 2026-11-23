@@ -2671,6 +2671,52 @@ UPDATE access_token SET cached_permissions = NULL, permissions_cached_at = NULL;
 - **プロジェクトの削除（`project.delete`）はオーナーにも配らない**（`pb_administrator` だけ。6.35）
 - `knowledge.*` `proposal.review` `agent.token.issue` `export.excel` `share.publiclink` は `project_admin` の割り当てをオーナーと PM にそのまま写した（検査されていない権限で、後で撤去する）
 
+## 6.37 データの種類ごとの閲覧（0075）
+
+**閲覧の権限を、データの種類ごとに3つ足す**（`Design.md` 6.4.6）。予定・計画（`plan.view`）・進捗分析と統計（`analytics.view`）・活動履歴（`activity.view`）。チケット（`ticket.view`）と文書（`doc.view`）は既存のものを使う。
+
+```sql
+-- 0075_data_view_permissions.sql
+-- +goose Up
+INSERT INTO permission (key, category, description, sort_order) VALUES
+  ('plan.view',      'view', '予定・計画（依存・ガント・タイムライン・当初計画の版）の閲覧', 37),
+  ('analytics.view', 'view', '進捗分析・統計（集計・推移・エージェントの使用量）の閲覧',     38),
+  ('activity.view',  'view', '活動履歴の閲覧',                                               39)
+ON CONFLICT (key) DO NOTHING;
+
+-- project.view を持つロールすべてに配る。導入の前後で見え方を変えない
+INSERT INTO role_permission (role_key, permission_key)
+SELECT rp.role_key, p.key
+  FROM role_permission rp
+  CROSS JOIN permission p
+ WHERE rp.permission_key = 'project.view'
+   AND p.key IN ('plan.view', 'analytics.view', 'activity.view')
+ON CONFLICT DO NOTHING;
+
+-- 発行済みトークンのスコープにも足す（ApiDesign.md 4.5.3「権限を分けたときの運用」）。
+-- 空配列（絞り込みなし）は書き換えない。昇順で持つ（発行処理と同じ）
+UPDATE access_token t
+   SET scopes = (
+     SELECT jsonb_agg(k ORDER BY k) FROM (
+       SELECT jsonb_array_elements_text(t.scopes) AS k
+       UNION SELECT unnest(ARRAY['activity.view', 'analytics.view']) WHERE t.scopes ? 'project.view'
+       UNION SELECT unnest(ARRAY['plan.view', 'analytics.view'])     WHERE t.scopes ? 'ticket.view'
+     ) s)
+ WHERE jsonb_array_length(t.scopes) > 0
+   AND (t.scopes ? 'project.view' OR t.scopes ? 'ticket.view');
+
+-- pb_administrator の権限が増えたので、システムロールのキャッシュを捨てる（Design.md 6.4.5）
+UPDATE access_token SET cached_permissions = NULL, permissions_cached_at = NULL;
+```
+
+| 権限 | オーナー | PM | メンバー | 閲覧者 | 評価者 | `pb_administrator` | `pb_operator` |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `plan.view` `analytics.view` `activity.view` | ✓ | ✓ | ✓ | ✓ | — | ✓ | — |
+
+- **配る先は `project.view` を持つロールで決める**（ロールの名前を並べない）。評価者と `pb_operator` は `project.view` を持たないので配られない
+- **トークンへの足し方は、分ける前にその種類を読めた権限で決める**（`ApiDesign.md` 4.5.3）。活動履歴・統計は `project.view`、ガント・依存・当初計画の版・エージェントの使用量は `ticket.view` で読めていた
+- **`category` は `view` を新設した。** 種類ごとの閲覧をまとめて、プロジェクトごとの「ロール × 情報の種類」の表（構想）で並べるためである。`ticket.view` / `doc.view` は既存の `category` のまま
+
 # 7. 初期データ（0010）
 
 ## 7.1 認証プロバイダ
@@ -2739,6 +2785,8 @@ ON CONFLICT (key) DO UPDATE
 **`project.membership.manage` / `user.role.assign` / `system.backup`（0073）はシステムロールの再編で足した**（6.35）。0073 適用後は44件になる。
 
 **`project.planning.manage` / `ticket.execution.edit` / `contribution.view`（0074）はプロジェクトロールの再編で足した**（6.36）。0074 適用後は47件になる。
+
+**`plan.view` / `analytics.view` / `activity.view`（0075）はデータの種類ごとの閲覧で足した**（6.37）。0075 適用後は50件になる。
 
 ## 7.3 ロールと権限の割り当て
 
