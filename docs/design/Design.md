@@ -765,7 +765,7 @@ type VerifiedIdentity struct {
 | 層 | 保持場所 | 役割 |
 |---|---|---|
 | システムロール | `app_user.system_role` | PB の運用に対する役割。**`pb_operator`（オペレータ）／`pb_administrator`（アドミニストレータ）。一般の利用者は持たない（空）** |
-| プロジェクトロール | `project_member.role_key` | 個別プロジェクトに対する役割。PM／メンバー／閲覧者 |
+| プロジェクトロール | `project_member.role_key` | 個別プロジェクトに対する役割。オーナー／PM／メンバー／閲覧者／評価者。**1人が複数を持てる**（その和集合） |
 | トークンスコープ | `access_token.scopes` | **権限の上限**。ロールが持つ権限を超えることはできず、縮小のみ可能 |
 
 **トークンスコープを「縮小のみ」と定義することが重要である。** エージェント用トークンに読み取りだけを与えれば、そのトークンで実行される限り、たとえ紐づくアクターが管理者であっても他の操作はできない（`Requirements.md` 10.10.3）。
@@ -774,7 +774,7 @@ type VerifiedIdentity struct {
 
 **`pb_operator` にはプロジェクトの中身の権限を与えない。** 和集合で計算するため、`pb_operator` に閲覧や書き込みの権限があると、所属しないプロジェクトの中身に届くか、`project_viewer` の「閲覧のみ」が成立しなくなる。`pb_operator` が持つのは、プロジェクトの外枠（作成・アーカイブ・所属の管理）と、ユーザーの保守・監査ログ・バックアップの書き出しだけである（6.4.3）。`pb_administrator` は PB 全体を管理する例外として全権限を持つ。
 
-**スコープの語彙は権限カタログのキーそのものである**（6.4.2。44件。`ApiDesign.md` 4.4.2）。上の積は権限キーどうしの完全一致で取るため、別の語彙を混ぜると、絞ったつもりのトークンが権限0件になるか、解釈できない語彙を通して逆に広がるかのどちらかになる。**空配列は「絞り込みなし」であって「権限0件」ではない。**
+**スコープの語彙は権限カタログのキーそのものである**（6.4.2。47件。`ApiDesign.md` 4.4.2）。上の積は権限キーどうしの完全一致で取るため、別の語彙を混ぜると、絞ったつもりのトークンが権限0件になるか、解釈できない語彙を通して逆に広がるかのどちらかになる。**空配列は「絞り込みなし」であって「権限0件」ではない。**
 
 **エージェントの既定スコープもこの語彙で書く**（6.5）。別の語彙で発行すると、実効権限が0件になる。
 
@@ -782,15 +782,16 @@ type VerifiedIdentity struct {
 
 ### 6.4.2 権限カタログ
 
-権限は44件のカタログとしてデータで定義する（原則5）。用途別の権限キーを以下に示す。登録内容とロールへの割り当ては `DbDesign.md` 7章・8.1.4・6.12.1・6.13・6.24・6.35 に従う。
+権限は47件のカタログとしてデータで定義する（原則5）。用途別の権限キーを以下に示す。登録内容とロールへの割り当ては `DbDesign.md` 7章・8.1.4・6.12.1・6.13・6.24・6.35・6.36 に従う。
 
 | カテゴリ | 権限キー |
 |---|---|
-| project | `project.view` `project.create` `project.edit` `project.archive` `project.delete` `project.membership.manage` `tag.edit` `sprint.manage` `schedule_baseline.create` |
-| ticket | `ticket.view` `ticket.create` `ticket.edit` `ticket.transition` `ticket.close` `ticket.assign` `ticket.delete` `ticket.reference.edit` `ticket.self_edit` `ticket.actual_point.edit` `ticket.plan.edit` |
+| project | `project.view` `project.create` `project.edit` `project.archive` `project.delete` `project.membership.manage` `project.planning.manage` `tag.edit` `sprint.manage` `schedule_baseline.create` |
+| ticket | `ticket.view` `ticket.create` `ticket.edit` `ticket.transition` `ticket.close` `ticket.assign` `ticket.delete` `ticket.reference.edit` `ticket.self_edit` `ticket.actual_point.edit` `ticket.plan.edit` `ticket.execution.edit` |
 | comment | `comment.create` `comment.edit_own` `comment.delete_any` |
 | doc | `doc.view` `doc.edit` |
 | delegation | `delegation.manage` `delegation.evaluate` |
+| contribution | `contribution.view` |
 | knowledge | `knowledge.view` `knowledge.propose` `knowledge.approve` |
 | proposal | `proposal.review` |
 | agent | `agent.register` `agent.token.issue` `agent.run` `agent.manage` |
@@ -799,16 +800,24 @@ type VerifiedIdentity struct {
 
 ### 6.4.3 組み込みロール
 
-5種類（システム2＋プロジェクト3）。**割り当ての正本は `DbDesign.md` 7.3 と 6.35 のシード**であり、以下は要約。
+7種類（システム2＋プロジェクト5）。**割り当ての正本は `DbDesign.md` 7.3・6.35・6.36 のシード**であり、以下は要約。
 
 | ロール | scope | 概要 |
 |---|---|---|
 | **pb_operator** | system | 参画者の要請に基づく日々の保守。ユーザーの追加と保守（**管理者を除く**）・プロジェクトの作成とアーカイブ・所属の管理（PM の指定を含む）・監査ログの確認・バックアップの書き出し。**プロジェクトの中身（チケット・文書）は、所属しないと見えない** |
-| **pb_administrator** | system | **全権限**。サーバ構成とセキュリティ（システム設定・TLS・DB の状態・取り込み（復元）・システムロールの付与・管理者の保守）と、プロジェクトの削除を含む |
+| **pb_administrator** | system | **評価の権限（`contribution.view`）を除く全権限**。サーバ構成とセキュリティ（システム設定・TLS・DB の状態・取り込み（復元）・システムロールの付与・管理者の保守）と、プロジェクトの削除を含む |
 | （空） | — | 一般の利用者。システムロールを持たず、権限は所属だけで決まる。**新規ユーザーの既定** |
-| project_admin | project | 当該プロジェクトの全操作＋承認（`knowledge.approve` `proposal.review`）＋エージェント管理 |
-| project_member | project | 当該プロジェクトのチケット作成・編集・遷移、コメント |
-| project_viewer | project | 閲覧のみ |
+| project_owner | project | プロジェクトに関する PB の設定と維持管理。**評価を除く全操作**（設定・アーカイブ・メンバーの全ロールの付与を含む。削除は `pb_administrator`） |
+| project_manager | project | 目的の達成のための管理。メンバーの付与（オーナー・評価者を除く）、タグ・スプリント・暦・当初計画（削除を含む）、文書の編集、チケットの担当・計画・実行モード・完了・削除、委任、エージェント全体の管理。**プロジェクト設定とアーカイブはしない** |
+| project_member | project | タスクの定義と消化。チケットの作成・編集・遷移、コメント、文書の編集。**担当の変更は自分を担当にするだけ**、実行モード・readiness・スコープ境界は変えない |
+| project_viewer | project | 閲覧のみ。**エージェントを使えない**（`agent.run` を持たない） |
+| project_evaluator | project | 貢献の評価（`contribution.view`）**だけ**。他のロールと独立で、オーナーでもこのロールが無ければ評価を見られない |
+
+**1人が複数のプロジェクトロールを持てる。** 実効権限はその和集合である（6.4.1 の式の左辺第2項が、ロールの数だけの和になる）。評価者は他のロールと重ねて使う前提で、評価者だけを持つ人はプロジェクトのほかの画面を開けない。
+
+**評価は、どの管理者からも独立させる。** `contribution.view` は `pb_administrator` にも配らない——人の評価に関わるため、アプリやプロジェクトの管理者であることを理由に見せない（評価の機能そのものは構想。`Requirements.md` の貢献の可視化）。**エージェントのトークンにも付けられない**（`ApiDesign.md` 4.5.3 の許可リストに入れない）。
+
+**付与の上限：自分が持っていない権限を含むロールは、付与も剥奪もできない。** プロジェクト側の所属の口（`ApiDesign.md` 6.8.1）で、変える前後のロールそれぞれについて、そのロールの権限が呼び出し元のそのプロジェクトでの実効権限に含まれるかを見る。PM はオーナー（`project.edit` を含む）と評価者（`contribution.view` を含む）を付けられない。**例外として、オーナーは評価者を付与・剥奪できる**（自分を評価者にすることもできる。その抜け道は監査ログとメンバー一覧の表示で見えるようにする）。**システムロールの層の口（`ApiDesign.md` 6.8）にはこの上限を掛けない**——`pb_operator` の日々の保守（PM の指定）は、プロジェクトの権限を持たずに行うためである。
 
 **プロジェクトロールもUIで扱う。** ユーザー詳細のメンバーシップ欄（`GuiDesign.md` 5.6.2）で付与・変更・剥奪ができ、権限マトリクス（同 5.6.3）に5ロールすべてが並ぶ。**カスタムロールの作成と権限の編集だけが構想として残る**（`ApiDesign.md` 7.3）。
 
@@ -827,14 +836,23 @@ r.With(RequirePermission("ticket.close")).
 
 **権限は chi のミドルウェアとしてルート定義に宣言する。** ハンドラ本体に権限チェックを書くと、新しいエンドポイントで書き忘れても気づけない。ルート定義に並べれば、`routes.go` を眺めるだけで全エンドポイントの必要権限を確認でき、テストで網羅も検証できる。
 
-**「行を読まないと決まらない判定」だけはハンドラに置く。** ミドルウェアはプロジェクトまでしか知らず、どの行を触るかを見ないためである。**現在2例ある。**
+**「行や本文を読まないと決まらない判定」だけはハンドラに置く。** ミドルウェアはプロジェクトまでしか知らず、どの行を触るか・何を送ったかを見ないためである。
 
-| 例 | 判定 | 出典 |
-|---|---|---|
-| コメントの編集・削除 | 自分が書いたものか（`comment.edit_own`） | `ApiDesign.md` 9.8 |
-| チケットの状態遷移 | 呼び出し元がエージェントのとき、担当が自分の所有者か | `ApiDesign.md` 9.6 の検証6 |
+| 例 | ルートの宣言（入口の最小権限） | ハンドラが足す判定 | 出典 |
+|---|---|---|---|
+| コメントの編集・削除 | `comment.delete_any` または `comment.edit_own` | 自分が書いたものか | `ApiDesign.md` 9.8 |
+| チケットの状態遷移 | `ticket.transition` | 呼び出し元がエージェントのとき、担当が自分の所有者か | `ApiDesign.md` 9.6 の検証6 |
+| チケットの項目の更新 | `ticket.edit` または `ticket.self_edit` | 送った項目ごと：`type`（`ticket.edit`）、予定の縛り（`ticket.plan.edit`）、実行モード・readiness・スコープ境界（`ticket.execution.edit`）、担当と実行者（`ticket.assign`。**自分を担当にするだけなら要らない**）、実績ポイント（`ticket.actual_point.edit`） | `ApiDesign.md` 9.3・9.5.2 |
+| 作業記録の訂正 | `ticket.view` | `ticket.edit`（実績ポイントは `ticket.actual_point.edit` も） | `ApiDesign.md` 共通作業タイマー |
+| 段の並び替え | `ticket.edit` または `ticket.self_edit` | `ticket.edit` を持たない呼び出し元はエージェントの並びとして扱う | `ApiDesign.md` 9.4 |
+| プロジェクトの所属 | `project.membership.manage` | 付与の上限（6.4.3） | `ApiDesign.md` 6.8.1 |
+| ユーザーの追加 | `user.manage` | `system_role` を指定するなら `user.role.assign` | `ApiDesign.md` 6.2 |
 
-**3例目が現れたら、付録A 論点①（権限の全体像の再整理）をそこで行う。** 2例までは「宣言でほぼ足りる」と言えるが、3例あるものは規則である。
+**これらはハンドラに残す。** 3例目で行うと決めていた「権限の全体像の再整理」の結論である。どれも「送った値・触る行」で要る権限が決まり、ルートに宣言できない。宣言へ寄せるためにルートを項目ごとに分けると、1回の保存が複数の要求に割れ、途中で失敗したときに半端な状態が残る。**守ることは3つ。**
+
+- **ルートには入口の最小権限を必ず宣言する。** ハンドラの判定は、それに**足す**ものだけにする（ルートの宣言を外して、ハンドラだけで守らない）
+- **ハンドラは、ミドルウェアが計算済みの実効権限（`ProjectAuthz`）を読む。** 自分で計算し直さない——式（6.4.1）を1か所に保つ
+- **判定を足したら、上の表に1行足す。** `routes.go` を眺めて分からない判定の一覧は、ここにしか無い
 
 **対象のユーザーによって要る権限が変わる判定は、ルート定義に宣言する専用のミドルウェアで行う**（`RequireUserMaintainable`。ユーザー個別の書き込み。`ApiDesign.md` 6章）。対象が `pb_administrator` なら、`user.manage` に加えて `user.role.assign` を要する。ルートの `{id}` から対象の1行を読めば決まるので、ハンドラに置かずに済む。**ユーザーの追加で `system_role` を指定する場合だけは、本文の値で決まるのでハンドラが判定する**（`ApiDesign.md` 6.2）。
 
@@ -844,7 +862,7 @@ r.With(RequirePermission("ticket.close")).
 
 ```
 GET /api/v1/me
-→ { actor: {...}, permissions: [...], projects: [{ key, role, permissions }] }
+→ { actor: {...}, permissions: [...], projects: [{ key, roles, permissions }] }
 ```
 
 - **ルーターガード**：ページごとに必要権限を定義し、不足時は 403 ページへ
@@ -900,17 +918,17 @@ GET /api/v1/me
 
 **`ticket.self_edit` は既定に入れた**。`ticket.reference.edit` と同じ理由で、**起票したチケットを直すのは実装エージェントの通常の仕事**である。**`ticket.edit` は許可リストにも入れない**——9.5.2 の全項目を開けるので、**エージェントが `execution_mode` や `scope` を自分で緩められる**（`DbDesign.md` 6.13）。
 
-**`doc.edit` は既定に入れないが、発行時に足せる。** `pb_put_doc` にこの権限が要る（8.2）が、載せるかは**そのエージェントが誰に付いているか**で決まる——PM のエージェントは持ち、実装だけを行うエージェントは持たない。**そもそも所有者が `doc.edit` を持たなければ、スコープに書いても積で消える**（持つのは `project_admin` だけである。`DbDesign.md` 8.1.4）。
+**`doc.edit` は既定に入れないが、発行時に足せる。** `pb_put_doc` にこの権限が要る（8.2）が、載せるかは**そのエージェントが誰に付いているか**で決まる——PM のエージェントは持ち、実装だけを行うエージェントは持たない。**そもそも所有者が `doc.edit` を持たなければ、スコープに書いても積で消える**（持つのはオーナー・PM・メンバーで、閲覧者は持たない。`DbDesign.md` 8.1.4・6.36）。
 
 **発行の口は許可リスト（既定 ∪ 追加7件）を受ける**（`ApiDesign.md` 4.5.3）。本節の「誰に付いているかで決まる」を、発行時に表せる。**`ticket.close` は許可リストにも入れない**——本節の禁止のうち、`doc.edit` だけが「決まる」と書かれている。
 
-**追加の権限は、所有者がそのプロジェクトで持つものだけを受ける**（`ApiDesign.md` 4.5.3）。積で消えるので足しても効かないが、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。**一般メンバー配下のエージェントには PM を支援する権限を割り当てられない**——追加の7件はいずれも `pb_administrator` と `project_admin` だけが持つ（`DbDesign.md` 7.3）。
+**追加の権限は、所有者がそのプロジェクトで持つものだけを受ける**（`ApiDesign.md` 4.5.3）。積で消えるので足しても効かないが、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。**一般メンバー配下のエージェントには PM を支援する権限を割り当てられない**——追加の7件はいずれも `pb_administrator`・`project_owner`・`project_manager` だけが持つ（`DbDesign.md` 7.3・6.36）。
 
 **PM を支援する権限は `project.edit` から切り出す。** `tag.edit`（タグの作成・変更）・`sprint.manage`（スプリントの作成・変更・開始・終了）・`schedule_baseline.create`（当初計画の版の保存）である。`project.edit` はプロジェクト設定・暦・削除まで含み、エージェントに渡せない広さを持つ。**削除（タグ・スプリント・当初計画の版）は `project.edit` のまま残す**——戻せない操作は人が行う。渡さないのは `ticket.edit`・`ticket.close`・`ticket.delete`・`comment.delete_any`・`project.edit`・`delegation.manage` である。
 
 **`comment.edit_own` を既定に含める**（pb-375）。`pb_update_note` が要求する権限で、**自分が書いたコメントの誤記を直すのは書いた本人の通常の仕事**である。「自分が書いたものか」は REST が行を読んで判定する（6.4.4）ので、所有者や他の参加者のコメントには届かない。**REST では同じ権限で自分のコメントの削除も通る**（`ApiDesign.md` 9.8。人の画面と同じ規則）が、MCP には削除の口を置かない（8.2「MCP でできないこと」）。発行済みのトークンには入らない（下記）。
 
-**`agent.run` を既定に含める。** `DbDesign.md` 8.2.6 で `project_member` / `project_viewer` へ配り直しており、所有者が持つ権限になった（システムロールの層では `pb_administrator` だけが持つ）。
+**`agent.run` を既定に含める。** オーナー・PM・メンバーが持つ（`DbDesign.md` 8.2.6・6.36。システムロールの層では `pb_administrator` だけ）。**閲覧者は持たない**——閲覧者は外部の関係者であることが多く、エージェントは全件を順に読めて、読んだものはすべて PB の外へ出ていくためである。閲覧者に許すかはプロジェクトごとの設定で決める（構想。ロールごとの設定の表）。
 
 **`ticket.reference.edit` を既定に含める**。`pb_add_reference` が要求する権限で（8.2）、**作業の跡を残すのは実装エージェントの通常の仕事**だから既定に置く——`doc.edit` のように「誰に付いているか」で変わらない。**`ticket.edit` を既定にも許可リストにも入れない**：外部参照だけでなく本文・担当・期日の書き換えや並べ替えまで開いてしまうためで、そこを切り出すために 0027 で権限を新設した（`DbDesign.md` 6.12.1）。
 
@@ -1418,7 +1436,7 @@ go-webauthn v0.18 も拒否する。**`http://127.0.0.1:8080` で開いた画面
 | `pb_get_delegation_summary` | `GET /projects/:key/tickets/:seq/summary` | `ticket.view` |
 | `pb_get_agent_usage` / `pb_list_agent_runs` | `GET /projects/:key/agent-usage(/runs)` | `ticket.view` |
 | `pb_create_ticket` | `POST /projects/:key/tickets` | `ticket.create` |
-| `pb_update_ticket` | `PATCH /projects/:key/tickets/:seq` | **`ticket.self_edit`**（時間重複チェックとアンカーは `ticket.plan.edit`） |
+| `pb_update_ticket` | `PATCH /projects/:key/tickets/:seq` | **`ticket.self_edit`**（時間重複チェックとアンカーは `ticket.plan.edit`。担当は `ticket.assign`、ただし所有者を担当にするだけなら不要。実行モード・readiness・スコープ境界は `ticket.self_edit` では開けない） |
 | `pb_put_dod` | `GET|POST|PATCH|DELETE /projects/:key/tickets/:seq/dod` | **`ticket.self_edit`** |
 | `pb_add_link` / `pb_update_link` / `pb_delete_link` | `POST|PATCH|DELETE /projects/:key/tickets/:seq/links(/:id)` | `ticket.plan.edit` か `ticket.edit` |
 | `pb_move_task` | `POST /projects/:key/tickets/:seq/move`（順序・段・ルートにする） | `ticket.plan.edit` か `ticket.edit` |
@@ -1498,7 +1516,7 @@ REST にある状態遷移（9.6 / 9.7）にも MCP の口（`pb_transition_task
 
 **トークンのプロジェクトスコープと URL の整合はサーバが検証する。** 食い違えば `404`——6.4.5 が定める「トークンが特定のプロジェクトに紐づく場合、他プロジェクトは 404」の実施点がここである。
 
-**エンドポイント自体の必要権限は `agent.run`。** 0019 がこのキーの意味を「自分に紐づくエージェントを MCP から走らせてよい」と定め、プロジェクトの3ロールへ配り直した（`DbDesign.md` 8.2.6）。個々のツールの権限（8.2）はその内側で REST 層が判定する。
+**エンドポイント自体の必要権限は `agent.run`。** 0019 がこのキーの意味を「自分に紐づくエージェントを MCP から走らせてよい」と定め、プロジェクトのロールへ配り直した（`DbDesign.md` 8.2.6）。**0074 からはオーナー・PM・メンバーが持ち、閲覧者は持たない**——閲覧者のエージェントは MCP に接続できない（6.5、`DbDesign.md` 6.36）。個々のツールの権限（8.2）はその内側で REST 層が判定する。
 
 **Cookie では通さない。Bearer トークンだけを受ける。** `ApiDesign.md` 2.4 は「CSRF トークンを要求するのは Cookie 認証のときだけ」と定めており、MCP の口を Cookie に開けると、CSRF の検証を持たない `POST` が1本増える。**write 系ツールを持つので、それは穴になる。** MCP クライアントが PB の Cookie を持つことはない。
 
@@ -2066,7 +2084,7 @@ mainのトークンで動くので、mainが動いている委任の記録は浮
 
 **依存・優先順・日程は別の情報として扱う。** 計画の材料は `pb_get_planning_data`、依存の操作は `pb_add_link` / `pb_update_link` / `pb_delete_link`、順序の操作は `pb_move_task`、日程の更新は `pb_update_ticket`、タイムラインの連鎖のずらしは `pb_reschedule_task` が担う。読み取りは `ticket.view`、依存・順序・段の更新は `ticket.plan.edit` または `ticket.edit` が必要である。判定はREST側で行う。計画の材料は既存のガント一覧から読み、本文を除く。絞り込みは `pb_list_tasks` と同じ（9.2.1 のうち `view` 以外すべて。8.5.2）で、日時は時差を含む ISO8601 で受けてエポックミリ秒へ直す。ページは持たない。上限5,000件と総件数を保持し、`truncated` で打切りを示す。終日予定には基準タイムゾーンの日付も添える。
 
-**計画専用権限 `ticket.plan.edit` は、依存・順序・段・親を外すこと・開始と終了予定・時間重複チェックとアンカーの変更だけを許す。** `pb_administrator` と `project_admin` に配り、エージェントには発行時に明示的に追加する。既定には含めない。実行モードや委任範囲の変更、チケットの作成・完了には使えない。既存の予定更新は `ticket.self_edit` でも行える。
+**計画専用権限 `ticket.plan.edit` は、依存・順序・段・親を外すこと・開始と終了予定・時間重複チェックとアンカーの変更だけを許す。** `pb_administrator`・`project_owner`・`project_manager` に配り、エージェントには発行時に明示的に追加する。既定には含めない。実行モードや委任範囲の変更、チケットの作成・完了には使えない。既存の予定更新は `ticket.self_edit` でも行える。
 
 `pb_move_task` は順序を変え、`staged` で段を、`unparent` で親を外す（ルートにする。REST の `parent_seq: null`）ことを同時に指定できる（`ApiDesign.md` 9.4）。順序の基準は移動先の親・段のチケットに限る。**オンステージへ上げると進行中のスプリントに入る**（`ApiDesign.md` 9.12.3）。**委任の範囲内のチケットは、エージェントが親を外せない**——承認された計画の範囲から黙って抜けるためで、委任の根だけは外してよい。担当・状態は変更しない。別の親の下へ移すのは `pb_update_ticket` の `parent_seq` である。依存の種類とずらしは `ApiDesign.md` 9.10.1、予定の半開区間は同9.3.1に従う。ずらしは `lag_days`（暦日）と `lag_seconds`（1日未満の秒。pb-336）の2つで、実効のずらしは暦日を足してから秒を足したものである。`pb_update_link` は渡したものだけを変える。SS・FF・SFは、チケットを1件ずつ実行する順序ではない。
 
