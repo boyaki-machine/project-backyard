@@ -2477,6 +2477,7 @@ GET /api/v1/projects/:key/agent-setup.zip?client=claude_code&client=codex
 |---|---|
 | `role_key` が表の行（オーナー・PM・メンバー・閲覧者）でない | `404 not_found` |
 | 知らない列・知らない段階 | `422 validation_failed`（`details[].field` は `cells.<列>`） |
+| **列の組み合わせ**：起票・予定・計画・活動履歴・エージェントを使うを「なし／不可」より上にしたのに、チケットが「見る」未満 | `422 validation_failed`（`details[].field` は `cells.<列>`、`code` は `requires_ticket_view`。`Design.md` 6.4.7） |
 | 呼び出し元がその行を変えられない（PM がオーナーの行） | `403 forbidden` |
 | **付与の上限**：変えて増える・減る権限キーのいずれかを呼び出し元がこのプロジェクトで持たない | `403 forbidden`（`message` に列の名前を出す。`Design.md` 6.4.3・6.4.7） |
 
