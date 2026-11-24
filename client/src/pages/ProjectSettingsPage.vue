@@ -27,6 +27,7 @@ import Avatar from '../components/Avatar.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ProjectCalendarTab from '../components/ProjectCalendarTab.vue'
+import ProjectRoleTableTab from '../components/ProjectRoleTableTab.vue'
 import RepositoryModal from '../components/RepositoryModal.vue'
 import SprintModal from '../components/SprintModal.vue'
 import { ApiError } from '../api/client'
@@ -57,7 +58,7 @@ const store = useProjectStore()
 const route = useRoute()
 const router = useRouter()
 
-type Tab = 'general' | 'members' | 'tags' | 'sprints' | 'calendar' | 'agents'
+type Tab = 'general' | 'members' | 'tags' | 'sprints' | 'calendar' | 'roles' | 'agents'
 const tab = ref<Tab>('general')
 
 const projectKey = computed(() => {
@@ -1029,6 +1030,16 @@ function roleLabel(role: string): string {
             :aria-selected="tab === 'calendar'"
             @click="tab = 'calendar'"
           > {{ $ui('カレンダー') }} </button>
+          <!-- ロールと権限（5.9.7）。表の編集は role.manage（オーナーと PM。Design.md 6.4.7） -->
+          <button
+            v-if="current?.my_permissions.includes('role.manage')"
+            type="button"
+            role="tab"
+            class="tab"
+            :class="{ selected: tab === 'roles' }"
+            :aria-selected="tab === 'roles'"
+            @click="tab = 'roles'"
+          > {{ $ui('ロールと権限') }} </button>
         <button v-if="current?.my_permissions.includes('agent.manage')" type="button" role="tab" class="tab" :class="{selected:tab==='agents'}" :aria-selected="tab==='agents'" @click="tab='agents'">{{$ui('エージェント')}}</button>
       </div>
 
@@ -1431,6 +1442,12 @@ function roleLabel(role: string): string {
 
         <!-- ── カレンダータブ（5.9.6）。そのタブを開いたときに取りに行く ── -->
         <div v-else-if="tab === 'agents' && current?.my_permissions.includes('agent.manage')" role="tabpanel"><AgentMonitorSettings v-if="canEditProject" :project-key="projectKey" @updated="store.fetchCurrent(projectKey)" /><ManagedAgents :project-key="projectKey" /></div>
+        <ProjectRoleTableTab
+          v-else-if="tab === 'roles' && current?.my_permissions.includes('role.manage')"
+          :key="`roles-${projectKey}`"
+          :project-key="projectKey"
+          :my-permissions="current.my_permissions"
+        />
         <ProjectCalendarTab
           v-else-if="tab === 'calendar' && current"
           :key="projectKey"

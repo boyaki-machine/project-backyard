@@ -3,9 +3,12 @@ package v1
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/boyaki-machine/project-backyard/server/internal/auth"
 	"github.com/boyaki-machine/project-backyard/server/internal/store/gen"
@@ -895,5 +898,83 @@ func TestDocWriteRequiresCSRF(t *testing.T) {
 	}
 	if got := errorOf(t, rec).Code; got != "csrf_failed" {
 		t.Errorf("error.code = %q, want csrf_failed", got)
+	}
+}
+
+// ── 書き込みの口の閲覧権限（Design.md 6.4.6）──────────────────────────────
+
+// allPermissionKeysForRouteTest は権限カタログの全キー（Design.md 6.4.2）。評価を除く。
+var allPermissionKeysForRouteTest = []string{
+	"project.view", "project.create", "project.edit", "project.archive", "project.delete",
+	"project.membership.manage", "project.planning.manage", "tag.edit", "sprint.manage",
+	"schedule_baseline.create", "plan.view", "analytics.view", "activity.view",
+	"ticket.view", "ticket.create", "ticket.edit", "ticket.transition", "ticket.close",
+	"ticket.assign", "ticket.delete", "ticket.reference.edit", "ticket.self_edit",
+	"ticket.actual_point.edit", "ticket.plan.edit", "ticket.execution.edit",
+	"comment.create", "comment.edit_own", "comment.delete_any", "doc.view", "doc.edit",
+	"delegation.manage", "delegation.evaluate", "agent.register", "agent.run", "agent.manage",
+	"role.manage",
+}
+
+// **チケット配下・文書・予定の書き込みの口は、閲覧の権限が無ければ必ず 403**（Design.md 6.4.6）。
+// ルートを列挙して確かめるので、口を足したときに宣言を忘れると落ちる。書き込みの権限は
+// 全部持たせ、閲覧の権限だけを1つ外す——403 になるのは閲覧の宣言があるときだけである。
+func TestWriteRoutesRequireViewPermission(t *testing.T) {
+	param := regexp.MustCompile(`\{[^}]+\}`)
+	cases := []struct {
+		view  string
+		match func(path string) bool
+	}{
+		{"ticket.view", func(p string) bool { return strings.HasPrefix(p, "/api/v1/projects/{key}/tickets") }},
+		{"plan.view", func(p string) bool {
+			return strings.HasPrefix(p, "/api/v1/projects/{key}/schedule-baselines") ||
+				strings.HasPrefix(p, "/api/v1/projects/{key}/tickets/{seq}/links") ||
+				strings.HasPrefix(p, "/api/v1/projects/{key}/tickets/{seq}/reschedule")
+		}},
+		{"doc.view", func(p string) bool { return strings.HasPrefix(p, "/api/v1/projects/{key}/docs") }},
+	}
+	for _, c := range cases {
+		t.Run(c.view, func(t *testing.T) {
+			q := newFake(t)
+			q.permissions[auth.SystemRoleNone] = []string{}
+			q.permissions["project_member"] = slices.DeleteFunc(slices.Clone(allPermissionKeysForRouteTest),
+				func(p string) bool { return p == c.view })
+			q.projectIDByKey = map[string]string{"demo": testProjectID}
+			q.withProjectMember("demo", "project_member")
+
+			routes, ok := routerWithDeps(Deps{Queries: q, Tx: &fakeTxRunner{q: q}}).(chi.Routes)
+			if !ok {
+				t.Fatal("ルータが chi.Routes でない")
+			}
+			tested := 0
+			if err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+				if method == http.MethodGet || method == http.MethodHead || !c.match(route) {
+					return nil
+				}
+				path := strings.ReplaceAll(route, "/*", "/rules")
+				path = param.ReplaceAllStringFunc(path, func(p string) string {
+					switch p {
+					case "{key}":
+						return "demo"
+					case "{seq}", "{version}":
+						return "1"
+					default:
+						return "01K0000000000000000000000A"
+					}
+				})
+				tested++
+				if rec := callAsMember(q, method, path, `{}`); rec.Code != http.StatusForbidden {
+					t.Errorf("%s %s：%s が無いのに status = %d, want 403（body=%s）",
+						method, route, c.view, rec.Code, rec.Body.String())
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if tested == 0 {
+				t.Fatalf("%s：対象の書き込みの口が1本も見つからない（列挙の条件が外れている）", c.view)
+			}
+			t.Logf("%s：%d 本を確かめた", c.view, tested)
+		})
 	}
 }

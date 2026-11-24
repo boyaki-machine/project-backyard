@@ -295,7 +295,7 @@ MCP の層はツールの実行中に受けた応答にこのヘッダがあれ�
 
 `login.success` / `login.failure` / `logout` / `password.change` / `password.reset` /
 `token.issue` / `token.revoke` / `session.revoke` / `user.create` / `user.update` /
-`user.delete` / `role.change` / `project.create` / `project.update` / `project.archive` / `project.delete` / `permission.denied` /
+`user.delete` / `role.change` / `project.create` / `project.update` / `project.archive` / `project.delete` / `project.role_table.update` / `permission.denied` /
 `agent.register` / `agent.update` / `agent.delete` / `setting.update` /
 `tls.certificate.upload` / `tls.certificate.delete` / `mfa.register` / `mfa.unregister` /
 `mfa.recovery_codes.regenerate` / `mfa.reset` / `login.mfa_failure` /
@@ -311,6 +311,8 @@ MCP の層はツールの実行中に受けた応答にこのヘッダがあれ�
 収まらないため記録する。
 
 **`project.update`**（5.5）。プロジェクト本体の名前・説明・タイムゾーン・設定JSONが実際に変わったときに1行記録する。`detail.key` にプロジェクトキー、`detail.changed_fields` に変更した項目名を入れる。設定JSONと説明の値は長期保存される監査記録に複製しない。作成とアーカイブは従来どおり `project.create` / `project.archive` とする。
+
+**`project.role_table.update`**（5.9.2）。ロール × 情報の種類の表の1行を実際に変えたときに1行記録する。`detail` にキー・ロール・変える前後の段階を入れる。
 
 **`project.delete`**（5.6.1）。プロジェクトの物理削除。**消えたプロジェクトの記録はこの1行しか残らない**ので、`detail` にキー・名前・消えたチケットの件数を入れる。
 
@@ -2429,6 +2431,61 @@ GET /api/v1/projects/:key/agent-setup.zip?client=claude_code&client=codex
 
 ---
 
+## 5.9 ロール × 情報の種類の表 `/api/v1/projects/:key/role-table`
+
+**プロジェクトごとのロールの調整**（`Design.md` 6.4.7）。表は組み込みロールからの差分として持つ（`DbDesign.md` 6.38）。
+
+**必要権限**：`GET` も `PUT` も `role.manage`（オーナーと PM。非メンバーの `pb_administrator` はシステムロールの層で届く）。
+
+### 5.9.1 `GET /api/v1/projects/:key/role-table`
+
+```json
+{
+  "columns": [
+    { "key": "ticket", "label": "チケット",
+      "levels": [ { "key": "none", "label": "なし", "permissions": [] },
+                  { "key": "view", "label": "見る", "permissions": ["ticket.view"] },
+                  { "key": "edit", "label": "編集", "permissions": ["ticket.view", "ticket.edit", "…"] } ] },
+    { "key": "ticket_create", "label": "起票", "levels": [ "…" ] }
+  ],
+  "rows": [
+    { "role_key": "project_viewer", "display_name": "閲覧者", "editable": true,
+      "cells":    { "ticket": "view", "ticket_create": "off", "plan": "view", "agent": "off", "…": "…" },
+      "defaults": { "ticket": "view", "ticket_create": "off", "plan": "view", "agent": "off", "…": "…" } }
+  ]
+}
+```
+
+| 項目 | 内容 |
+|---|---|
+| `columns` | 列と段階の定義（`Design.md` 6.4.7 の表）。**画面はここから表を組み、写しを持たない**。`levels` は低い順。`requires_ticket_view` はチケットが「見る」以上でないと上げられない列（組み合わせの検査） |
+| `rows` | オーナー・PM・メンバー・閲覧者の順。評価者は載せない |
+| `rows[].cells` | このプロジェクトでの段階（差分を反映した後） |
+| `rows[].defaults` | 組み込みロールのままの段階。**`cells` と違うマスが、このプロジェクトで調整したマス**である |
+| `rows[].editable` | 呼び出し元がこの行を変えられるか。PM にはオーナーの行が `false`。**付与の上限で選べない段階は、画面が `GET /me` の自分の権限と `columns[].levels[].permissions` から無効にする**（表示だけ。判定は `PUT` が行う） |
+
+### 5.9.2 `PUT /api/v1/projects/:key/role-table/:role_key`
+
+```json
+{ "cells": { "ticket": "edit", "ticket_create": "on", "plan": "view", "analytics": "view",
+             "activity": "view", "doc": "view", "agent": "off" } }
+```
+
+**1行を丸ごと置き換える。** 送らない列は組み込みのまま（その列の差分を消す）として扱う——**行を既定に戻すには `{"cells":{}}` を送る**。応答は 5.9.1 の形の全体（`200`）。
+
+| 検証 | 応答 |
+|---|---|
+| `role_key` が表の行（オーナー・PM・メンバー・閲覧者）でない | `404 not_found` |
+| 知らない列・知らない段階 | `422 validation_failed`（`details[].field` は `cells.<列>`） |
+| **列の組み合わせ**：起票・予定・計画・活動履歴・エージェントを使うを「なし／不可」より上にしたのに、チケットが「見る」未満 | `422 validation_failed`（`details[].field` は `cells.<列>`、`code` は `requires_ticket_view`。`Design.md` 6.4.7） |
+| 呼び出し元がその行を変えられない（PM がオーナーの行） | `403 forbidden` |
+| **付与の上限**：変えて増える・減る権限キーのいずれかを呼び出し元がこのプロジェクトで持たない | `403 forbidden`（`message` に列の名前を出す。`Design.md` 6.4.3・6.4.7） |
+
+- **差分の書き方**：列ごとに、段階の権限キーの組と組み込みロールの権限を比べ、組み込みに無いキーを `grant`、組み込みに在って段階に無いキーを `deny` で持つ。同じに戻ったキーは行を消す
+- **後勝ちで、`If-Match` を取らない。** 1行の置き換えは冪等で、同時に2人が同じ行を変えても、監査ログで前後が追える。**再検討の条件は、表の同時編集で上書きの事故が起きたとき**
+- **実際に変わったときだけ `project.role_table.update` を記録する**（2.10）。`detail` は `{ key, role_key, before: {列: 段階}, after: {列: 段階} }`
+- **すぐ効く。** プロジェクトロールの層は要求ごとに引く（`Design.md` 6.4.5）
+
 # 6. ユーザー管理API
 
 **必要権限は `user.manage`**（`pb_operator` と `pb_administrator` が持つ）。`GuiDesign.md` 5.6 に対応する。次の3つは別の権限を要する。
@@ -2725,7 +2782,7 @@ DELETE /api/v1/projects/:key/members/:actor_id
 
 **必要権限**：`project.membership.manage`（プロジェクトの層。オーナーと PM が持つ）。`GuiDesign.md` 5.9.2 のメンバータブから使う。
 
-**PUT / DELETE には付与の上限を掛ける**（`Design.md` 6.4.3）。変える前後で増えるロールと減るロールのそれぞれについて、そのロールの権限（`role_permission`）が呼び出し元のこのプロジェクトでの実効権限に含まれなければ `403 forbidden`（`message` に、付けられないロールの表示名を出す）。**例外として、`project_owner` を持つ呼び出し元は `project_evaluator` を付与・剥奪できる。** 判定は送った値で決まるのでハンドラが行う（`Design.md` 6.4.4）。
+**PUT / DELETE には付与の上限を掛ける**（`Design.md` 6.4.3）。変える前後で増えるロールと減るロールのそれぞれについて、そのロールの**このプロジェクトでの権限**（表の調整を反映したもの。`Design.md` 6.4.7）が呼び出し元のこのプロジェクトでの実効権限に含まれなければ `403 forbidden`（`message` に、付けられないロールの表示名を出す）。**例外として、`project_owner` を持つ呼び出し元は `project_evaluator` を付与・剥奪できる。** 判定は送った値で決まるのでハンドラが行う（`Design.md` 6.4.4）。
 
 `roles` の意味・検証・応答・監査は 6.8 と同じで、**内部実装は 6.8 と共通の1関数に集約する**（同一の状態を2経路で変えるため）。応答は 5.4 の `members[]` の1要素。対象は人間（`actor.kind = 'user'`）だけで、エージェントやシステムアクターを指すと `404`。
 

@@ -2157,6 +2157,92 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/projects/{key}/role-table:
+    parameters:
+      - $ref: '#/components/parameters/ProjectKey'
+    get:
+      tags: [projects]
+      summary: ロール × 情報の種類の表を返す
+      operationId: getRoleTable
+      description: |
+        プロジェクトごとのロールの調整（ApiDesign.md 5.9.1、Design.md 6.4.7）。**必要権限は
+        `role.manage`**（オーナーと PM）。列と段階の定義（`columns`）も返す——画面に写しを持たせない。
+      responses:
+        '200':
+          description: 表。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleTable'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: プロジェクトが存在しない、または届かない（`not_found`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/projects/{key}/role-table/{role_key}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectKey'
+      - name: role_key
+        in: path
+        required: true
+        description: 表の行のロール（`project_owner` / `project_manager` / `project_member` / `project_viewer`）。
+        schema:
+          type: string
+    put:
+      tags: [projects]
+      summary: 表の1行を置き換える
+      operationId: putRoleTableRow
+      description: |
+        ApiDesign.md 5.9.2。**必要権限は `role.manage`。** 送らない列は組み込みのまま。行を既定に
+        戻すには `{"cells":{}}` を送る。オーナーの行は `project.edit` を持つ人だけ（403）。
+        自分が持たない権限を増やす・減らす変更は 403（付与の上限）。チケットが「なし」なのに
+        起票・予定・計画・活動履歴・エージェントを上げると 422 `requires_ticket_view`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cells]
+              properties:
+                cells:
+                  type: object
+                  additionalProperties:
+                    type: string
+      responses:
+        '200':
+          description: 変更後の表の全体。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleTable'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: プロジェクトが届かない、または表にそのロールの行が無い（`not_found`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/projects/{key}/member-candidates:
     parameters:
       - $ref: '#/components/parameters/ProjectKey'
@@ -10419,6 +10505,53 @@ components:
         email:
           type: string
 
+    RoleTable:
+      type: object
+      description: ロール × 情報の種類の表（ApiDesign.md 5.9.1）。
+      required: [columns, rows]
+      properties:
+        columns:
+          type: array
+          items:
+            type: object
+            required: [key, label, levels, requires_ticket_view]
+            properties:
+              key: { type: string }
+              label: { type: string }
+              requires_ticket_view:
+                type: boolean
+                description: チケットが「見る」以上でないと最低の段階より上にできない列か（Design.md 6.4.7）。
+              levels:
+                type: array
+                description: 低い順。
+                items:
+                  type: object
+                  required: [key, label, permissions]
+                  properties:
+                    key: { type: string }
+                    label: { type: string }
+                    permissions:
+                      type: array
+                      items: { type: string }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [role_key, display_name, editable, cells, defaults]
+            properties:
+              role_key: { type: string }
+              display_name: { type: string }
+              editable:
+                type: boolean
+                description: 呼び出し元がこの行を変えられるか。
+              cells:
+                type: object
+                description: このプロジェクトでの段階（列キー → 段階キー）。
+                additionalProperties: { type: string }
+              defaults:
+                type: object
+                description: 組み込みロールのままの段階。
+                additionalProperties: { type: string }
     MemberCandidateList:
       description: 最大20件。ページネーションも ETag も持たない（ApiDesign.md 6.8.1）。
       type: object

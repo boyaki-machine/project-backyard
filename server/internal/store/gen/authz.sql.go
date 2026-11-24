@@ -11,6 +11,24 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteProjectRoleOverrides = `-- name: DeleteProjectRoleOverrides :exec
+DELETE FROM project_role_override
+WHERE project_id = $1 AND role_key = $2
+  AND permission_key = ANY($3::text[])
+`
+
+type DeleteProjectRoleOverridesParams struct {
+	ProjectID      string
+	RoleKey        string
+	PermissionKeys []string
+}
+
+// DeleteProjectRoleOverrides は1行（ロール）の差分のうち、指定した権限キーのものを消す。
+func (q *Queries) DeleteProjectRoleOverrides(ctx context.Context, arg DeleteProjectRoleOverridesParams) error {
+	_, err := q.db.Exec(ctx, deleteProjectRoleOverrides, arg.ProjectID, arg.RoleKey, arg.PermissionKeys)
+	return err
+}
+
 const findProjectAuthzByKey = `-- name: FindProjectAuthzByKey :many
 SELECT
   p.id     AS project_id,
@@ -21,8 +39,8 @@ SELECT
 FROM project p
 LEFT JOIN project_member pm
        ON pm.project_id = p.id AND pm.actor_id = $1
-LEFT JOIN role_permission rp
-       ON rp.role_key = pm.role_key
+LEFT JOIN project_role_effective_permission rp
+       ON rp.project_id = p.id AND rp.role_key = pm.role_key
 WHERE p.key = $2
 ORDER BY rp.permission_key
 `
@@ -56,10 +74,12 @@ type FindProjectAuthzByKeyRow struct {
 // 「存在しない」と「見えない」を同じ 404 に**倒す判断はアプリ側で行う**。
 // クエリはその判断ができるだけの事実を返す。
 //
-// 権限を1件も持たないロールでも行を返すよう、role_permission も LEFT JOIN。
+// 権限を1件も持たないロールでも行を返すよう、権限のビューも LEFT JOIN。
 //
 // アーカイブ済みプロジェクトも返す。アーカイブは status で表す状態であって
 // 不可視にするものではない（ApiDesign.md 5.6）。
+//
+// **プロジェクトでのロールの権限**（表の調整を反映したもの。DbDesign.md 6.38）
 func (q *Queries) FindProjectAuthzByKey(ctx context.Context, arg FindProjectAuthzByKeyParams) ([]FindProjectAuthzByKeyRow, error) {
 	rows, err := q.db.Query(ctx, findProjectAuthzByKey, arg.ActorID, arg.ProjectKey)
 	if err != nil {
@@ -84,6 +104,31 @@ func (q *Queries) FindProjectAuthzByKey(ctx context.Context, arg FindProjectAuth
 		return nil, err
 	}
 	return items, nil
+}
+
+const insertProjectRoleOverride = `-- name: InsertProjectRoleOverride :exec
+INSERT INTO project_role_override (project_id, role_key, permission_key, effect, updated_by)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertProjectRoleOverrideParams struct {
+	ProjectID     string
+	RoleKey       string
+	PermissionKey string
+	Effect        string
+	UpdatedBy     pgtype.Text
+}
+
+// InsertProjectRoleOverride は差分を1件置く。
+func (q *Queries) InsertProjectRoleOverride(ctx context.Context, arg InsertProjectRoleOverrideParams) error {
+	_, err := q.db.Exec(ctx, insertProjectRoleOverride,
+		arg.ProjectID,
+		arg.RoleKey,
+		arg.PermissionKey,
+		arg.Effect,
+		arg.UpdatedBy,
+	)
+	return err
 }
 
 const invalidateActorPermissionCache = `-- name: InvalidateActorPermissionCache :exec
@@ -161,7 +206,8 @@ SELECT
 FROM project_member pm
 JOIN project p ON p.id = pm.project_id
 JOIN role r ON r.key = pm.role_key
-LEFT JOIN role_permission rp ON rp.role_key = pm.role_key
+LEFT JOIN project_role_effective_permission rp
+       ON rp.project_id = pm.project_id AND rp.role_key = pm.role_key
 WHERE pm.actor_id = $1
 ORDER BY p.key, r.sort_order, pm.role_key, rp.permission_key
 `
@@ -188,6 +234,7 @@ type ListProjectMembershipsByActorRow struct {
 // アーカイブ済みプロジェクトも返す。この一覧はフロントの権限判定に使うもので
 // （Design.md 6.4.4）、表示用の絞り込みは GET /projects 側の役割である。
 //
+// **プロジェクトでのロールの権限**（表の調整を反映したもの。DbDesign.md 6.38）
 // **1人が複数のロールを持てる**（DbDesign.md 6.36）。ロールが role.sort_order の順に
 // 現れるよう並べ、呼び出し側が出現順に roles を作れるようにする。
 func (q *Queries) ListProjectMembershipsByActor(ctx context.Context, actorID string) ([]ListProjectMembershipsByActorRow, error) {
@@ -210,6 +257,72 @@ func (q *Queries) ListProjectMembershipsByActor(ctx context.Context, actorID str
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectRoleOverrides = `-- name: ListProjectRoleOverrides :many
+SELECT role_key, permission_key, effect FROM project_role_override
+WHERE project_id = $1
+ORDER BY role_key, permission_key
+`
+
+type ListProjectRoleOverridesRow struct {
+	RoleKey       string
+	PermissionKey string
+	Effect        string
+}
+
+// ListProjectRoleOverrides はプロジェクトの差分を返す（ApiDesign.md 5.9）。
+func (q *Queries) ListProjectRoleOverrides(ctx context.Context, projectID string) ([]ListProjectRoleOverridesRow, error) {
+	rows, err := q.db.Query(ctx, listProjectRoleOverrides, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectRoleOverridesRow{}
+	for rows.Next() {
+		var i ListProjectRoleOverridesRow
+		if err := rows.Scan(&i.RoleKey, &i.PermissionKey, &i.Effect); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectRolePermissions = `-- name: ListProjectRolePermissions :many
+SELECT permission_key FROM project_role_effective_permission
+WHERE project_id = $1 AND role_key = $2
+ORDER BY permission_key
+`
+
+type ListProjectRolePermissionsParams struct {
+	ProjectID string
+	RoleKey   string
+}
+
+// ListProjectRolePermissions は、あるプロジェクトでのロールの権限を返す（表の調整を反映したもの。
+// DbDesign.md 6.38）。付与の上限（Design.md 6.4.3）とロール × 情報の種類の表（6.4.7）が使う。
+func (q *Queries) ListProjectRolePermissions(ctx context.Context, arg ListProjectRolePermissionsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listProjectRolePermissions, arg.ProjectID, arg.RoleKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var permission_key string
+		if err := rows.Scan(&permission_key); err != nil {
+			return nil, err
+		}
+		items = append(items, permission_key)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

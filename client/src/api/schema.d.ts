@@ -1510,6 +1510,64 @@ export interface paths {
         patch: operations["updateProject"];
         trace?: never;
     };
+    "/api/v1/projects/{key}/role-table": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description プロジェクトキー（ULID ではない。ApiDesign.md 5.4）。URL・チケット番号と
+                 *     一致させ、開発時のデバッグを容易にするため。
+                 */
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        /**
+         * ロール × 情報の種類の表を返す
+         * @description プロジェクトごとのロールの調整（ApiDesign.md 5.9.1、Design.md 6.4.7）。**必要権限は
+         *     `role.manage`**（オーナーと PM）。列と段階の定義（`columns`）も返す——画面に写しを持たせない。
+         */
+        get: operations["getRoleTable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/role-table/{role_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description プロジェクトキー（ULID ではない。ApiDesign.md 5.4）。URL・チケット番号と
+                 *     一致させ、開発時のデバッグを容易にするため。
+                 */
+                key: components["parameters"]["ProjectKey"];
+                /** @description 表の行のロール（`project_owner` / `project_manager` / `project_member` / `project_viewer`）。 */
+                role_key: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 表の1行を置き換える
+         * @description ApiDesign.md 5.9.2。**必要権限は `role.manage`。** 送らない列は組み込みのまま。行を既定に
+         *     戻すには `{"cells":{}}` を送る。オーナーの行は `project.edit` を持つ人だけ（403）。
+         *     自分が持たない権限を増やす・減らす変更は 403（付与の上限）。チケットが「なし」なのに
+         *     起票・予定・計画・活動履歴・エージェントを上げると 422 `requires_ticket_view`。
+         */
+        put: operations["putRoleTableRow"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{key}/member-candidates": {
         parameters: {
             query?: never;
@@ -6879,6 +6937,35 @@ export interface components {
             display_name: string;
             email: string;
         };
+        /** @description ロール × 情報の種類の表（ApiDesign.md 5.9.1）。 */
+        RoleTable: {
+            columns: {
+                key: string;
+                label: string;
+                /** @description チケットが「見る」以上でないと最低の段階より上にできない列か（Design.md 6.4.7）。 */
+                requires_ticket_view: boolean;
+                /** @description 低い順。 */
+                levels: {
+                    key: string;
+                    label: string;
+                    permissions: string[];
+                }[];
+            }[];
+            rows: {
+                role_key: string;
+                display_name: string;
+                /** @description 呼び出し元がこの行を変えられるか。 */
+                editable: boolean;
+                /** @description このプロジェクトでの段階（列キー → 段階キー）。 */
+                cells: {
+                    [key: string]: string;
+                };
+                /** @description 組み込みロールのままの段階。 */
+                defaults: {
+                    [key: string]: string;
+                };
+            }[];
+        };
         /** @description 最大20件。ページネーションも ETag も持たない（ApiDesign.md 6.8.1）。 */
         MemberCandidateList: {
             items: components["schemas"]["MemberCandidate"][];
@@ -12204,6 +12291,95 @@ export interface operations {
             };
             /** @description `If-Match` が現在の `version` と一致しない（`conflict`。ApiDesign.md 2.8）。 */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getRoleTable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description プロジェクトキー（ULID ではない。ApiDesign.md 5.4）。URL・チケット番号と
+                 *     一致させ、開発時のデバッグを容易にするため。
+                 */
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleTable"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description プロジェクトが存在しない、または届かない（`not_found`）。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    putRoleTableRow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description プロジェクトキー（ULID ではない。ApiDesign.md 5.4）。URL・チケット番号と
+                 *     一致させ、開発時のデバッグを容易にするため。
+                 */
+                key: components["parameters"]["ProjectKey"];
+                /** @description 表の行のロール（`project_owner` / `project_manager` / `project_member` / `project_viewer`）。 */
+                role_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    cells: {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description 変更後の表の全体。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleTable"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description プロジェクトが届かない、または表にそのロールの行が無い（`not_found`）。 */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

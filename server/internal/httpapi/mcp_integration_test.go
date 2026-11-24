@@ -681,6 +681,34 @@ func TestMCPIntegration(t *testing.T) {
 		}
 	})
 
+	// **ロール × 情報の種類の表はエージェントにもそのまま効く**（Design.md 6.4.7）。所有者の
+	// ロール（project_member）から文書の閲覧を外すと、既定スコープのトークンでも文書が読めない。
+	t.Run("表で所有者のロールから外した閲覧は、エージェントの MCP でも拒否される", func(t *testing.T) {
+		if _, isErr := tool(t, agentToken, "pb_get_doc", `{"path":"rules"}`); isErr {
+			t.Fatal("通る側：表を変える前に文書が読めない")
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO project_role_override (project_id, role_key, permission_key, effect)
+			VALUES ($1, 'project_member', 'doc.view', 'deny')`, projectID); err != nil {
+			t.Fatalf("差分を置けない: %v", err)
+		}
+		t.Cleanup(func() {
+			if _, err := pool.Exec(context.Background(),
+				`DELETE FROM project_role_override WHERE project_id = $1`, projectID); err != nil {
+				t.Errorf("差分の後始末に失敗した: %v", err)
+			}
+		})
+		text, isErr := tool(t, agentToken, "pb_get_doc", `{"path":"rules"}`)
+		if !isErr || !strings.Contains(text, "403") {
+			t.Errorf("表で外したのに文書が読めた: %s", text)
+		}
+		if _, err := pool.Exec(ctx, `DELETE FROM project_role_override WHERE project_id = $1`, projectID); err != nil {
+			t.Fatal(err)
+		}
+		if _, isErr := tool(t, agentToken, "pb_get_doc", `{"path":"rules"}`); isErr {
+			t.Error("差分を消した後も文書が読めない（すぐ効いていない）")
+		}
+	})
+
 	t.Run("チケットの一覧が軽量な形で返る", func(t *testing.T) {
 		text, isErr := tool(t, fullToken, "pb_list_tasks", `{"open":true}`)
 		if isErr {

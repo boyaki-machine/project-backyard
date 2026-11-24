@@ -528,6 +528,14 @@ func (q *fakeQuerier) ListRolePermissions(_ context.Context, roleKey string) ([]
 	return q.permissions[roleKey], nil
 }
 
+// ListProjectRolePermissions はプロジェクトでのロールの権限（DbDesign.md 6.38）。フェイクは
+// 差分を持たないので、組み込みロールの権限をそのまま返す。
+func (q *fakeQuerier) ListProjectRolePermissions(
+	_ context.Context, arg gen.ListProjectRolePermissionsParams,
+) ([]string, error) {
+	return q.permissions[arg.RoleKey], nil
+}
+
 func (q *fakeQuerier) ListProjectMembershipsByActor(context.Context, string) ([]gen.ListProjectMembershipsByActorRow, error) {
 	return q.memberships, nil
 }

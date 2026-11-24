@@ -144,11 +144,14 @@ func sameRoleSet(a, b []string) bool {
 	return true
 }
 
-// rolesPermissions は複数のロールの権限の和集合を返す（Design.md 6.4.1 の左辺第2項）。
-func rolesPermissions(ctx context.Context, q gen.Querier, roles []string) ([]string, error) {
+// rolesPermissions は複数のロールのこのプロジェクトでの権限の和集合を返す（Design.md 6.4.1 の
+// 左辺第2項。表の調整を反映したもの。6.4.7）。
+func rolesPermissions(ctx context.Context, q gen.Querier, projectID string, roles []string) ([]string, error) {
 	var out []string
 	for _, role := range roles {
-		perms, err := q.ListRolePermissions(ctx, role)
+		perms, err := q.ListProjectRolePermissions(ctx, gen.ListProjectRolePermissionsParams{
+			ProjectID: projectID, RoleKey: role,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("プロジェクトロール %q の権限を読めない: %w", role, err)
 		}
@@ -182,7 +185,10 @@ func checkGrantLimit(
 		if role == roleProjectEvaluator && slices.Contains(caller.Roles, roleProjectOwner) {
 			continue
 		}
-		perms, err := q.ListRolePermissions(ctx, role)
+		// **ロールの権限はこのプロジェクトでのもの**（表の調整を反映したもの。Design.md 6.4.7）。
+		perms, err := q.ListProjectRolePermissions(ctx, gen.ListProjectRolePermissionsParams{
+			ProjectID: caller.ProjectID, RoleKey: role,
+		})
 		if err != nil {
 			return fmt.Errorf("プロジェクトロール %q の権限を読めない: %w", role, err)
 		}
