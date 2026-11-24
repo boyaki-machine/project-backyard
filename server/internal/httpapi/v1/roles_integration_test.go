@@ -223,10 +223,11 @@ func TestRolesCatalogIntegration(t *testing.T) {
 		if slices.Contains(byKey["pb_administrator"].Permissions, "contribution.view") {
 			t.Errorf("pb_administrator が contribution.view を持っている（評価は管理者から独立させる）")
 		}
-		// 閲覧者は7件——DbDesign.md 7.3 の3件に、8.1.4 が doc.view を足した。
+		// 閲覧者は6件——DbDesign.md 7.3 の3件に、8.1.4 が doc.view を足した。
 		// **agent.run は 0074 で外した**（閲覧者のエージェントは既定で使えない。DbDesign.md 6.36）。
 		// **0075 で種類ごとの閲覧の3つを足した**（DbDesign.md 6.37。並びは sort_order）。
-		want := []string{"project.view", "ticket.view", "doc.view", "plan.view", "analytics.view", "activity.view", "knowledge.view"}
+		// **0078 で knowledge.view を撤去した**（検査されていない権限。DbDesign.md 6.40）。
+		want := []string{"project.view", "ticket.view", "doc.view", "plan.view", "analytics.view", "activity.view"}
 		got := byKey["project_viewer"].Permissions
 		if len(got) != len(want) {
 			t.Fatalf("project_viewer の権限 = %v, want %v", got, want)

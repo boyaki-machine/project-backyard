@@ -35,7 +35,7 @@ func TestPlanningIntegration(t *testing.T) {
 			}
 		})
 		// 依存を書く口は plan.view も要る（Design.md 6.4.6。書けて見られない組を塞ぐ）
-		rec = postWithCookie(f.r, "/api/v1/me/agents/"+agent.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["project.view","ticket.view","plan.view","ticket.plan.edit","ticket.self_edit","ticket.create"]}`)
+		rec = postWithCookie(f.r, "/api/v1/me/agents/"+agent.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["agent.run","project.view","ticket.view","plan.view","ticket.plan.edit","ticket.self_edit","ticket.create"]}`)
 		if rec.Code != 201 {
 			t.Fatal(rec.Body.String())
 		}
@@ -145,7 +145,7 @@ func TestPlanningIntegration(t *testing.T) {
 		t.Fatal("date/estimate update lost")
 	}
 	// Plan-only grants can write dates, but cannot reach general editing fields.
-	rec = postWithCookie(f.r, "/api/v1/me/agents/"+main.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["project.view","ticket.view","ticket.plan.edit"]}`)
+	rec = postWithCookie(f.r, "/api/v1/me/agents/"+main.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["agent.run","project.view","ticket.view","ticket.plan.edit"]}`)
 	expect(rec, 201)
 	var planOnly issuedAgentTokenJSON
 	decodeJSONBody(t, rec, &planOnly)
@@ -157,7 +157,7 @@ func TestPlanningIntegration(t *testing.T) {
 		expect(call("PATCH", path(a, ""), body, planOnly.Token), 403)
 	}
 	// Granting only read permissions cannot write even inside an approved tree.
-	rec = postWithCookie(f.r, "/api/v1/me/agents/"+main.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["project.view","ticket.view"]}`)
+	rec = postWithCookie(f.r, "/api/v1/me/agents/"+main.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["agent.run","project.view","ticket.view"]}`)
 	expect(rec, 201)
 	var read issuedAgentTokenJSON
 	decodeJSONBody(t, rec, &read)

@@ -912,7 +912,7 @@ var allPermissionKeysForRouteTest = []string{
 	"ticket.assign", "ticket.delete", "ticket.reference.edit", "ticket.self_edit",
 	"ticket.actual_point.edit", "ticket.plan.edit", "ticket.execution.edit",
 	"comment.create", "comment.edit_own", "comment.delete_any", "doc.view", "doc.edit",
-	"delegation.manage", "delegation.evaluate", "agent.register", "agent.run", "agent.manage",
+	"delegation.manage", "delegation.evaluate", "agent.setup", "agent.run", "agent.manage",
 	"role.manage",
 }
 

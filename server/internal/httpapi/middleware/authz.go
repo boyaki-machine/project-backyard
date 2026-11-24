@@ -245,6 +245,15 @@ func requireProjectPermissions(q gen.Querier, name string, permissions ...string
 				return
 			}
 
+			// **エージェントのトークンは、プロジェクトのすべての口で agent.run を要る**
+			// （Design.md 6.5）。MCP の入口だけで見ると、トークンを持つ人が REST を直接叩いて、
+			// エージェントを使えないはずのロール（閲覧者の既定など。6.4.7 の表）のまま読める。
+			// ルートごとに宣言せずここで見るのは、口を足すたびに書き忘れる余地を残さないため。
+			if p.IsAgent() && !auth.HasPermission(a.Permissions, AgentRunPermission) {
+				denyForbidden(w, r, q, AgentRunPermission, a.ProjectID, key)
+				return
+			}
+
 			if !granted {
 				denyForbidden(w, r, q, label, a.ProjectID, key)
 				return
@@ -254,6 +263,9 @@ func requireProjectPermissions(q gen.Querier, name string, permissions ...string
 		})
 	}
 }
+
+// AgentRunPermission はエージェントがプロジェクトに届くのに要る権限（Design.md 6.5）。
+const AgentRunPermission = "agent.run"
 
 // projectAuthz は key が指すプロジェクトの認可結果を組み立てる。
 // プロジェクトが存在しなければ nil を返す（エラーではない）。
