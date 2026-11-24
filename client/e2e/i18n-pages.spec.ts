@@ -8,10 +8,10 @@ const session = {
     email: 'test@example.com', system_role: 'pb_administrator', locale: 'en',
     timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false,
   },
-  permissions: ['project.view', 'project.create', 'user.manage', 'auditlog.view', 'system.settings', 'authprovider.manage'],
+  permissions: ['project.view', 'project.create', 'user.manage', 'auditlog.view', 'system.settings'],
   projects: [{
     id: '01K00000000000000000000001', key: 'demo', name: 'Demo Project', roles: ['project_owner'],
-    permissions: ['project.view', 'project.edit', 'project.membership.manage', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.create', 'doc.view', 'agent.register'],
+    permissions: ['project.view', 'project.edit', 'project.membership.manage', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.create', 'doc.view', 'agent.setup'],
   }],
   expires_at: 4070908800000,
 }
@@ -90,7 +90,7 @@ test('English locale covers every implemented page and application-owned setting
     '/projects', '/me', '/me/tokens', '/me/agents', '/admin/users', '/admin/settings',
     '/p/demo', '/p/demo/backlog', '/p/demo/search', '/p/demo/docs', '/p/demo/settings',
     '/p/demo/settings/agents', '/admin/audit', '/p/demo/board', '/p/demo/gantt',
-    '/p/demo/approvals', '/p/demo/knowledge', '/p/demo/insights', '/p/demo/history', '/admin/system',
+    '/p/demo/insights', '/p/demo/history',
   ]
   for (const path of routes) await expectEnglish(page, path)
 

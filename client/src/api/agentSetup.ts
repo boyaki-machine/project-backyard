@@ -5,7 +5,7 @@
  * の系統A）。**接続設定は返らない**——履歴管理の対象外なので、リポジトリに置くものを
  * 作るこの経路には置き場がない（10.8.1）。各人が `/me/agents` から受け取る（手順28b）。
  *
- * **必要権限は `agent.register`**（`GuiDesign.md` 3.2）。`project.edit` ではない。
+ * **必要権限は `agent.setup`**（`GuiDesign.md` 3.2）。`project.edit` ではない。
  */
 import { api, BASE_PATH } from './client'
 import type { components } from './schema'

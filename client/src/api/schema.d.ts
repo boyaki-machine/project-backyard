@@ -1716,7 +1716,7 @@ export interface paths {
          * エージェント連携セットアップ（配置ファイルの生成）
          * @description リポジトリにコミットする配置ファイルを組み立てて返す
          *     （ApiDesign.md 5.7.1、Requirements.md 10.9.1 の系統A）。
-         *     **必要権限は `agent.register`**（`project.edit` ではない。GuiDesign.md 3.2）。
+         *     **必要権限は `agent.setup`**（`project.edit` ではない。GuiDesign.md 3.2）。
          *
          *     **接続設定（`.mcp.json` / `.vscode/mcp.json` / `.codex/config.toml`）は
          *     含まない。** 10.8.1 が履歴管理の対象外と定めたので、リポジトリに置くものを
