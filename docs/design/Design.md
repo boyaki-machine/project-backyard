@@ -784,7 +784,7 @@ type VerifiedIdentity struct {
 
 ### 6.4.2 権限カタログ
 
-権限は54件のカタログとしてデータで定義する（原則5）。用途別の権限キーを以下に示す。登録内容とロールへの割り当ては `DbDesign.md` 7章・8.1.4・6.12.1・6.13・6.24・6.35・6.36・6.37・6.39 に従う。**閲覧の権限はデータの種類ごとに1つ持つ**（6.4.6）。
+権限は46件のカタログとしてデータで定義する（原則5）。用途別の権限キーを以下に示す。登録内容とロールへの割り当ては `DbDesign.md` 7章・8.1.4・6.12.1・6.13・6.24・6.35・6.36・6.37・6.39・6.40 に従う。**閲覧の権限はデータの種類ごとに1つ持つ**（6.4.6）。
 
 | カテゴリ | 権限キー |
 |---|---|
@@ -795,11 +795,12 @@ type VerifiedIdentity struct {
 | doc | `doc.view` `doc.edit` `doc.internal.view` `doc.internal.edit` `doc.restricted.view` `doc.restricted.edit`（区分ごと。6.4.8） |
 | delegation | `delegation.manage` `delegation.evaluate` |
 | contribution | `contribution.view` |
-| knowledge | `knowledge.view` `knowledge.propose` `knowledge.approve` |
-| proposal | `proposal.review` |
-| agent | `agent.register` `agent.token.issue` `agent.run` `agent.manage` |
-| admin | `user.manage` `user.role.assign` `role.manage` `authprovider.manage` `auditlog.view` `system.settings` `system.backup` |
-| export | `export.excel` `share.publiclink` |
+| agent | `agent.setup` `agent.run` `agent.manage` |
+| admin | `user.manage` `user.role.assign` `role.manage` `auditlog.view` `system.settings` `system.backup` |
+
+**権限は機能と一緒に作る。** カタログには、ルート定義・ハンドラ・ワークフローの遷移定義のどこかで実際に検査している権限だけを置く。検査されない権限が「ロール × 情報の種類」の表（6.4.7）や権限マトリクスに並ぶと、外したつもりで何も守られていない、という誤解を生むためである。構想の機能（承認キュー・プロジェクトメモリ・認証プロバイダ・Excel の書き出し・公開リンク）の権限は、機能を作るときにロール（6.4.3）に沿って作る。**`make test` が未使用の権限を検出する**（`permission_catalog_test.go`。マイグレーションから一覧を組み、Go の文字列とワークフローの遷移定義から参照を探す）。
+
+**例外は `contribution.view` の1件だけである。** 評価者ロール（6.4.3）の唯一の権限で、評価の機能（構想）がまだ無いため検査されていない。ロールを先に作ったのは、付与の上限の例外（オーナーは評価者を付与できる）と監査を先に固めるためである。**評価の機能を作るときに例外を外す。** 例外は試験の中に理由と一緒に書く。
 
 ### 6.4.3 組み込みロール
 
@@ -813,7 +814,7 @@ type VerifiedIdentity struct {
 | project_owner | project | プロジェクトに関する PB の設定と維持管理。**評価を除く全操作**（設定・アーカイブ・メンバーの全ロールの付与を含む。削除は `pb_administrator`） |
 | project_manager | project | 目的の達成のための管理。メンバーの付与（オーナー・評価者を除く）、タグ・スプリント・暦・当初計画（削除を含む）、文書の編集、チケットの担当・計画・実行モード・完了・削除、委任、エージェント全体の管理。**プロジェクト設定とアーカイブはしない** |
 | project_member | project | タスクの定義と消化。チケットの作成・編集・遷移、コメント、文書の編集。**担当の変更は自分を担当にするだけ**、実行モード・readiness・スコープ境界は変えない |
-| project_viewer | project | 閲覧のみ。**エージェントを使えない**（`agent.run` を持たない） |
+| project_viewer | project | 閲覧のみ。**エージェントを使えない**（`agent.run` を持たない。MCP でも REST でも届かない。6.5） |
 | project_evaluator | project | 貢献の評価（`contribution.view`）**だけ**。他のロールと独立で、オーナーでもこのロールが無ければ評価を見られない |
 
 **1人が複数のプロジェクトロールを持てる。** 実効権限はその和集合である（6.4.1 の式の左辺第2項が、ロールの数だけの和になる）。評価者は他のロールと重ねて使う前提で、評価者だけを持つ人はプロジェクトのほかの画面を開けない。
@@ -1070,7 +1071,9 @@ GET /api/v1/me
 
 **`comment.edit_own` を既定に含める**（pb-375）。`pb_update_note` が要求する権限で、**自分が書いたコメントの誤記を直すのは書いた本人の通常の仕事**である。「自分が書いたものか」は REST が行を読んで判定する（6.4.4）ので、所有者や他の参加者のコメントには届かない。**REST では同じ権限で自分のコメントの削除も通る**（`ApiDesign.md` 9.8。人の画面と同じ規則）が、MCP には削除の口を置かない（8.2「MCP でできないこと」）。発行済みのトークンには入らない（下記）。
 
-**`agent.run` を既定に含める。** オーナー・PM・メンバーが持つ（`DbDesign.md` 8.2.6・6.36。システムロールの層では `pb_administrator` だけ）。**閲覧者は持たない**——閲覧者は外部の関係者であることが多く、エージェントは全件を順に読めて、読んだものはすべて PB の外へ出ていくためである。閲覧者に許すかはプロジェクトごとの設定で決める（構想。ロールごとの設定の表）。
+**`agent.run` を既定に含める。** オーナー・PM・メンバーが持つ（`DbDesign.md` 8.2.6・6.36。システムロールの層では `pb_administrator` だけ）。**閲覧者は持たない**——閲覧者は外部の関係者であることが多く、エージェントは全件を順に読めて、読んだものはすべて PB の外へ出ていくためである。閲覧者に許すかはプロジェクトごとの設定で決める（6.4.7 の表）。
+
+**エージェントのトークンは、プロジェクトのすべての口で `agent.run` を要る**（MCP の入口と REST の両方。無ければ `403`）。MCP の入口（8.3）だけで見ると、トークンを持つ人が REST を直接叩いて、エージェントを使えないはずのロールのまま読めてしまう。**判定はプロジェクトの認可ミドルウェアの1か所で行い**（`RequireProjectPermission`）、ルートごとに宣言しない——口を足すたびに書き忘れる余地を残さないためである。人のトークン・Cookie には掛けない。
 
 **`ticket.reference.edit` を既定に含める**。`pb_add_reference` が要求する権限で（8.2）、**作業の跡を残すのは実装エージェントの通常の仕事**だから既定に置く——`doc.edit` のように「誰に付いているか」で変わらない。**`ticket.edit` を既定にも許可リストにも入れない**：外部参照だけでなく本文・担当・期日の書き換えや並べ替えまで開いてしまうためで、そこを切り出すために 0027 で権限を新設した（`DbDesign.md` 6.12.1）。
 

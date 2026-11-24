@@ -1,7 +1,7 @@
 // エージェント連携セットアップ（ApiDesign.md 5.7、手順28a）。
 //
-//	GET /api/v1/projects/{key}/agent-setup       agent.register
-//	GET /api/v1/projects/{key}/agent-setup.zip   agent.register
+//	GET /api/v1/projects/{key}/agent-setup       agent.setup
+//	GET /api/v1/projects/{key}/agent-setup.zip   agent.setup
 //
 // **リポジトリにコミットする配置ファイルを組み立てて返す**（Requirements.md 10.9.1 の系統A）。
 // 組み立て自体は internal/agentsetup にあり、ここは入口の検証と受け渡しだけを行う。
@@ -9,7 +9,7 @@
 // **接続設定は返さない。** 10.8.1 が履歴管理の対象外と定めたので、リポジトリに置くものを
 // 作るこの口には置き場がない。あれは各人が /me/agents から受け取る（手順28b）。
 //
-// **必要権限は agent.register。** project.edit ではない（GuiDesign.md 3.2）。持つのは
+// **必要権限は agent.setup。** project.edit ではない（GuiDesign.md 3.2）。持つのは
 // オーナーと PM で（DbDesign.md 6.36）——新しい権限キーを作らない。
 package v1
 

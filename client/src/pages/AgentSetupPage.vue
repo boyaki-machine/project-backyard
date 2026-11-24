@@ -10,7 +10,7 @@ import { uiText } from '../locales/ui'
  * 対象外なので（10.8.1）、各人が `/me/agents` で受け取る（手順28b）。
  *
  * **プロジェクト設定のタブではない。** 独立したルートを持ち、必要権限も違う
- * （`project.edit` ではなく `agent.register`。3.2）。
+ * （`project.edit` ではなく `agent.setup`。3.2）。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

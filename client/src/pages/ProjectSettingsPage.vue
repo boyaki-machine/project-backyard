@@ -867,15 +867,15 @@ const canEditProject = computed(() => current.value?.my_permissions.includes('pr
 const canPlan = computed(() => current.value?.my_permissions.includes('project.planning.manage') ?? false)
 
 /**
- * `agent.register` を持つか（手順28a）。
+ * `agent.setup` を持つか（手順28a）。
  *
  * **エージェント連携セットアップ（5.11）への導線を出し分ける。** この画面の
- * 必要権限は `project.edit` で、セットアップ側は `agent.register` である
+ * 必要権限は `project.edit` で、セットアップ側は `agent.setup` である
  * ——**0010 ではどちらも `project_owner` だけが持つが、同じとは限らない**ので
  * 導線の側でも見る（`GuiDesign.md` 7.3）。
  */
 const canSetupAgents = computed(
-  () => current.value?.my_permissions.includes('agent.register') ?? false,
+  () => current.value?.my_permissions.includes('agent.setup') ?? false,
 )
 
 /** セットアップ画面（`GuiDesign.md` 5.11）。**タブではなく独立したルートである** */

@@ -1410,6 +1410,57 @@ func TestMCPIntegration(t *testing.T) {
 		return w
 	}
 
+	// **エージェントのトークンは REST でも agent.run を要る**（Design.md 6.5）。MCP の入口だけで
+	// 見ていると、閲覧者（agent.run を持たない）の所有者のトークンで REST を直接叩けば読めてしまう。
+	t.Run("agent.run の無いエージェントのトークンは REST にも届かない", func(t *testing.T) {
+		var role string
+		if err := pool.QueryRow(ctx, `SELECT role_key FROM project_member WHERE project_id = $1 AND actor_id = $2`,
+			projectID, ownerID).Scan(&role); err != nil {
+			t.Fatal(err)
+		}
+		path := "/projects/" + projectKey + "/tickets"
+		// 通る側：いまの所有者のロールでは読める
+		if w := restJSON(http.MethodGet, path, agentToken, "", ""); w.Code != http.StatusOK {
+			t.Fatalf("前提：エージェントが REST で読めない status = %d（%s）", w.Code, w.Body.String())
+		}
+		if _, err := pool.Exec(ctx, `UPDATE project_member SET role_key = 'project_viewer' WHERE project_id = $1 AND actor_id = $2`,
+			projectID, ownerID); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			bg := context.Background()
+			if _, err := pool.Exec(bg, `UPDATE project_member SET role_key = $3 WHERE project_id = $1 AND actor_id = $2`,
+				projectID, ownerID, role); err != nil {
+				t.Errorf("所有者のロールを戻せなかった: %v", err)
+			}
+			if _, err := pool.Exec(bg, `DELETE FROM project_role_override WHERE project_id = $1`, projectID); err != nil {
+				t.Errorf("差分の後始末に失敗した: %v", err)
+			}
+		})
+		for _, c := range []struct{ method, path string }{
+			{http.MethodGet, path},
+			{http.MethodGet, path + "/1"},
+			{http.MethodGet, "/projects/" + projectKey + "/docs"},
+			{http.MethodGet, "/projects/" + projectKey},
+		} {
+			if w := restJSON(c.method, c.path, agentToken, "", ""); w.Code != http.StatusForbidden {
+				t.Errorf("閲覧者のエージェントが REST %s %s に届いた status = %d, want 403", c.method, c.path, w.Code)
+			}
+		}
+		// 人のトークンには掛けない：閲覧者本人は REST で読める
+		if w := restJSON(http.MethodGet, path, humanToken, "", ""); w.Code != http.StatusOK {
+			t.Errorf("閲覧者本人のトークンが読めない status = %d（%s）", w.Code, w.Body.String())
+		}
+		// 表で閲覧者に「エージェントを使う」を許すと、すぐ届く（Design.md 6.4.7）
+		if _, err := pool.Exec(ctx, `INSERT INTO project_role_override (project_id, role_key, permission_key, effect)
+			VALUES ($1, 'project_viewer', 'agent.run', 'grant')`, projectID); err != nil {
+			t.Fatal(err)
+		}
+		if w := restJSON(http.MethodGet, path, agentToken, "", ""); w.Code != http.StatusOK {
+			t.Errorf("表で許したのに届かない status = %d（%s）", w.Code, w.Body.String())
+		}
+	})
+
 	t.Run("人は PATCH で実行者を消せる", func(t *testing.T) {
 		// 直前の遷移で seq 1 に実行者が立っている。**版を実物から取る**
 		// ——手で書いた期待値は、先行する検証が1つ増えるたびに腐る。

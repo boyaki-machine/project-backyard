@@ -20,7 +20,7 @@ import (
 //
 // **ここでしか確かめられないことが2つある。**
 //
-//   - **必要権限が agent.register であること。** 0010 が配っているのは
+//   - **必要権限が agent.setup であること。** 0010 が配っているのは
 //     project_owner だけなので、**project_member は 403 になる**。ハンドラ単体では
 //     ミドルウェアを通さないため見えない
 //   - **0023 が has_setup_template を正しく立てたこと。** フェイクは自分で並べた
@@ -170,7 +170,7 @@ func TestAgentSetupIntegration(t *testing.T) {
 		}
 	})
 
-	// **必要権限が agent.register であることの証拠。** project_member は
+	// **必要権限が agent.setup であることの証拠。** project_member は
 	// project.view を持つのでプロジェクトには到達できるが、この口は 403 になる。
 	t.Run("project_member は 403", func(t *testing.T) {
 		rec := getWithCookie(r, base+"?client=claude_code", memberSession)

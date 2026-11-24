@@ -205,10 +205,9 @@ func Mount(r chi.Router, deps Deps) {
 		self.Delete("/me/tokens/{id}", h.deleteMyToken)
 		// 自分のエージェント（4.5）。**RequirePermission を付けない。**
 		//
-		// agent.register / agent.token.issue は project_owner・project_manager と pb_administrator が
-		// 持つ権限だが（DbDesign.md 7.3）、**それは「他人のエージェントを管理する」
-		// 側の権限**である。登録と発行は本人の操作で、Requirements.md 10.9.1 の
-		// 系統B が「参加する本人」と定めている。/me/tokens と同じ扱いにする。
+		// 登録と発行は本人の操作で、Requirements.md 10.9.1 の系統B が「参加する本人」と
+		// 定めている。/me/tokens と同じ扱いにする（他人のエージェントを管理する権限は
+		// 持たない。agent.token.issue は 0078 で撤去した。DbDesign.md 6.40）。
 		//
 		// 他人のエージェントを「見つからない」に寄せるのはクエリ側（agent.sql が
 		// すべて owner_actor_id を条件に含める）であり、ミドルウェアでは
@@ -220,7 +219,7 @@ func Mount(r chi.Router, deps Deps) {
 		self.Post("/me/agents/{id}/tokens", h.createMyAgentToken)
 		// **系統B——各人が自分の端末へ置く接続設定**（ApiDesign.md 4.5.8、手順28b）。
 		// **必要権限は「本人」**（4.5 と同じ）。系統A（agent-setup）は
-		// agent.register を要るが、こちらは自分のエージェントの話である。
+		// agent.setup を要るが、こちらは自分のエージェントの話である。
 		self.Get("/me/agents/{id}/setup", h.getMyAgentSetup)
 		self.Get("/me/agents/{id}/setup.zip", h.getMyAgentSetupZip)
 		self.Delete("/me/agents/{id}/tokens/{token_id}", h.deleteMyAgentToken)
@@ -311,7 +310,7 @@ func Mount(r chi.Router, deps Deps) {
 		// ルートと衝突しない。**
 		// ── エージェント連携セットアップ（ApiDesign.md 5.7）── 手順28a ──
 		//
-		// **必要権限は agent.register**（GuiDesign.md 3.2）。project.edit では
+		// **必要権限は agent.setup**（GuiDesign.md 3.2。0078 で agent.register から改名）。project.edit では
 		// ない——持つのはオーナーと PM で、割り当ては DbDesign.md 6.36。
 		//
 		// **agent-setup と agent-setup.zip は静的なセグメントなので、{key} 配下の
@@ -328,9 +327,9 @@ func Mount(r chi.Router, deps Deps) {
 		r.With(middleware.RequireProjectPermission(deps.Queries, "agent.run")).Post("/projects/{key}/work-hold", h.changeWorkHold)
 		r.With(middleware.RequireProjectPermission(deps.Queries, "analytics.view")).Get("/projects/{key}/agent-usage/runs", h.listAgentRuns)
 
-		r.With(middleware.RequireProjectPermission(deps.Queries, "agent.register")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "agent.setup")).
 			Get("/projects/{key}/agent-setup", h.getAgentSetup)
-		r.With(middleware.RequireProjectPermission(deps.Queries, "agent.register")).
+		r.With(middleware.RequireProjectPermission(deps.Queries, "agent.setup")).
 			Get("/projects/{key}/agent-setup.zip", h.getAgentSetupZip)
 
 		// **閲覧はデータの種類ごとの権限で守る**（Design.md 6.4.6）。集計・推移は analytics.view。

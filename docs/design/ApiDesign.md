@@ -901,8 +901,8 @@ GET           /api/v1/agent-client-kinds        （カタログ。必要権限�
 
 **登録するのは本人である。** `Requirements.md` 10.9.1 の系統B（メンバーの参画）が
 「誰が」の欄に「**参加する本人**」を挙げており、トークンは 10.10.3 のとおり参加者ごとに
-発行する。**4.4 と同じく権限キーを要求しない**——`agent.register` / `agent.token.issue` は
-**他人のエージェントを管理する**側の権限であり、自分のものには要らない。
+発行する。**4.4 と同じく権限キーを要求しない**——自分のエージェントの登録とトークンの発行は本人の操作である
+（他人のエージェントのトークンを発行する機能は無い。権限 `agent.token.issue` は 0078 で撤去した。`DbDesign.md` 6.40）。
 
 **1件が表すのは「ある参加者の手元で動くクライアント1つ」である。** 人ではない。
 同じ人が Claude Code と VS Code を使えば2件になり、2つのプロジェクトにつなぐなら
@@ -2199,7 +2199,7 @@ GET /api/v1/projects/:key/agent-setup?client=claude_code&client=codex
 GET /api/v1/projects/:key/agent-setup.zip?client=claude_code&client=codex
 ```
 
-**必要権限**：`agent.register`（オーナーと PM。`GuiDesign.md` 3.2）
+**必要権限**：`agent.setup`（オーナーと PM。`GuiDesign.md` 3.2。0078 で `agent.register` から改名。`DbDesign.md` 6.40）
 
 **リポジトリにコミットする配置ファイルを組み立てて返す**（`Requirements.md` 10.9.1 の系統A）。
 **接続設定は含まない**——10.8.1 が履歴管理の対象外と定めたので、リポジトリに置くものを作る
@@ -2255,7 +2255,7 @@ GET /api/v1/projects/:key/agent-setup.zip?client=claude_code&client=codex
 | 成功 | `200` |
 | `client` が無い／`has_setup_template` が偽の値／未知の値 | `422 validation_failed` |
 | 非メンバー・存在しないプロジェクト | `404 not_found`（6.4.5） |
-| `agent.register` を持たない | `403 forbidden` |
+| `agent.setup` を持たない | `403 forbidden` |
 
 **`ETag` もページネーションも持たない**（4.5.1 と同じ）。件数は選んだ種別で決まり、
 差分取得の意味がない。

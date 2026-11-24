@@ -195,9 +195,7 @@ const routeSources: RouteRecordRaw[] = [
 
   // 実画面（GuiDesign.md 5.12）。
   //
-  // **/admin/system（認証プロバイダ、構想）とは別画面である。** 必要権限が
-  // system.settings と authprovider.manage で分かれており、ユーザー管理を
-  // 持たない役割に設定だけを配ることができる。
+  // 必要権限は system.settings で、ユーザー管理を持たない役割に設定だけを配ることができる。
   {
     path: '/admin/settings',
     component: AppSettingsPage,
@@ -307,51 +305,20 @@ const routeSources: RouteRecordRaw[] = [
     // 実画面（GuiDesign.md 5.11）。手順28a でプレースホルダから差し替えた。
     //
     // **プロジェクト設定のタブではなく独立したルートである**（5.9）。
-    // 必要権限も違う——`project.edit` ではなく **`agent.register`** で、
-    // 持つのは project_owner だけである（0010）。
+    // 必要権限も違う——`project.edit` ではなく **`agent.setup`** で、
+    // 持つのはオーナーと PM である（DbDesign.md 6.36・6.40）。
     //
     // **系統A（リポジトリの初回接続）だけを担う**（Requirements.md 10.9.1）。
     // トークンの発行・接続確認・各人の接続設定は `/me/agents` 側（系統B、手順28b）。
     path: '/p/:key/settings/agents',
     component: AgentSetupPage,
-    meta: { permission: 'agent.register' },
+    meta: { permission: 'agent.setup' },
   },
 
   // ── 構想（GuiDesign.md 10章）───────────────────────────────
   //
-  // **必要権限は画面ごとに違う**（3.2 が正本）。承認キューは `proposal.review`、
-  // プロジェクトメモリは `knowledge.view`、進捗分析とヒストリーは `project.view`
-  // ——後者はチケット個々を見ずに集計だけを読む画面のため、ticket.view ではない（4.3）。
-  {
-    path: '/p/:key/approvals',
-    component: PlaceholderPage,
-    meta: {
-      permission: 'proposal.review',
-      placeholder: {
-        title: '承認キュー',
-        status: '構想',
-        planned: [
-          'AIの提案（知識更新・サブタスク・ドキュメント差分）を差分ビューで一括レビュー',
-          '提案をまとめて確認できる画面',
-          'メインメニューへの未処理件数バッジ',
-        ],
-      },
-    },
-  },
-
-  {
-    path: '/p/:key/knowledge',
-    component: PlaceholderPage,
-    meta: {
-      permission: 'knowledge.view',
-      placeholder: {
-        title: 'プロジェクトメモリ',
-        status: '構想',
-        planned: ['知識の一覧・編集・履歴', '規約／決定／注意／失敗による絞り込み'],
-      },
-    },
-  },
-
+  // **承認キュー・プロジェクトメモリ・認証プロバイダはルートを置かない**（GuiDesign.md 10章）。
+  // 権限は機能と一緒に作る（Design.md 6.4.2）ので、作るときにルート・メニュー・権限を起こす。
   {
     path: '/p/:key/insights',
     component: InsightsPage,
@@ -371,19 +338,6 @@ const routeSources: RouteRecordRaw[] = [
           'AIによるプロジェクト要約の集約',
           '期間を絞った PDF／Markdown エクスポート',
         ],
-      },
-    },
-  },
-
-  {
-    path: '/admin/system',
-    component: PlaceholderPage,
-    meta: {
-      permission: 'authprovider.manage',
-      placeholder: {
-        title: '認証プロバイダ（OIDC/SAML）',
-        status: '構想',
-        planned: ['OIDC/SAML の設定', 'auth_provider テーブルの編集UI'],
       },
     },
   },

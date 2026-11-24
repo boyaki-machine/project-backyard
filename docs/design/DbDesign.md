@@ -2670,7 +2670,7 @@ UPDATE access_token SET cached_permissions = NULL, permissions_cached_at = NULL;
 - **メンバーの担当は「自分を担当にするだけ」**で、権限ではなく `ApiDesign.md` 9.5.2 の判定で実現する（`ticket.assign` は配らない）
 - **予定と依存はメンバーも今のまま書ける**（`ticket.edit` のまま。`ticket.plan.edit` は時間重複チェックとアンカーと、エージェント向けの計画の口）
 - **プロジェクトの削除（`project.delete`）はオーナーにも配らない**（`pb_administrator` だけ。6.35）
-- `knowledge.*` `proposal.review` `agent.token.issue` `export.excel` `share.publiclink` は `project_admin` の割り当てをオーナーと PM にそのまま写した（検査されていない権限で、後で撤去する）
+- `knowledge.*` `proposal.review` `agent.token.issue` `export.excel` `share.publiclink` は `project_admin` の割り当てをオーナーと PM にそのまま写した（検査されていない権限で、0078 で撤去した。6.40）
 
 ## 6.37 データの種類ごとの閲覧（0075）
 
@@ -2820,6 +2820,64 @@ UPDATE access_token SET cached_permissions = NULL, permissions_cached_at = NULL;
 - **テンプレートの文書も `general`** になる。プロジェクトを作るときに複製する文書は、プロジェクトの既定の区分ではなくテンプレートの区分（`general`）のまま入る。作った時点の既定は `general` なので、違いが出ない
 - **トークンへの足し方は 0075 と同じ。** 分ける前に読めた権限（`doc.view` / `doc.edit`）で決める。実効権限は所有者との積なので、メンバーのエージェントに限定の権限が載っても、所有者が持たなければ効かない
 
+## 6.40 権限の一覧の整理（0078）
+
+**検査されていない権限を撤去し、`agent.register` を `agent.setup` に改める**（`Design.md` 6.4.2「権限は機能と一緒に作る」）。
+
+```sql
+-- 0078_permission_cleanup.sql
+-- +goose Up
+-- 改名：新しいキーを足し、割り当て・表の差分・トークンのスコープを写してから古いキーを消す。
+-- permission.key を参照する FK は ON UPDATE を持たないので、キーを直接書き換えない
+INSERT INTO permission (key, category, description, sort_order)
+SELECT 'agent.setup', category, 'エージェント連携のセットアップ（リポジトリの初回接続）', sort_order
+  FROM permission WHERE key = 'agent.register'
+ON CONFLICT (key) DO NOTHING;
+INSERT INTO role_permission (role_key, permission_key)
+SELECT role_key, 'agent.setup' FROM role_permission WHERE permission_key = 'agent.register'
+ON CONFLICT DO NOTHING;
+INSERT INTO project_role_override (project_id, role_key, permission_key, effect, updated_by, updated_at)
+SELECT project_id, role_key, 'agent.setup', effect, updated_by, updated_at
+  FROM project_role_override WHERE permission_key = 'agent.register'
+ON CONFLICT DO NOTHING;
+UPDATE access_token
+   SET scopes = (SELECT jsonb_agg(CASE WHEN k = 'agent.register' THEN 'agent.setup' ELSE k END ORDER BY k)
+                   FROM jsonb_array_elements_text(scopes) AS k)
+ WHERE scopes ? 'agent.register';
+
+-- 撤去：role_permission と project_role_override は ON DELETE CASCADE で消える。
+-- トークンのスコープ（jsonb）は FK を持たないので、ここで外す
+DELETE FROM permission WHERE key IN (
+  'agent.register', 'agent.token.issue',
+  'knowledge.view', 'knowledge.propose', 'knowledge.approve', 'proposal.review',
+  'authprovider.manage', 'export.excel', 'share.publiclink');
+UPDATE access_token
+   SET scopes = scopes - ARRAY['agent.register', 'agent.token.issue', 'knowledge.view', 'knowledge.propose',
+                               'knowledge.approve', 'proposal.review', 'authprovider.manage',
+                               'export.excel', 'share.publiclink']
+ WHERE scopes ?| ARRAY['agent.register', 'agent.token.issue', 'knowledge.view', 'knowledge.propose',
+                       'knowledge.approve', 'proposal.review', 'authprovider.manage',
+                       'export.excel', 'share.publiclink'];
+
+-- システムロールの権限が変わったので、キャッシュを捨てる（Design.md 6.4.5）
+UPDATE access_token SET cached_permissions = NULL, permissions_cached_at = NULL;
+```
+
+| 権限 | 扱い | 理由 |
+|---|---|---|
+| `knowledge.view` `knowledge.propose` `knowledge.approve` | 撤去 | プロジェクトメモリ（8.3.1。構想）の画面だけが参照していた |
+| `proposal.review` | 撤去 | 承認キュー（8.3.2。構想）の画面だけが参照していた |
+| `authprovider.manage` | 撤去 | 認証プロバイダの設定（構想）の画面だけが参照していた。作るときは `pb_administrator` の権限とする |
+| `agent.token.issue` | 撤去 | 自分のエージェントのトークン発行は本人の操作で権限が要らない（`ApiDesign.md` 4.5）。他人のトークンを発行する機能は無い |
+| `export.excel` | 撤去 | ガントの Excel は画面が `view=gantt` の応答から作り、`plan.view` に従う（`Design.md` 6.4.6） |
+| `share.publiclink` | 撤去 | 認証を迂回する経路になる。作るなら有効期限・失効・監査・データの種類ごとの閲覧を条件に単独で設計する |
+| `agent.register` → `agent.setup` | 改名 | 守っているのはプロジェクト共通の連携セットアップ（`ApiDesign.md` 5.7 の `agent-setup`）で、自分のエージェントの登録ではない。監査ログのアクション `agent.register`（自分のエージェントの登録。`ApiDesign.md` 2.10）は変えない |
+
+- **割り当ては改名の前後で変わらない**（オーナー・PM・`pb_administrator`）
+- **ワークフローの遷移（`required_permission`）は撤去する8件を参照していない**ので、`ON DELETE SET NULL` は働かない
+- **`contribution.view` は残す**（評価者ロールの唯一の権限。`Design.md` 6.4.2 の例外）
+- **構想のテーブル（`knowledge` / `proposal`）の設計は残す**（8.3）。機能を作るときに権限を作り直す
+
 # 7. 初期データ（0010）
 
 ## 7.1 認証プロバイダ
@@ -2831,6 +2889,8 @@ ON CONFLICT (key) DO NOTHING;
 ```
 
 ## 7.2 権限カタログ
+
+以下は 0010 の初期シードである。**0078 で検査されていない8件を撤去し、`agent.register` を `agent.setup` に改めた**（6.40）。いまのカタログは `Design.md` 6.4.2 にある。
 
 ```sql
 INSERT INTO permission (key, category, description, sort_order) VALUES
