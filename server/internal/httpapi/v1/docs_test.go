@@ -49,7 +49,20 @@ func docReq(method, target, body, wildcard string) *http.Request {
 	}
 	ctx := context.WithValue(req.Context(), chi.RouteCtxKey, rc)
 	ctx = auth.NewPrincipalContext(ctx, &auth.Principal{ActorID: testActorID})
+	// 区分の判定（Design.md 6.4.8）はミドルウェアが置く実効権限を読む。ここではすべての
+	// 区分を読み書きできる呼び出し元にする（区分ごとの絞り込みは doc_classification_test.go）。
+	ctx = auth.NewProjectAuthzContext(ctx, &auth.ProjectAuthz{
+		ProjectID: testProjectID, Key: "demo", Reachable: true, Permissions: allDocPermissions(),
+	})
 	return req.WithContext(ctx)
+}
+
+func allDocPermissions() []string {
+	var out []string
+	for _, c := range docClasses {
+		out = append(out, c.View, c.Edit)
+	}
+	return out
 }
 
 // docFake はプロジェクト demo に vision / rules / rules>naming がある状態を作る。
@@ -60,11 +73,11 @@ func docFake() *fakeQuerier {
 	q := &fakeQuerier{projectIDByKey: map[string]string{"demo": testProjectID}}
 	q.docs = docFakeState{
 		tree: []gen.ListDocumentTreeRow{
-			{ID: testDocRulesID, Slug: "rules", Title: "規約", SortOrder: 20, Version: 3,
+			{ID: testDocRulesID, Slug: "rules", Title: "規約", Classification: "general", SortOrder: 20, Version: 3,
 				CreatedAt: ts(testDocTime), UpdatedAt: ts(testDocTime)},
-			{ID: testDocVisionID, Slug: "vision", Title: "価値観・世界観", SortOrder: 10, Version: 1,
+			{ID: testDocVisionID, Slug: "vision", Title: "価値観・世界観", Classification: "general", SortOrder: 10, Version: 1,
 				CreatedAt: ts(testDocTime), UpdatedAt: ts(testDocTime)},
-			{ID: testDocNamingID, ParentID: txt(testDocRulesID), Slug: "naming", Title: "命名",
+			{ID: testDocNamingID, ParentID: txt(testDocRulesID), Slug: "naming", Title: "命名", Classification: "general",
 				SortOrder: 10, Version: 1, CreatedAt: ts(testDocTime), UpdatedAt: ts(testDocTime)},
 		},
 		bodies: map[string]string{
@@ -74,14 +87,14 @@ func docFake() *fakeQuerier {
 		},
 		byID: map[string]gen.GetDocumentRow{
 			testDocRulesID: {
-				ID: testDocRulesID, Slug: "rules", Title: "規約",
+				ID: testDocRulesID, Slug: "rules", Title: "規約", Classification: "general",
 				BodyMd:    "本書は規約である。\n\n## 命名\n\n- 単数形\n\n## ブランチ\n\n- main へ直接コミットしない\n",
 				SortOrder: 20, Version: 3,
 				CreatedBy: txt(testActorID), CreatedByKind: txt("user"), CreatedByName: txt("田中"),
 				CreatedAt: ts(testDocTime), UpdatedAt: ts(testDocTime),
 			},
 			testDocNamingID: {
-				ID: testDocNamingID, ParentID: txt(testDocRulesID), Slug: "naming", Title: "命名",
+				ID: testDocNamingID, ParentID: txt(testDocRulesID), Slug: "naming", Title: "命名", Classification: "general",
 				BodyMd: "命名の本文。\n", SortOrder: 10, Version: 1,
 				CreatedAt: ts(testDocTime), UpdatedAt: ts(testDocTime),
 			},

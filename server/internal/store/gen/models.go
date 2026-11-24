@@ -325,21 +325,22 @@ type DelegationPlan struct {
 }
 
 type Document struct {
-	ID          string
-	ProjectID   pgtype.Text
-	ParentID    pgtype.Text
-	Slug        string
-	Title       string
-	BodyMd      string
-	SortOrder   int32
-	IsTemplate  bool
-	TemplateKey pgtype.Text
-	CreatedBy   pgtype.Text
-	UpdatedBy   pgtype.Text
-	Version     int32
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	PackMode    string
+	ID             string
+	ProjectID      pgtype.Text
+	ParentID       pgtype.Text
+	Slug           string
+	Title          string
+	BodyMd         string
+	SortOrder      int32
+	IsTemplate     bool
+	TemplateKey    pgtype.Text
+	CreatedBy      pgtype.Text
+	UpdatedBy      pgtype.Text
+	Version        int32
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	PackMode       string
+	Classification string
 }
 
 type DocumentRevision struct {
@@ -476,20 +477,21 @@ type Permission struct {
 }
 
 type Project struct {
-	ID              string
-	Key             string
-	Name            string
-	Description     pgtype.Text
-	Status          string
-	WorkflowID      pgtype.Text
-	Settings        []byte
-	CreatedBy       pgtype.Text
-	Version         int32
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	ArchivedAt      *time.Time
-	Timezone        string
-	HolidaySourceID pgtype.Text
+	ID                       string
+	Key                      string
+	Name                     string
+	Description              pgtype.Text
+	Status                   string
+	WorkflowID               pgtype.Text
+	Settings                 []byte
+	CreatedBy                pgtype.Text
+	Version                  int32
+	CreatedAt                time.Time
+	UpdatedAt                time.Time
+	ArchivedAt               *time.Time
+	Timezone                 string
+	HolidaySourceID          pgtype.Text
+	DefaultDocClassification string
 }
 
 type ProjectCalendarDay struct {

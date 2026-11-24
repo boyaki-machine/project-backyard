@@ -28,6 +28,8 @@ type docFakeState struct {
 	treeErr error
 
 	nextSortOrder int32
+	// defaultClass はプロジェクトの既定の区分。空なら一般。
+	defaultClass string
 
 	created         []gen.CreateDocumentParams
 	createErr       error
@@ -94,6 +96,15 @@ func (q *fakeQuerier) GetDocument(_ context.Context, id string) (gen.GetDocument
 		return gen.GetDocumentRow{}, pgx.ErrNoRows
 	}
 	return row, nil
+}
+
+// GetProjectDefaultDocClassification は新しい文書の既定の区分（Design.md 6.4.8）。
+// 設定していなければ一般。
+func (q *fakeQuerier) GetProjectDefaultDocClassification(context.Context, string) (string, error) {
+	if q.docs.defaultClass == "" {
+		return docClassGeneral, nil
+	}
+	return q.docs.defaultClass, nil
 }
 
 func (q *fakeQuerier) NextDocumentSortOrder(

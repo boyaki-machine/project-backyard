@@ -37,6 +37,26 @@ type roleTableColumn struct {
 	// RequiresTicketView は、チケットが「見る」以上でないと最低の段階より上にできない列か
 	// （Design.md 6.4.7 の組み合わせの検査）。画面はこれを読んで選択肢を絞る。
 	RequiresTicketView bool `json:"requires_ticket_view"`
+	// CappedBy は、段階がその列の段階を超えられない列のキー（文書の区分。Design.md 6.4.7）。
+	// 文書の口は doc.view / doc.edit を宣言しているので、一般より上の段階は届かない。
+	CappedBy string `json:"capped_by,omitempty"`
+	// PackDocuments は文書の列だけに付く。その区分でコンテキストパックに載る文書の件数で、
+	// 画面が憲章を隠すときの警告に使う（Design.md 6.4.8）。応答のたびに数える。
+	PackDocuments *int `json:"pack_documents,omitempty"`
+	// docClass は文書の列が表す区分（doc_classification.go）。
+	docClass string
+}
+
+// roleTableColumnDoc は「文書（一般）」の列のキー。内部・限定の列の上限になる。
+const roleTableColumnDoc = "doc"
+
+// docLevels は文書の区分の列の段階。
+func docLevels(c docClass) []roleTableLevel {
+	return []roleTableLevel{
+		{Key: "none", Label: "なし", Permissions: []string{}},
+		{Key: "view", Label: "見る", Permissions: []string{c.View}},
+		{Key: "edit", Label: "編集", Permissions: []string{c.View, c.Edit}},
+	}
 }
 
 // roleTableColumnTicket は「チケット」の列のキー。組み合わせの検査（Design.md 6.4.7）が使う。
@@ -71,11 +91,11 @@ var roleTableColumns = []roleTableColumn{
 		{Key: "none", Label: "なし", Permissions: []string{}},
 		{Key: "view", Label: "見る", Permissions: []string{"activity.view"}},
 	}},
-	{Key: "doc", Label: "文書", Levels: []roleTableLevel{
-		{Key: "none", Label: "なし", Permissions: []string{}},
-		{Key: "view", Label: "見る", Permissions: []string{"doc.view"}},
-		{Key: "edit", Label: "編集", Permissions: []string{"doc.view", "doc.edit"}},
-	}},
+	{Key: roleTableColumnDoc, Label: "文書（一般）", Levels: docLevels(docClasses[0]), docClass: docClasses[0].Key},
+	{Key: "doc_internal", Label: "文書（内部）", Levels: docLevels(docClasses[1]),
+		CappedBy: roleTableColumnDoc, docClass: docClasses[1].Key},
+	{Key: "doc_restricted", Label: "文書（限定）", Levels: docLevels(docClasses[2]),
+		CappedBy: roleTableColumnDoc, docClass: docClasses[2].Key},
 	{Key: "agent", Label: "エージェントを使う", RequiresTicketView: true, Levels: []roleTableLevel{
 		{Key: "off", Label: "不可", Permissions: []string{}},
 		{Key: "on", Label: "可", Permissions: []string{"agent.run"}},
@@ -99,6 +119,19 @@ func (c roleTableColumn) keys() []string {
 		}
 	}
 	return out
+}
+
+// levelIndex は段階の高さ（低い順の位置）。知らない段階は -1。
+func (c roleTableColumn) levelIndex(key string) int {
+	return slices.IndexFunc(c.Levels, func(l roleTableLevel) bool { return l.Key == key })
+}
+
+func roleTableColumnOf(key string) (roleTableColumn, bool) {
+	i := slices.IndexFunc(roleTableColumns, func(c roleTableColumn) bool { return c.Key == key })
+	if i < 0 {
+		return roleTableColumn{}, false
+	}
+	return roleTableColumns[i], true
 }
 
 func (c roleTableColumn) level(key string) (roleTableLevel, bool) {
@@ -166,7 +199,24 @@ func buildRoleTable(ctx context.Context, q gen.Querier, caller *auth.ProjectAuth
 	for _, r := range roles {
 		names[r.Key] = r.DisplayName
 	}
-	view := roleTableView{Columns: roleTableColumns}
+	counts, err := q.CountPackDocumentsByClassification(ctx, pgtype.Text{String: caller.ProjectID, Valid: true})
+	if err != nil {
+		return roleTableView{}, fmt.Errorf("区分ごとの憲章の件数を読めない: %w", err)
+	}
+	view := roleTableView{Columns: make([]roleTableColumn, len(roleTableColumns))}
+	copy(view.Columns, roleTableColumns)
+	for i, c := range view.Columns {
+		if c.docClass == "" {
+			continue
+		}
+		n := 0
+		for _, row := range counts {
+			if row.Classification == c.docClass {
+				n = int(row.N)
+			}
+		}
+		view.Columns[i].PackDocuments = &n
+	}
 	for _, role := range roleTableRows {
 		builtin, err := q.ListRolePermissions(ctx, role)
 		if err != nil {
@@ -258,6 +308,7 @@ func (h *handler) putRoleTableRow(w http.ResponseWriter, r *http.Request) {
 		for col, lv := range req.Cells {
 			target[col] = lv
 		}
+		capUnsentColumns(target, req.Cells)
 		if e := checkRoleTableCombination(target); e != nil {
 			return e
 		}
@@ -363,10 +414,26 @@ func validateRoleTableCells(cells map[string]string) *apierr.Error {
 
 // checkRoleTableCombination は組み合わせの検査（Design.md 6.4.7）。
 func checkRoleTableCombination(target map[string]string) *apierr.Error {
-	if target[roleTableColumnTicket] != "none" {
-		return nil
-	}
 	var details []apierr.Detail
+	// 文書（内部）・文書（限定）は、文書（一般）より高い段階にできない（Design.md 6.4.7）。
+	for _, c := range roleTableColumns {
+		if c.CappedBy == "" {
+			continue
+		}
+		capCol, _ := roleTableColumnOf(c.CappedBy)
+		if c.levelIndex(target[c.Key]) > capCol.levelIndex(target[c.CappedBy]) {
+			details = append(details, apierr.Detail{
+				Field: "cells." + c.Key, Code: "exceeds_capped_by",
+				Message: c.Label + "は、" + capCol.Label + "より高い段階にできません",
+			})
+		}
+	}
+	if target[roleTableColumnTicket] != "none" {
+		if len(details) == 0 {
+			return nil
+		}
+		return apierr.New(apierr.ValidationFailed).WithDetails(details...)
+	}
 	for _, c := range roleTableColumns {
 		// 書けて見られない組は応答から漏れを作り、見るだけの組は何も見えない設定になる。
 		// 進捗分析と文書は独立（Design.md 6.4.7）。
@@ -384,6 +451,25 @@ func checkRoleTableCombination(target map[string]string) *apierr.Error {
 		return nil
 	}
 	return apierr.New(apierr.ValidationFailed).WithDetails(details...)
+}
+
+// capUnsentColumns は、送られなかった列が上限の列（capped_by）を超えるとき、上限まで下げる
+// （ApiDesign.md 5.9.2）。送らない列は組み込みに戻るので、一般だけを下げた要求が、送って
+// いない内部・限定の組み込みの段階で 422 にならないようにする。**送った列は下げない**
+// ——明示した組み合わせの誤りは checkRoleTableCombination が 422 で知らせる。
+func capUnsentColumns(target, sent map[string]string) {
+	for _, c := range roleTableColumns {
+		if c.CappedBy == "" {
+			continue
+		}
+		if _, ok := sent[c.Key]; ok {
+			continue
+		}
+		capCol, _ := roleTableColumnOf(c.CappedBy)
+		if i := capCol.levelIndex(target[c.CappedBy]); i >= 0 && c.levelIndex(target[c.Key]) > i {
+			target[c.Key] = c.Levels[i].Key
+		}
+	}
 }
 
 func sameCells(a, b map[string]string) bool {

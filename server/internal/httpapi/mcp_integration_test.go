@@ -709,6 +709,51 @@ func TestMCPIntegration(t *testing.T) {
 		}
 	})
 
+	// **区分で隠された憲章は、そのロールの人のエージェントのパックに入らない**（Design.md 6.4.8）。
+	// 所有者は project_member なので限定の文書を見られない。PM を重ねると見える。
+	t.Run("区分で隠された憲章は、所有者が見られなければエージェントのパックにも目次にも入らない", func(t *testing.T) {
+		secretID, innerID := ulidgen.New(), ulidgen.New()
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO document (id, project_id, slug, title, body_md, sort_order, pack_mode, classification)
+			VALUES ($1, $3, 'secret-knowhow', '限定の指示書', '限定の本文マーカー', 60, 'full', 'restricted'),
+			       ($2, $3, 'inner-knowhow',  '内部の指示書', '内部の本文マーカー', 70, 'full', 'internal')`,
+			secretID, innerID, projectID); err != nil {
+			t.Fatalf("区分つきの文書を作れない: %v", err)
+		}
+		t.Cleanup(func() {
+			if _, err := pool.Exec(context.Background(),
+				`DELETE FROM document WHERE id = ANY($1)`, []string{secretID, innerID}); err != nil {
+				t.Errorf("文書の後始末に失敗した: %v", err)
+			}
+		})
+
+		pack, isErr := tool(t, fullToken, "pb_get_context", `{"seq":1}`)
+		if isErr {
+			t.Fatalf("pb_get_context が失敗した: %s", pack)
+		}
+		if strings.Contains(pack, "限定の本文マーカー") || strings.Contains(pack, "secret-knowhow") {
+			t.Errorf("所有者が見られない限定の憲章がパックに入った")
+		}
+		// 通る側：所有者が見られる内部の憲章は載る（絞りすぎていない）
+		if !strings.Contains(pack, "内部の本文マーカー") {
+			t.Errorf("所有者が見られる内部の憲章がパックに無い")
+		}
+		docs, isErr := tool(t, fullToken, "pb_list_docs", "")
+		if isErr || strings.Contains(docs, "secret-knowhow") || !strings.Contains(docs, "inner-knowhow") {
+			t.Errorf("pb_list_docs の目次が区分に従っていない: %s", docs)
+		}
+		if text, isErr := tool(t, fullToken, "pb_get_doc", `{"path":"secret-knowhow"}`); !isErr || !strings.Contains(text, "404") {
+			t.Errorf("限定の文書が pb_get_doc で読めた: %s", text)
+		}
+
+		// 所有者に PM を重ねると見える（ロールの権限で決まる）
+		withManager(t)
+		pack, isErr = tool(t, fullToken, "pb_get_context", `{"seq":1}`)
+		if isErr || !strings.Contains(pack, "限定の本文マーカー") {
+			t.Errorf("PM を重ねたのに限定の憲章がパックに無い（isErr=%v）", isErr)
+		}
+	})
+
 	t.Run("チケットの一覧が軽量な形で返る", func(t *testing.T) {
 		text, isErr := tool(t, fullToken, "pb_list_tasks", `{"open":true}`)
 		if isErr {

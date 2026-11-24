@@ -15,6 +15,7 @@ package v1
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/boyaki-machine/project-backyard/server/internal/auth"
 	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/apierr"
 	"github.com/boyaki-machine/project-backyard/server/internal/store/gen"
 )
@@ -44,6 +46,9 @@ type docTree struct {
 	roots  []*docNode
 	byPath map[string]*docNode
 	byID   map[string]*docNode
+	// full は区分で絞る前の木（doc_classification.go）。削除で、見えない子孫を
+	// 巻き込まないかを見るためだけに持つ。**応答に使わない。**
+	full *docTree
 }
 
 // buildDocTree は ListDocumentTree の結果を木に組み立てる。
@@ -172,6 +177,8 @@ type docScopeInfo struct {
 	actorID   string
 	tree      *docTree
 	req       docPathRequest
+	// perms は呼び出し元のこのプロジェクトでの実効権限。区分の判定に使う（Design.md 6.4.8）。
+	perms []string
 }
 
 // node は解決済みの文書。docScope が成功したときだけ非 nil。
@@ -208,7 +215,8 @@ func (h *handler) docScope(
 		return nil, docScopeInfo{}, false
 	}
 
-	info := docScopeInfo{key: key, projectID: projectID, tree: tree, req: req}
+	info := docScopeInfo{key: key, projectID: projectID, tree: tree, req: req,
+		perms: auth.ProjectAuthzByID(ctx, projectID).Permissions}
 	if p != nil {
 		info.actorID = p.ActorID
 	}
@@ -219,14 +227,24 @@ func (h *handler) docScope(
 	return ctx, info, true
 }
 
-// loadDocTree は木を1回読んで組み立てる。
+// loadDocTree は木を1回読み、**呼び出し元が読める文書だけで**組み立てる（Design.md 6.4.8）。
+//
+// 文書を読む口（目次・本文・章・履歴）と書く口はすべてここを通るので、区分の閲覧の
+// 判定はこの1か所で効く。見えない文書はパスから引けず、docScope が 404 を返す。
+//
+// **認可の結果が無ければ止める。** 実効権限が無いまま全部を返すと、区分が効かない。
 func (h *handler) loadDocTree(ctx context.Context, projectID string) (*docTree, *apierr.Error) {
+	authz := auth.ProjectAuthzByID(ctx, projectID)
+	if authz == nil {
+		return nil, apierr.New(apierr.InternalError).
+			WithCause(errors.New("文書の口が認可ミドルウェアを通っていない"))
+	}
 	rows, err := h.q.ListDocumentTree(ctx, text(projectID))
 	if err != nil {
 		return nil, apierr.New(apierr.InternalError).
 			WithCause(fmt.Errorf("文書の木を読めない: %w", err))
 	}
-	return buildDocTree(rows), nil
+	return visibleDocTree(rows, authz.Permissions), nil
 }
 
 // docNotFound は 10.6 の 404。

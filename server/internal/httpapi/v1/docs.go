@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/boyaki-machine/project-backyard/server/internal/auth"
 	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/apierr"
 	"github.com/boyaki-machine/project-backyard/server/internal/store/gen"
 )
@@ -31,8 +32,10 @@ type docTreeItem struct {
 	Title     string `json:"title"`
 	SortOrder int32  `json:"sort_order"`
 	PackMode  string `json:"pack_mode"`
-	Version   int32  `json:"version"`
-	UpdatedAt Time   `json:"updated_at"`
+	// Classification は区分（Design.md 6.4.8）。
+	Classification string `json:"classification"`
+	Version        int32  `json:"version"`
+	UpdatedAt      Time   `json:"updated_at"`
 	// Outline は ?outline=1 のときだけ現れる（10.2）。
 	//
 	// **ポインタなのは、「要求していない」と「見出しが1つも無い」を分けるため**
@@ -47,7 +50,11 @@ type docTreeItem struct {
 // **ページネーションを持たない**（items のみ）。9.11 のタグと同じく全件が同時に
 // 要る——目次は木であり、途中で切ると子が親から外れる（10.2）。
 type docTreeListView struct {
-	Items []docTreeItem `json:"items"`
+	// Classifications は区分と、それを見られないロール（10.2）。画面が区分の選択肢と
+	// 憲章を隠すときの警告に使う。
+	Classifications       []docClassificationView `json:"classifications"`
+	DefaultClassification string                  `json:"default_classification"`
+	Items                 []docTreeItem           `json:"items"`
 }
 
 // docView は 10.3 の本文。
@@ -61,11 +68,13 @@ type docView struct {
 	Outline    []docOutlineItem `json:"outline"`
 	SortOrder  int32            `json:"sort_order"`
 	PackMode   string           `json:"pack_mode"`
-	Version    int32            `json:"version"`
-	CreatedBy  *actorRef        `json:"created_by"`
-	UpdatedBy  *actorRef        `json:"updated_by"`
-	CreatedAt  Time             `json:"created_at"`
-	UpdatedAt  Time             `json:"updated_at"`
+	// Classification は区分（Design.md 6.4.8）。
+	Classification string    `json:"classification"`
+	Version        int32     `json:"version"`
+	CreatedBy      *actorRef `json:"created_by"`
+	UpdatedBy      *actorRef `json:"updated_by"`
+	CreatedAt      Time      `json:"created_at"`
+	UpdatedAt      Time      `json:"updated_at"`
 }
 
 // docSectionView は 10.3 の ?section= 指定時の応答。
@@ -116,7 +125,21 @@ func (h *handler) listDocs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	WriteJSON(w, http.StatusOK, docTreeListView{Items: docTreeItems(tree.roots, outlines)})
+	classes, err := buildDocClassifications(ctx, h.q, projectID, auth.ProjectAuthzByID(ctx, projectID).Permissions)
+	if err != nil {
+		apierr.Write(w, r, apierr.New(apierr.InternalError).WithCause(err))
+		return
+	}
+	def, err := h.q.GetProjectDefaultDocClassification(ctx, projectID)
+	if err != nil {
+		apierr.Write(w, r, apierr.New(apierr.InternalError).
+			WithCause(fmt.Errorf("既定の区分を読めない: %w", err)))
+		return
+	}
+	WriteJSON(w, http.StatusOK, docTreeListView{
+		Classifications: classes, DefaultClassification: def,
+		Items: docTreeItems(tree.roots, outlines),
+	})
 }
 
 // docTreeItems は木を応答の形へ写す。並びは buildDocTree が保っている（10.2）。
@@ -124,15 +147,16 @@ func docTreeItems(nodes []*docNode, outlines map[string][]docOutlineItem) []docT
 	items := make([]docTreeItem, 0, len(nodes))
 	for _, n := range nodes {
 		item := docTreeItem{
-			ID:        n.row.ID,
-			Path:      n.path,
-			Slug:      n.row.Slug,
-			Title:     n.row.Title,
-			SortOrder: n.row.SortOrder,
-			PackMode:  n.row.PackMode,
-			Version:   n.row.Version,
-			UpdatedAt: Time(n.row.UpdatedAt),
-			Children:  docTreeItems(n.children, outlines),
+			ID:             n.row.ID,
+			Path:           n.path,
+			Slug:           n.row.Slug,
+			Title:          n.row.Title,
+			SortOrder:      n.row.SortOrder,
+			PackMode:       n.row.PackMode,
+			Classification: n.row.Classification,
+			Version:        n.row.Version,
+			UpdatedAt:      Time(n.row.UpdatedAt),
+			Children:       docTreeItems(n.children, outlines),
 		}
 		if outlines != nil {
 			// 見出しが1つも無い文書でも outline: [] を返す。
@@ -203,20 +227,21 @@ func docViewOf(node *docNode, row gen.GetDocumentRow) docView {
 		parentPath = &p
 	}
 	return docView{
-		ID:         row.ID,
-		Path:       node.path,
-		Slug:       row.Slug,
-		ParentPath: parentPath,
-		Title:      row.Title,
-		BodyMd:     row.BodyMd,
-		Outline:    outlineItems(row.BodyMd),
-		SortOrder:  row.SortOrder,
-		PackMode:   row.PackMode,
-		Version:    row.Version,
-		CreatedBy:  actorRefOf(row.CreatedBy, row.CreatedByKind, row.CreatedByName),
-		UpdatedBy:  actorRefOf(row.UpdatedBy, row.UpdatedByKind, row.UpdatedByName),
-		CreatedAt:  Time(row.CreatedAt),
-		UpdatedAt:  Time(row.UpdatedAt),
+		ID:             row.ID,
+		Path:           node.path,
+		Slug:           row.Slug,
+		ParentPath:     parentPath,
+		Title:          row.Title,
+		BodyMd:         row.BodyMd,
+		Outline:        outlineItems(row.BodyMd),
+		SortOrder:      row.SortOrder,
+		PackMode:       row.PackMode,
+		Classification: row.Classification,
+		Version:        row.Version,
+		CreatedBy:      actorRefOf(row.CreatedBy, row.CreatedByKind, row.CreatedByName),
+		UpdatedBy:      actorRefOf(row.UpdatedBy, row.UpdatedByKind, row.UpdatedByName),
+		CreatedAt:      Time(row.CreatedAt),
+		UpdatedAt:      Time(row.UpdatedAt),
 	}
 }
 

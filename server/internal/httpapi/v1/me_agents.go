@@ -148,6 +148,8 @@ var agentDefaultScopes = []string{
 	"analytics.view",
 	"comment.create",
 	"comment.edit_own",
+	"doc.internal.view",
+	"doc.restricted.view",
 	"doc.view",
 	"plan.view",
 	"project.view",
@@ -182,7 +184,8 @@ var agentDefaultScopes = []string{
 // 渡せる——所有者との積で消えるとはいえ、アドミニストレータが所有者のときは
 // 消えない。
 // 計画権限は任意の追加。一般編集と委任の管理は付与しない。
-var agentGrantableScopes = []string{"doc.edit", "ticket.actual_point.edit", "delegation.evaluate", "ticket.plan.edit", "tag.edit", "sprint.manage", "schedule_baseline.create"}
+// 文書の区分の編集（doc.internal.edit / doc.restricted.edit）は doc.edit と同じ扱い（Design.md 6.4.8）。
+var agentGrantableScopes = []string{"doc.edit", "doc.internal.edit", "doc.restricted.edit", "ticket.actual_point.edit", "delegation.evaluate", "ticket.plan.edit", "tag.edit", "sprint.manage", "schedule_baseline.create"}
 
 // agentAllowedScopes は発行時に受け付ける権限の全体（既定 ∪ 足せるもの）。
 func agentAllowedScopes() map[string]bool {
@@ -198,7 +201,7 @@ func agentAllowedScopes() map[string]bool {
 
 // resolveAgentScopes は 4.5.3 の scopes を検証して並べ替える。
 //
-// **省略（nil）は既定14件。** 空配列 [] は「絞り込みなし」ではなく**空のスコープ**
+// **省略（nil）は既定16件。** 空配列 [] は「絞り込みなし」ではなく**空のスコープ**
 // として扱い、422 で弾く——4.4.2 の個人トークンは [] を「絞り込みなし」と
 // 定めており（本人の全権が乗る）、エージェントで同じ意味に取ると
 // **既定より広いトークンが黙って出る**。語彙が同じで意味が逆になる欄は作らない。
@@ -1055,7 +1058,7 @@ func (h *handler) updateMyAgent(w http.ResponseWriter, r *http.Request) {
 
 type createAgentTokenRequest struct {
 	ExpiresInDays *int `json:"expires_in_days"`
-	// Scopes は省略可（ApiDesign.md 4.5.3。手順26a）。省略すると既定14件。
+	// Scopes は省略可（ApiDesign.md 4.5.3。手順26a）。省略すると既定16件。
 	Scopes []string `json:"scopes"`
 }
 

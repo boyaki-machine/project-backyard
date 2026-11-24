@@ -183,6 +183,7 @@ WHERE (EXISTS (SELECT 1 FROM project_member pm WHERE pm.project_id = p.id AND pm
 -- name: GetProjectByKey :one
 SELECT
   p.id, p.key, p.name, p.description, p.status, p.settings, p.timezone,
+  p.default_doc_classification,
   p.version, p.created_at, p.updated_at,
   w.id   AS workflow_id,
   w.name AS workflow_name
@@ -251,6 +252,7 @@ UPDATE project SET
                      ELSE description END,
   settings    = COALESCE(sqlc.narg('settings'), settings),
   timezone    = COALESCE(sqlc.narg('timezone'), timezone),
+  default_doc_classification = COALESCE(sqlc.narg('default_doc_classification'), default_doc_classification),
   version     = version + 1
 WHERE key = @key AND version = @version;
 
@@ -322,3 +324,7 @@ WHERE a.kind = 'user' AND a.is_active
   )
 ORDER BY a.display_name COLLATE "ja-JP-x-icu", a.id
 LIMIT 20;
+
+-- GetProjectDefaultDocClassification は新しい文書に付く区分（Design.md 6.4.8）。
+-- name: GetProjectDefaultDocClassification :one
+SELECT default_doc_classification FROM project WHERE id = @id;

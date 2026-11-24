@@ -64,6 +64,10 @@ const (
 	// detail に変える前後の段階を入れる。
 	ProjectRoleTableUpdate Action = "project.role_table.update"
 
+	// DocClassificationUpdate は文書の区分の変更（ApiDesign.md 10.4、Design.md 6.4.8）。
+	// detail に変える前後の区分を入れる。本文の履歴（document_revision）には残さない。
+	DocClassificationUpdate Action = "doc.classification.update"
+
 	// TLSCertificateUpload / TLSCertificateDelete は TLS 証明書（ApiDesign.md 11.5 / 11.6）。
 	// **detail には指紋・common_name・有効期間を入れ、PEM と秘密鍵は入れない。**
 	TLSCertificateUpload Action = "tls.certificate.upload"
@@ -116,7 +120,8 @@ var actions = map[Action]bool{
 	TokenIssue: true, TokenRevoke: true, SessionRevoke: true,
 	UserCreate: true, UserUpdate: true, UserDelete: true, RoleChange: true,
 	ProjectCreate: true, ProjectUpdate: true, ProjectArchive: true, ProjectDelete: true, PermissionDenied: true,
-	ProjectRoleTableUpdate: true, // ロール × 情報の種類の表（ApiDesign.md 5.9.2）
+	ProjectRoleTableUpdate:  true, // ロール × 情報の種類の表（ApiDesign.md 5.9.2）
+	DocClassificationUpdate: true, // 文書の区分（ApiDesign.md 10.4）
 
 	AgentRegister: true, AgentUpdate: true, AgentDelete: true,
 	SettingUpdate:        true,

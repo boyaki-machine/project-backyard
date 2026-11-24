@@ -225,6 +225,7 @@ const getProjectByKey = `-- name: GetProjectByKey :one
 
 SELECT
   p.id, p.key, p.name, p.description, p.status, p.settings, p.timezone,
+  p.default_doc_classification,
   p.version, p.created_at, p.updated_at,
   w.id   AS workflow_id,
   w.name AS workflow_name
@@ -234,18 +235,19 @@ WHERE p.key = $1
 `
 
 type GetProjectByKeyRow struct {
-	ID           string
-	Key          string
-	Name         string
-	Description  pgtype.Text
-	Status       string
-	Settings     []byte
-	Timezone     string
-	Version      int32
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	WorkflowID   pgtype.Text
-	WorkflowName pgtype.Text
+	ID                       string
+	Key                      string
+	Name                     string
+	Description              pgtype.Text
+	Status                   string
+	Settings                 []byte
+	Timezone                 string
+	DefaultDocClassification string
+	Version                  int32
+	CreatedAt                time.Time
+	UpdatedAt                time.Time
+	WorkflowID               pgtype.Text
+	WorkflowName             pgtype.Text
 }
 
 // ── 詳細（ApiDesign.md 5.4。POST /projects の応答も同じ形）───────
@@ -268,6 +270,7 @@ func (q *Queries) GetProjectByKey(ctx context.Context, key string) (GetProjectBy
 		&i.Status,
 		&i.Settings,
 		&i.Timezone,
+		&i.DefaultDocClassification,
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -275,6 +278,18 @@ func (q *Queries) GetProjectByKey(ctx context.Context, key string) (GetProjectBy
 		&i.WorkflowName,
 	)
 	return i, err
+}
+
+const getProjectDefaultDocClassification = `-- name: GetProjectDefaultDocClassification :one
+SELECT default_doc_classification FROM project WHERE id = $1
+`
+
+// GetProjectDefaultDocClassification は新しい文書に付く区分（Design.md 6.4.8）。
+func (q *Queries) GetProjectDefaultDocClassification(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, getProjectDefaultDocClassification, id)
+	var default_doc_classification string
+	err := row.Scan(&default_doc_classification)
+	return default_doc_classification, err
 }
 
 const getProjectTimezone = `-- name: GetProjectTimezone :one
@@ -808,18 +823,20 @@ UPDATE project SET
                      ELSE description END,
   settings    = COALESCE($4, settings),
   timezone    = COALESCE($5, timezone),
+  default_doc_classification = COALESCE($6, default_doc_classification),
   version     = version + 1
-WHERE key = $6 AND version = $7
+WHERE key = $7 AND version = $8
 `
 
 type UpdateProjectParams struct {
-	Name           pgtype.Text
-	DescriptionSet bool
-	Description    pgtype.Text
-	Settings       []byte
-	Timezone       pgtype.Text
-	Key            string
-	Version        int32
+	Name                     pgtype.Text
+	DescriptionSet           bool
+	Description              pgtype.Text
+	Settings                 []byte
+	Timezone                 pgtype.Text
+	DefaultDocClassification pgtype.Text
+	Key                      string
+	Version                  int32
 }
 
 // ── 更新（ApiDesign.md 5.5 / 5.6）───────────────────────────
@@ -843,6 +860,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (i
 		arg.Description,
 		arg.Settings,
 		arg.Timezone,
+		arg.DefaultDocClassification,
 		arg.Key,
 		arg.Version,
 	)
