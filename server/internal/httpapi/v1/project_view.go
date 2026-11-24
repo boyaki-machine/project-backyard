@@ -60,6 +60,8 @@ type projectDetailView struct {
 	Status          string  `json:"status"`
 	// Timezone はプロジェクトの基準タイムゾーン（IANA 名。DbDesign.md 6.23）。
 	Timezone string `json:"timezone"`
+	// DefaultDocClassification は新しい文書に付く区分（Design.md 6.4.8、ApiDesign.md 5.5）。
+	DefaultDocClassification string `json:"default_doc_classification"`
 	// Workflow は project.workflow_id が NULL のとき null になる
 	// （DbDesign.md 6.4 の ON DELETE SET NULL）。
 	Workflow *workflowView       `json:"workflow"`
@@ -91,16 +93,17 @@ func buildProjectDetail(
 	}
 
 	view := projectDetailView{
-		ID:          row.ID,
-		Key:         row.Key,
-		Name:        row.Name,
-		Description: textPtr(row.Description),
-		Status:      row.Status,
-		Timezone:    row.Timezone,
-		Settings:    settingsJSON(row.Settings),
-		Version:     row.Version,
-		CreatedAt:   Time(row.CreatedAt),
-		UpdatedAt:   Time(row.UpdatedAt),
+		ID:                       row.ID,
+		Key:                      row.Key,
+		Name:                     row.Name,
+		Description:              textPtr(row.Description),
+		Status:                   row.Status,
+		Timezone:                 row.Timezone,
+		DefaultDocClassification: row.DefaultDocClassification,
+		Settings:                 settingsJSON(row.Settings),
+		Version:                  row.Version,
+		CreatedAt:                Time(row.CreatedAt),
+		UpdatedAt:                Time(row.UpdatedAt),
 	}
 
 	if row.WorkflowID.Valid {

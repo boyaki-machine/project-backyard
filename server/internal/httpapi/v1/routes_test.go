@@ -801,10 +801,10 @@ func docRouteFake(t *testing.T, projectRole string) *fakeQuerier {
 	q.projectIDByKey = map[string]string{"demo": testProjectID}
 	q.docs = docFakeState{
 		tree: []gen.ListDocumentTreeRow{
-			{ID: testDocRulesID, Slug: "rules", Title: "規約", SortOrder: 20, Version: 3},
+			{ID: testDocRulesID, Slug: "rules", Title: "規約", SortOrder: 20, Version: 3, Classification: "general"},
 		},
 		byID: map[string]gen.GetDocumentRow{
-			testDocRulesID: {ID: testDocRulesID, Slug: "rules", Title: "規約", Version: 3},
+			testDocRulesID: {ID: testDocRulesID, Slug: "rules", Title: "規約", Version: 3, Classification: "general"},
 		},
 		bodies:         map[string]string{testDocRulesID: "本文\n"},
 		nextSortOrder:  30,

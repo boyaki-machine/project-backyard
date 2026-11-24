@@ -41,7 +41,7 @@ import SplitPane from '../components/SplitPane.vue'
 import UserActionsMenu, { type ActionItem } from '../components/UserActionsMenu.vue'
 import { ApiError } from '../api/client'
 import * as docsApi from '../api/docs'
-import type { Doc, DocTreeItem } from '../api/docs'
+import type { Doc, DocClassification, DocTreeItem } from '../api/docs'
 import { formatDateTime } from '../lib/datetime'
 import { renderMarkdown } from '../lib/markdown'
 import { useAuthStore } from '../stores/auth'
@@ -66,6 +66,9 @@ const canEdit = computed(() => auth.canInProject(props.projectKey, 'doc.edit'))
 // ── 目次（10.2）────────────────────────────────────────────
 
 const tree = ref<DocTreeItem[]>([])
+/** 区分の一覧と、それを見られないロール（10.2。`Design.md` 6.4.8）。画面に写しを持たない */
+const classifications = ref<DocClassification[]>([])
+const defaultClassification = ref<string>('general')
 const treeLoading = ref(true)
 const treeError = ref<string | null>(null)
 
@@ -75,7 +78,10 @@ async function loadTree(): Promise<void> {
   try {
     // **`?outline=1` を付けない**（10.2）。見出し一覧はエージェントが「どの章を
     // 読むか」を決めるための情報で、この画面は使わない
-    tree.value = (await docsApi.listDocs(props.projectKey)).items
+    const list = await docsApi.listDocs(props.projectKey)
+    tree.value = list.items
+    classifications.value = list.classifications
+    defaultClassification.value = list.default_classification
   } catch (e) {
     treeError.value = e instanceof ApiError ? e.message : uiText("文書の一覧を取得できませんでした")
   } finally {
@@ -243,6 +249,62 @@ const saveError = ref<ApiError | null>(null)
 const savedVersion = ref<number | null>(null)
 const packModeSaving = ref(false)
 const packModeError = ref('')
+
+// ── 区分（`Design.md` 6.4.8）────────────────────────────────
+
+/** 区分のキー → 表示名。木の札にも使う */
+const classLabels = computed(() => Object.fromEntries(classifications.value.map((c) => [c.key, c.label])))
+const classOf = (key: string): DocClassification | undefined => classifications.value.find((c) => c.key === key)
+/** いまの文書の区分を変えられるか。元の区分を編集できなければ選択そのものを出さない */
+const canChangeClass = computed(() => canEdit.value && doc.value !== null && classOf(doc.value.classification)?.editable === true)
+
+const classSaving = ref(false)
+const classError = ref('')
+/** 憲章を隠す確認（`GuiDesign.md` 5.10）。保存を待っている区分と、見られなくなるロール */
+const pendingClass = ref<{ key: string; roles: string[] } | null>(null)
+
+/** `from` から `to` へ移すと、新たに見られなくなるロールの表示名 */
+function newlyHidden(from: string, to: string): string[] {
+  const before = new Set((classOf(from)?.hidden_from ?? []).map((r) => r.role_key))
+  return (classOf(to)?.hidden_from ?? []).filter((r) => !before.has(r.role_key)).map((r) => uiText(r.display_name))
+}
+
+const hideMessage = computed(() => {
+  const p = pendingClass.value
+  if (p === null) return ''
+  const roles = p.roles.join(uiText('・'))
+  return uiText('{value0}は、この文書を見られなくなります。{value0}の人のエージェントのコンテキストパックからも外れ、その規約を知らずに動きます。', { value0: roles })
+})
+
+function changeClassification(event: Event): void {
+  const select = event.target as HTMLSelectElement
+  if (!doc.value || !canChangeClass.value || classSaving.value) return
+  const value = select.value
+  if (value === doc.value.classification) return
+  // **憲章（パックに載る文書）を誰かから隠すときだけ確かめる。** 止めはしない
+  const roles = doc.value.pack_mode === 'none' ? [] : newlyHidden(doc.value.classification, value)
+  select.value = doc.value.classification
+  if (roles.length > 0) {
+    pendingClass.value = { key: value, roles }
+    return
+  }
+  void saveClassification(value)
+}
+
+async function saveClassification(value: string): Promise<void> {
+  if (!doc.value) return
+  classSaving.value = true
+  classError.value = ''
+  try {
+    doc.value = await docsApi.updateDoc(props.projectKey, doc.value.path, doc.value.version, { classification: value as Doc['classification'] })
+    await loadTree()
+  } catch (e) {
+    classError.value = e instanceof ApiError ? e.message : uiText('区分を変更できませんでした')
+  } finally {
+    classSaving.value = false
+    pendingClass.value = null
+  }
+}
 
 async function changePackMode(event: Event): Promise<void> {
   if (!doc.value || !canEdit.value || packModeSaving.value) return
@@ -630,6 +692,7 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
             :collapsed="collapsed"
             :project-key="projectKey"
             :can-edit="canEdit"
+            :class-labels="classLabels"
             :actions="docActions"
             :dragging-path="draggingItem?.path ?? null"
             :drop-hint="dropHint"
@@ -770,6 +833,18 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
                 </select>
               </label>
               <p v-if="packModeError" class="docs-save-error" role="alert">{{ packModeError }}</p>
+              <label class="docs-pack-mode">
+                <span>{{ $ui('区分') }}</span>
+                <select
+                  :value="doc.classification"
+                  :disabled="!canChangeClass || classSaving || editing"
+                  data-testid="doc-classification"
+                  @change="changeClassification"
+                >
+                  <option v-for="c in classifications" :key="c.key" :value="c.key" :disabled="!c.editable">{{ $ui(c.label) }}</option>
+                </select>
+              </label>
+              <p v-if="classError" class="docs-save-error" role="alert">{{ classError }}</p>
               <p class="docs-meta">
                 <span class="docs-meta-label">{{ $ui('更新') }}</span>
                 <span>{{ formatDateTime(doc.updated_at) }}</span>
@@ -818,6 +893,8 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
     v-if="showCreate"
     :project-key="projectKey"
     :tree="tree"
+    :classifications="classifications"
+    :default-classification="defaultClassification"
     :initial-parent-path="createParent"
     :initial-body="createBody"
     @close="showCreate = false"
@@ -843,6 +920,16 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
     :can-edit="canEdit"
     @close="historyTargetId = null"
     @reverted="onReverted"
+  />
+
+  <ConfirmDialog
+    v-if="pendingClass"
+    :title="$ui('憲章を隠します')"
+    :message="hideMessage"
+    :confirm-label="$ui('区分を変える')"
+    :busy="classSaving"
+    @cancel="pendingClass = null"
+    @confirm="pendingClass && saveClassification(pendingClass.key)"
   />
 
   <ConfirmDialog

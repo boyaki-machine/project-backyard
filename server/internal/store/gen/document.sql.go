@@ -12,26 +12,62 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countPackDocumentsByClassification = `-- name: CountPackDocumentsByClassification :many
+SELECT classification, count(*)::integer AS n
+FROM document
+WHERE project_id = $1 AND NOT is_template AND pack_mode <> 'none'
+GROUP BY classification
+`
+
+type CountPackDocumentsByClassificationRow struct {
+	Classification string
+	N              int32
+}
+
+// CountPackDocumentsByClassification は区分ごとに、コンテキストパックに載る文書
+// （掲載方法が「載せない」以外）の件数を返す。表で文書の列を下げるときの警告に使う
+// （Design.md 6.4.8、ApiDesign.md 5.9.1 の pack_documents）。
+func (q *Queries) CountPackDocumentsByClassification(ctx context.Context, projectID pgtype.Text) ([]CountPackDocumentsByClassificationRow, error) {
+	rows, err := q.db.Query(ctx, countPackDocumentsByClassification, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountPackDocumentsByClassificationRow{}
+	for rows.Next() {
+		var i CountPackDocumentsByClassificationRow
+		if err := rows.Scan(&i.Classification, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createDocument = `-- name: CreateDocument :exec
 INSERT INTO document (
-  id, project_id, parent_id, slug, title, body_md, sort_order, pack_mode,
+  id, project_id, parent_id, slug, title, body_md, sort_order, pack_mode, classification,
   created_by, updated_by
 ) VALUES (
-  $1, $2, $3, $4, $5, $6, $7, $8,
-  $9, $9
+  $1, $2, $3, $4, $5, $6, $7, $8, $9,
+  $10, $10
 )
 `
 
 type CreateDocumentParams struct {
-	ID        string
-	ProjectID pgtype.Text
-	ParentID  pgtype.Text
-	Slug      string
-	Title     string
-	BodyMd    string
-	SortOrder int32
-	PackMode  string
-	CreatedBy pgtype.Text
+	ID             string
+	ProjectID      pgtype.Text
+	ParentID       pgtype.Text
+	Slug           string
+	Title          string
+	BodyMd         string
+	SortOrder      int32
+	PackMode       string
+	Classification string
+	CreatedBy      pgtype.Text
 }
 
 func (q *Queries) CreateDocument(ctx context.Context, arg CreateDocumentParams) error {
@@ -44,6 +80,7 @@ func (q *Queries) CreateDocument(ctx context.Context, arg CreateDocumentParams) 
 		arg.BodyMd,
 		arg.SortOrder,
 		arg.PackMode,
+		arg.Classification,
 		arg.CreatedBy,
 	)
 	return err
@@ -107,6 +144,7 @@ SELECT
   d.title,
   d.body_md,
   d.pack_mode,
+  d.classification,
   d.sort_order,
   d.version,
   d.created_by,
@@ -124,22 +162,23 @@ WHERE d.id = $1
 `
 
 type GetDocumentRow struct {
-	ID            string
-	ParentID      pgtype.Text
-	Slug          string
-	Title         string
-	BodyMd        string
-	PackMode      string
-	SortOrder     int32
-	Version       int32
-	CreatedBy     pgtype.Text
-	CreatedByKind pgtype.Text
-	CreatedByName pgtype.Text
-	UpdatedBy     pgtype.Text
-	UpdatedByKind pgtype.Text
-	UpdatedByName pgtype.Text
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ID             string
+	ParentID       pgtype.Text
+	Slug           string
+	Title          string
+	BodyMd         string
+	PackMode       string
+	Classification string
+	SortOrder      int32
+	Version        int32
+	CreatedBy      pgtype.Text
+	CreatedByKind  pgtype.Text
+	CreatedByName  pgtype.Text
+	UpdatedBy      pgtype.Text
+	UpdatedByKind  pgtype.Text
+	UpdatedByName  pgtype.Text
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // GetDocument は本文1件（10.3）。created_by / updated_by は LEFT JOIN である。
@@ -156,6 +195,7 @@ func (q *Queries) GetDocument(ctx context.Context, id string) (GetDocumentRow, e
 		&i.Title,
 		&i.BodyMd,
 		&i.PackMode,
+		&i.Classification,
 		&i.SortOrder,
 		&i.Version,
 		&i.CreatedBy,
@@ -423,6 +463,7 @@ SELECT
   d.title,
   d.sort_order,
   d.pack_mode,
+  d.classification,
   d.version,
   d.created_at,
   d.updated_at
@@ -432,15 +473,16 @@ ORDER BY d.parent_id NULLS FIRST, d.sort_order, d.slug
 `
 
 type ListDocumentTreeRow struct {
-	ID        string
-	ParentID  pgtype.Text
-	Slug      string
-	Title     string
-	SortOrder int32
-	PackMode  string
-	Version   int32
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID             string
+	ParentID       pgtype.Text
+	Slug           string
+	Title          string
+	SortOrder      int32
+	PackMode       string
+	Classification string
+	Version        int32
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // プロジェクト文書に関するクエリ（DbDesign.md 8.1、ApiDesign.md 10章）。
@@ -489,6 +531,7 @@ func (q *Queries) ListDocumentTree(ctx context.Context, projectID pgtype.Text) (
 			&i.Title,
 			&i.SortOrder,
 			&i.PackMode,
+			&i.Classification,
 			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -553,22 +596,24 @@ UPDATE document SET
   body_md    = COALESCE($5, body_md),
   sort_order = COALESCE($6, sort_order),
   pack_mode  = COALESCE($7, pack_mode),
-  updated_by = $8,
+  classification = COALESCE($8, classification),
+  updated_by = $9,
   version    = version + 1
-WHERE id = $9 AND version = $10
+WHERE id = $10 AND version = $11
 `
 
 type UpdateDocumentParams struct {
-	ParentIDSet bool
-	ParentID    pgtype.Text
-	Slug        pgtype.Text
-	Title       pgtype.Text
-	BodyMd      pgtype.Text
-	SortOrder   pgtype.Int4
-	PackMode    pgtype.Text
-	UpdatedBy   pgtype.Text
-	ID          string
-	Version     int32
+	ParentIDSet    bool
+	ParentID       pgtype.Text
+	Slug           pgtype.Text
+	Title          pgtype.Text
+	BodyMd         pgtype.Text
+	SortOrder      pgtype.Int4
+	PackMode       pgtype.Text
+	Classification pgtype.Text
+	UpdatedBy      pgtype.Text
+	ID             string
+	Version        int32
 }
 
 // UpdateDocument は 10.4 の部分更新。**送られたフィールドだけを更新する。**
@@ -598,6 +643,7 @@ func (q *Queries) UpdateDocument(ctx context.Context, arg UpdateDocumentParams) 
 		arg.BodyMd,
 		arg.SortOrder,
 		arg.PackMode,
+		arg.Classification,
 		arg.UpdatedBy,
 		arg.ID,
 		arg.Version,

@@ -10521,6 +10521,12 @@ components:
               requires_ticket_view:
                 type: boolean
                 description: チケットが「見る」以上でないと最低の段階より上にできない列か（Design.md 6.4.7）。
+              capped_by:
+                type: string
+                description: 段階がこの列の段階を超えられない列のキー。文書（内部）・文書（限定）は `doc`（Design.md 6.4.7）。
+              pack_documents:
+                type: integer
+                description: 文書の列だけに付く。その区分でコンテキストパックに載る文書の件数（警告に使う。Design.md 6.4.8）。
               levels:
                 type: array
                 description: 低い順。
@@ -10690,6 +10696,10 @@ components:
             **変えても既存の日時は動かさない**（ApiDesign.md 5.5）。
           type: string
           maxLength: 64
+        default_doc_classification:
+          description: 新しい文書に付く区分（Design.md 6.4.8）。**変えても既存の文書の区分は動かさない。**
+          type: string
+          enum: [general, internal, restricted]
 
     ProjectDetail:
       description: |
@@ -10698,7 +10708,7 @@ components:
         GETで配置手順の版を確認したときだけworkflow_versionとwarningを追加する。
       type: object
       required:
-        [id, key, name, description, status, timezone, workflow, members, my_roles,
+        [id, key, name, description, status, timezone, default_doc_classification, workflow, members, my_roles,
          my_permissions, settings, version, created_at, updated_at]
       properties:
         id:
@@ -10715,6 +10725,10 @@ components:
         timezone:
           description: プロジェクトの基準タイムゾーン（IANA 名。DbDesign.md 6.23）。
           type: string
+        default_doc_classification:
+          description: 新しい文書に付く区分（Design.md 6.4.8）。
+          type: string
+          enum: [general, internal, restricted]
         workflow:
           description: '`project.workflow_id` が NULL のときは null。'
           oneOf:
@@ -14629,8 +14643,37 @@ components:
         文書の目次（ApiDesign.md 10.2）。**ページャを持たない**——目次は木であり、
         途中で切ると子が親から外れる。
       type: object
-      required: [items]
+      required: [classifications, default_classification, items]
       properties:
+        classifications:
+          description: |
+            区分の一覧（Design.md 6.4.8）。`hidden_from` はこのプロジェクトでその区分を
+            見られないロール（表の行。表を反映した後）。画面が区分の選択肢と、憲章を隠すときの
+            警告に使う。
+          type: array
+          items:
+            type: object
+            required: [key, label, hidden_from, editable]
+            properties:
+              editable:
+                type: boolean
+                description: 呼び出し元がこの区分の文書を編集できるか（画面が選べない区分を無効にする。表示だけ）。
+              key:
+                type: string
+                enum: [general, internal, restricted]
+              label: { type: string }
+              hidden_from:
+                type: array
+                items:
+                  type: object
+                  required: [role_key, display_name]
+                  properties:
+                    role_key: { type: string }
+                    display_name: { type: string }
+        default_classification:
+          description: 新しい文書に付く区分（ApiDesign.md 5.5）。
+          type: string
+          enum: [general, internal, restricted]
         items:
           type: array
           items:
@@ -14641,7 +14684,7 @@ components:
         目次の1件（ApiDesign.md 10.2）。**`body_md` を持たない。**
         `children` は各階層で `sort_order` 昇順、同値は `slug` 昇順。
       type: object
-      required: [id, path, slug, title, sort_order, pack_mode, version, updated_at, children]
+      required: [id, path, slug, title, sort_order, pack_mode, classification, version, updated_at, children]
       properties:
         id:
           type: string
@@ -14662,6 +14705,10 @@ components:
         pack_mode:
           type: string
           enum: [full, outline, none]
+        classification:
+          description: 区分（Design.md 6.4.8）。
+          type: string
+          enum: [general, internal, restricted]
         version:
           description: |
             楽観ロックの現在値（2.8）。**木のドラッグ&ドロップが `If-Match` に使う**
@@ -14714,7 +14761,7 @@ components:
         **憲章に「エージェントが最後に更新した」と出ることは正常である。**
       type: object
       required:
-        [id, path, slug, parent_path, title, body_md, outline, sort_order, pack_mode, version,
+        [id, path, slug, parent_path, title, body_md, outline, sort_order, pack_mode, classification, version,
          created_by, updated_by, created_at, updated_at]
       properties:
         id:
@@ -14746,6 +14793,10 @@ components:
         pack_mode:
           type: string
           enum: [full, outline, none]
+        classification:
+          description: 区分（Design.md 6.4.8）。
+          type: string
+          enum: [general, internal, restricted]
         version:
           type: integer
           example: 3
@@ -14824,6 +14875,12 @@ components:
           description: 省略時は outline（目次だけ）。
           type: string
           enum: [full, outline, none]
+        classification:
+          description: |
+            区分。省略するとプロジェクトの既定（`default_doc_classification`）。付ける区分の
+            編集権限が無ければ 403（Design.md 6.4.8）。
+          type: string
+          enum: [general, internal, restricted]
 
     PatchDocRequest:
       description: |
@@ -14850,6 +14907,12 @@ components:
         pack_mode:
           type: string
           enum: [full, outline, none]
+        classification:
+          description: |
+            区分。元と先の両方の区分の編集権限が要る（無ければ 403）。変わったときだけ
+            監査ログ `doc.classification.update` に残す（Design.md 6.4.8）。
+          type: string
+          enum: [general, internal, restricted]
         change_reason:
           description: |
             200文字以内。`document_revision.change_reason` に入る。**リビジョンを作らない

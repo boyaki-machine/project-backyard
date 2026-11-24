@@ -49,6 +49,8 @@ type updateProjectRequest struct {
 	Description json.RawMessage `json:"description"`
 	Settings    json.RawMessage `json:"settings"`
 	Timezone    *string         `json:"timezone"`
+	// DefaultDocClassification は新しい文書に付く区分（Design.md 6.4.8）。
+	DefaultDocClassification *string `json:"default_doc_classification"`
 }
 
 // patchProject は PATCH /api/v1/projects/{key} を処理する（ApiDesign.md 5.5）。
@@ -156,6 +158,9 @@ func projectChangedFields(before gen.GetProjectByKeyRow, after projectDetailView
 	}
 	if before.Timezone != after.Timezone {
 		changed = append(changed, "timezone")
+	}
+	if before.DefaultDocClassification != after.DefaultDocClassification {
+		changed = append(changed, "default_doc_classification")
 	}
 	if !bytes.Equal(settingsJSON(before.Settings), after.Settings) {
 		changed = append(changed, "settings")
@@ -346,6 +351,18 @@ func buildUpdateProjectParams(
 			details = append(details, *d)
 		} else {
 			params.Timezone = pgtype.Text{String: *req.Timezone, Valid: true}
+		}
+	}
+
+	// 既定の区分。変えても既存の文書の区分は動かさない（ApiDesign.md 5.5）。
+	if req.DefaultDocClassification != nil {
+		if _, ok := docClassOf(*req.DefaultDocClassification); !ok {
+			details = append(details, apierr.Detail{
+				Field: "default_doc_classification", Code: "invalid",
+				Message: "区分は general、internal、restricted から選んでください",
+			})
+		} else {
+			params.DefaultDocClassification = pgtype.Text{String: *req.DefaultDocClassification, Valid: true}
 		}
 	}
 

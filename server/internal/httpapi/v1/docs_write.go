@@ -25,6 +25,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/boyaki-machine/project-backyard/server/internal/audit"
+	"github.com/boyaki-machine/project-backyard/server/internal/auth"
 	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/apierr"
 	"github.com/boyaki-machine/project-backyard/server/internal/store/gen"
 	"github.com/boyaki-machine/project-backyard/server/internal/ulidgen"
@@ -53,6 +55,8 @@ type createDocRequest struct {
 	BodyMd     *string `json:"body_md"`
 	SortOrder  *int32  `json:"sort_order"`
 	PackMode   *string `json:"pack_mode"`
+	// Classification は区分。省略するとプロジェクトの既定（Design.md 6.4.8）。
+	Classification *string `json:"classification"`
 }
 
 // updateDocRequest は 10.4 の PATCH。
@@ -67,7 +71,7 @@ type updateDocRequest map[string]json.RawMessage
 
 // 10.4 が PATCH で受け付ける項目。これ以外のキーは 422 で弾く。
 var docPatchableFields = []string{
-	"title", "body_md", "slug", "parent_path", "sort_order", "pack_mode", "change_reason",
+	"title", "body_md", "slug", "parent_path", "sort_order", "pack_mode", "classification", "change_reason",
 }
 
 // ── POST /api/v1/projects/{key}/docs ────────────────────────
@@ -122,8 +126,33 @@ func (h *handler) createDoc(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
+	var classification string
+	if req.Classification != nil {
+		classification = *req.Classification
+		if _, ok := docClassOf(classification); !ok {
+			details = append(details, docInvalidClassification())
+		}
+	} else {
+		def, err := h.q.GetProjectDefaultDocClassification(ctx, projectID)
+		if err != nil {
+			apierr.Write(w, r, apierr.New(apierr.InternalError).
+				WithCause(fmt.Errorf("既定の区分を読めない: %w", err)))
+			return
+		}
+		classification = def
+	}
 	if len(details) > 0 {
 		apierr.Write(w, r, apierr.New(apierr.ValidationFailed).WithDetails(details...))
+		return
+	}
+	// 付ける区分の編集権限が要る（Design.md 6.4.8）。既定の区分のときも同じで、
+	// 作った文書を自分が書けない形を作らない。
+	if !canEditDocClass(auth.ProjectAuthzByID(ctx, projectID).Permissions, classification) {
+		msg := fmt.Sprintf("区分「%s」の文書を作る権限がありません", docClassLabel(classification))
+		if req.Classification == nil {
+			msg += "。区分を選んでください"
+		}
+		apierr.Write(w, r, apierr.New(apierr.Forbidden).WithMessage(msg))
 		return
 	}
 
@@ -151,15 +180,16 @@ func (h *handler) createDoc(w http.ResponseWriter, r *http.Request) {
 
 	err := h.tx.RunInTx(ctx, func(q gen.Querier) error {
 		if err := q.CreateDocument(ctx, gen.CreateDocumentParams{
-			ID:        id,
-			ProjectID: text(projectID),
-			ParentID:  parentID,
-			Slug:      slug,
-			Title:     title,
-			BodyMd:    body,
-			SortOrder: sortOrder,
-			PackMode:  packMode,
-			CreatedBy: actorID,
+			ID:             id,
+			ProjectID:      text(projectID),
+			ParentID:       parentID,
+			Slug:           slug,
+			Title:          title,
+			BodyMd:         body,
+			SortOrder:      sortOrder,
+			PackMode:       packMode,
+			Classification: classification,
+			CreatedBy:      actorID,
 		}); err != nil {
 			return err
 		}
@@ -222,6 +252,10 @@ func (h *handler) patchDoc(w http.ResponseWriter, r *http.Request) {
 	}
 
 	node := s.node()
+	if apiErr := requireDocEditable(s.perms, node); apiErr != nil {
+		apierr.Write(w, r, apiErr)
+		return
+	}
 	current, err := h.q.GetDocument(ctx, node.row.ID)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(apierr.InternalError).
@@ -234,6 +268,14 @@ func (h *handler) patchDoc(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apiErr)
 		return
 	}
+	// 区分を変えるには、先の区分の編集権限も要る（元の区分は requireDocEditable が見た）。
+	// 自分が見られなくなる区分へは移せない（Design.md 6.4.8）。
+	if plan.classificationChanged && !canEditDocClass(s.perms, plan.classification) {
+		apierr.Write(w, r, apierr.New(apierr.Forbidden).WithMessage(fmt.Sprintf(
+			"区分「%s」の文書を編集する権限が無いため、その区分へは移せません", docClassLabel(plan.classification))))
+		return
+	}
+	rec := audit.FromRequest(r)
 	params.ID = node.row.ID
 	params.Version = version
 	if s.actorID != "" {
@@ -247,6 +289,18 @@ func (h *handler) patchDoc(w http.ResponseWriter, r *http.Request) {
 		}
 		if rows == 0 {
 			return errVersionConflict
+		}
+		if plan.classificationChanged {
+			if err := rec.Record(ctx, q, audit.Entry{
+				Action: audit.DocClassificationUpdate, Result: audit.Success,
+				TargetType: "document", TargetID: node.row.ID,
+				Detail: map[string]any{
+					"project_key": s.key, "path": plan.path,
+					"before": current.Classification, "after": plan.classification,
+				},
+			}); err != nil {
+				return err
+			}
 		}
 		if !plan.contentChanged {
 			return nil
@@ -302,6 +356,16 @@ func (h *handler) deleteDoc(w http.ResponseWriter, r *http.Request) {
 	}
 
 	node := s.node()
+	if apiErr := requireDocEditable(s.perms, node); apiErr != nil {
+		apierr.Write(w, r, apiErr)
+		return
+	}
+	// 部分木ごと消えるので、見えない・書けない子孫を巻き込まない（Design.md 6.4.8）。
+	if !s.tree.subtreeEditable(node.row.ID, s.perms) {
+		apierr.Write(w, r, apierr.New(apierr.Forbidden).
+			WithMessage("配下に、あなたが編集できない文書があるため削除できません"))
+		return
+	}
 	rows, err := h.q.DeleteDocument(ctx, node.row.ID)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(apierr.InternalError).
@@ -321,9 +385,12 @@ func (h *handler) deleteDoc(w http.ResponseWriter, r *http.Request) {
 type docUpdatePlan struct {
 	// contentChanged が真のときだけ document_revision を1行足す（10.4）。
 	contentChanged bool
-	title          string
-	bodyMd         string
-	changeReason   pgtype.Text
+	// classificationChanged が真のとき、区分を変える（監査ログに残す。Design.md 6.4.8）。
+	classificationChanged bool
+	classification        string
+	title                 string
+	bodyMd                string
+	changeReason          pgtype.Text
 	// slug / path は応答と Location、および 409 の文言に使う。
 	slug string
 	path string
@@ -401,6 +468,19 @@ func buildUpdateDocParams(
 			details = append(details, docInvalidType("sort_order", "整数"))
 		} else {
 			params.SortOrder = pgtype.Int4{Int32: v, Valid: true}
+		}
+	}
+
+	if raw, ok := req["classification"]; ok {
+		v, err := decodeDocString(raw)
+		if _, known := docClassOf(v); err != nil || !known {
+			details = append(details, docInvalidClassification())
+		} else {
+			params.Classification = text(v)
+			if v != current.Classification {
+				plan.classificationChanged = true
+				plan.classification = v
+			}
 		}
 	}
 
@@ -484,6 +564,21 @@ func buildUpdateDocParams(
 	return params, plan, nil
 }
 
+func docInvalidClassification() apierr.Detail {
+	return apierr.Detail{Field: "classification", Code: "invalid_value",
+		Message: "区分は general、internal、restricted から選んでください"}
+}
+
+// requireDocEditable は文書の区分の編集権限を見る（Design.md 6.4.8）。読めることは
+// docScope が済ませている（見えない文書はそこで 404）。
+func requireDocEditable(perms []string, node *docNode) *apierr.Error {
+	if canEditDocClass(perms, node.row.Classification) {
+		return nil
+	}
+	return apierr.New(apierr.Forbidden).WithMessage(fmt.Sprintf(
+		"区分「%s」の文書を編集する権限がありません", docClassLabel(node.row.Classification)))
+}
+
 func validDocPackMode(mode string) bool {
 	return mode == "full" || mode == "outline" || mode == "none"
 }
@@ -540,8 +635,8 @@ func (h *handler) writeDocByID(w http.ResponseWriter, r *http.Request, id, path 
 	}
 	WriteJSON(w, status, docViewOf(&docNode{row: gen.ListDocumentTreeRow{
 		ID: row.ID, ParentID: row.ParentID, Slug: row.Slug, Title: row.Title,
-		SortOrder: row.SortOrder, Version: row.Version,
-		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		SortOrder: row.SortOrder, PackMode: row.PackMode, Classification: row.Classification,
+		Version: row.Version, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}, path: path}, row))
 }
 

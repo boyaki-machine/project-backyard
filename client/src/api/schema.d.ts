@@ -6944,6 +6944,10 @@ export interface components {
                 label: string;
                 /** @description チケットが「見る」以上でないと最低の段階より上にできない列か（Design.md 6.4.7）。 */
                 requires_ticket_view: boolean;
+                /** @description 段階がこの列の段階を超えられない列のキー。文書（内部）・文書（限定）は `doc`（Design.md 6.4.7）。 */
+                capped_by?: string;
+                /** @description 文書の列だけに付く。その区分でコンテキストパックに載る文書の件数（警告に使う。Design.md 6.4.8）。 */
+                pack_documents?: number;
                 /** @description 低い順。 */
                 levels: {
                     key: string;
@@ -7060,6 +7064,11 @@ export interface components {
              *     **変えても既存の日時は動かさない**（ApiDesign.md 5.5）。
              */
             timezone?: string;
+            /**
+             * @description 新しい文書に付く区分（Design.md 6.4.8）。**変えても既存の文書の区分は動かさない。**
+             * @enum {string}
+             */
+            default_doc_classification?: "general" | "internal" | "restricted";
         };
         /**
          * @description `POST /projects`・`GET /projects/:key`・`PATCH /projects/:key`・
@@ -7075,6 +7084,11 @@ export interface components {
             status: "active" | "archived";
             /** @description プロジェクトの基準タイムゾーン（IANA 名。DbDesign.md 6.23）。 */
             timezone: string;
+            /**
+             * @description 新しい文書に付く区分（Design.md 6.4.8）。
+             * @enum {string}
+             */
+            default_doc_classification: "general" | "internal" | "restricted";
             /** @description `project.workflow_id` が NULL のときは null。 */
             workflow: components["schemas"]["Workflow"] | null;
             members: components["schemas"]["ProjectMember"][];
@@ -9891,6 +9905,27 @@ export interface components {
          *     途中で切ると子が親から外れる。
          */
         DocTreeList: {
+            /**
+             * @description 区分の一覧（Design.md 6.4.8）。`hidden_from` はこのプロジェクトでその区分を
+             *     見られないロール（表の行。表を反映した後）。画面が区分の選択肢と、憲章を隠すときの
+             *     警告に使う。
+             */
+            classifications: {
+                /** @description 呼び出し元がこの区分の文書を編集できるか（画面が選べない区分を無効にする。表示だけ）。 */
+                editable: boolean;
+                /** @enum {string} */
+                key: "general" | "internal" | "restricted";
+                label: string;
+                hidden_from: {
+                    role_key: string;
+                    display_name: string;
+                }[];
+            }[];
+            /**
+             * @description 新しい文書に付く区分（ApiDesign.md 5.5）。
+             * @enum {string}
+             */
+            default_classification: "general" | "internal" | "restricted";
             items: components["schemas"]["DocTreeItem"][];
         };
         /**
@@ -9913,6 +9948,11 @@ export interface components {
             sort_order: number;
             /** @enum {string} */
             pack_mode: "full" | "outline" | "none";
+            /**
+             * @description 区分（Design.md 6.4.8）。
+             * @enum {string}
+             */
+            classification: "general" | "internal" | "restricted";
             /**
              * @description 楽観ロックの現在値（2.8）。**木のドラッグ&ドロップが `If-Match` に使う**
              *     （GuiDesign.md 5.10）。
@@ -9972,6 +10012,11 @@ export interface components {
             sort_order: number;
             /** @enum {string} */
             pack_mode: "full" | "outline" | "none";
+            /**
+             * @description 区分（Design.md 6.4.8）。
+             * @enum {string}
+             */
+            classification: "general" | "internal" | "restricted";
             /** @example 3 */
             version: number;
             created_by: components["schemas"]["ActorRef"] | null;
@@ -10032,6 +10077,12 @@ export interface components {
              * @enum {string}
              */
             pack_mode?: "full" | "outline" | "none";
+            /**
+             * @description 区分。省略するとプロジェクトの既定（`default_doc_classification`）。付ける区分の
+             *     編集権限が無ければ 403（Design.md 6.4.8）。
+             * @enum {string}
+             */
+            classification?: "general" | "internal" | "restricted";
         };
         /**
          * @description 文書の部分更新（ApiDesign.md 10.4）。**送られた項目だけを更新する。**
@@ -10047,6 +10098,12 @@ export interface components {
             sort_order?: number;
             /** @enum {string} */
             pack_mode?: "full" | "outline" | "none";
+            /**
+             * @description 区分。元と先の両方の区分の編集権限が要る（無ければ 403）。変わったときだけ
+             *     監査ログ `doc.classification.update` に残す（Design.md 6.4.8）。
+             * @enum {string}
+             */
+            classification?: "general" | "internal" | "restricted";
             /**
              * @description 200文字以内。`document_revision.change_reason` に入る。**リビジョンを作らない
              *     更新で送っても捨てる**（422 にはしない）。

@@ -183,8 +183,8 @@ func TestRoleTableIntegration(t *testing.T) {
 
 	t.Run("既定は組み込みロールのままで、評価者は行に無い", func(t *testing.T) {
 		v := readTable(t, getWithCookie(r, base+"/role-table", owner))
-		if len(v.Columns) != 7 || len(v.Rows) != 4 {
-			t.Fatalf("列 %d・行 %d, want 7・4", len(v.Columns), len(v.Rows))
+		if len(v.Columns) != len(roleTableColumns) || len(v.Rows) != 4 {
+			t.Fatalf("列 %d・行 %d, want %d・4", len(v.Columns), len(v.Rows), len(roleTableColumns))
 		}
 		for _, rw := range v.Rows {
 			if rw.RoleKey == "project_evaluator" {

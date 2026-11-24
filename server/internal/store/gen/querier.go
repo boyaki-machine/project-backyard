@@ -224,6 +224,10 @@ type Querier interface {
 	// ?open=true と同じ判定）。ステータスのカテゴリで数え直すと、同じ事実を2通りに
 	// 数えることになり、片方だけ直した日にずれる。
 	CountOpenChildren(ctx context.Context, parentID pgtype.Text) (int64, error)
+	// CountPackDocumentsByClassification は区分ごとに、コンテキストパックに載る文書
+	// （掲載方法が「載せない」以外）の件数を返す。表で文書の列を下げるときの警告に使う
+	// （Design.md 6.4.8、ApiDesign.md 5.9.1 の pack_documents）。
+	CountPackDocumentsByClassification(ctx context.Context, projectID pgtype.Text) ([]CountPackDocumentsByClassificationRow, error)
 	// CountPasskeys は上限（5件）に使う。
 	CountPasskeys(ctx context.Context, userID string) (int64, error)
 	// 未確認が何件あるか。**次の危険な変更を断るために使う。**
@@ -1019,6 +1023,8 @@ type Querier interface {
 	// project.holiday_source_id を通してだけ辿る。
 	// 5.8.1 の source。取得元が無ければ行が返らない。
 	GetProjectCalendarSource(ctx context.Context, projectID string) (GetProjectCalendarSourceRow, error)
+	// GetProjectDefaultDocClassification は新しい文書に付く区分（Design.md 6.4.8）。
+	GetProjectDefaultDocClassification(ctx context.Context, id string) (string, error)
 	// GetProjectMembership は PUT の 200 応答（6.3 の要素と同形）を引く。
 	//
 	// 更新と同じトランザクションから読む。別トランザクションで読むと、

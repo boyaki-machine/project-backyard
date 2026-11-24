@@ -254,7 +254,10 @@ func copyDocumentTemplates(ctx context.Context, q gen.Querier, p CreateParams) e
 			BodyMd:    t.BodyMd,
 			SortOrder: t.SortOrder,
 			PackMode:  t.PackMode,
-			CreatedBy: p.CreatedBy,
+			// テンプレートの文書は一般の区分で入る（DbDesign.md 6.39）。作った時点の
+			// プロジェクトの既定も一般なので、違いが出ない。
+			Classification: "general",
+			CreatedBy:      p.CreatedBy,
 		}); err != nil {
 			return fmt.Errorf("文書 %q を複製できない: %w", t.Slug, err)
 		}
