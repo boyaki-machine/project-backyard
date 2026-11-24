@@ -2477,7 +2477,7 @@ GET /api/v1/projects/:key/agent-setup.zip?client=claude_code&client=codex
              "agent": "off" } }
 ```
 
-**1行を丸ごと置き換える。** 送らない列は組み込みのまま（その列の差分を消す）として扱う——**行を既定に戻すには `{"cells":{}}` を送る**。応答は 5.9.1 の形の全体（`200`）。
+**1行を丸ごと置き換える。** 送らない列は組み込みのまま（その列の差分を消す）として扱う——**行を既定に戻すには `{"cells":{}}` を送る**。**ただし送らない文書（内部・限定）の列が、文書（一般）の段階を超えるときは、一般の段階まで下げる**（`{"doc":"view"}` だけを送ると、メンバーの内部・限定も「見る」以下になる）。送った列は下げず、超えていれば `422`。応答は 5.9.1 の形の全体（`200`）。
 
 | 検証 | 応答 |
 |---|---|
@@ -5354,10 +5354,12 @@ URL になり、画面の URL（`/p/:key/docs/rules/naming`）とそのまま一
 ```json
 {
   "classifications": [
-    { "key": "general",    "label": "一般", "hidden_from": [] },
-    { "key": "internal",   "label": "内部", "hidden_from": [ { "role_key": "project_viewer", "display_name": "閲覧者" } ] },
-    { "key": "restricted", "label": "限定", "hidden_from": [ { "role_key": "project_member", "display_name": "メンバー" },
-                                                          { "role_key": "project_viewer", "display_name": "閲覧者" } ] }
+    { "key": "general",    "label": "一般", "editable": true, "hidden_from": [] },
+    { "key": "internal",   "label": "内部", "editable": true,
+      "hidden_from": [ { "role_key": "project_viewer", "display_name": "閲覧者" } ] },
+    { "key": "restricted", "label": "限定", "editable": false,
+      "hidden_from": [ { "role_key": "project_member", "display_name": "メンバー" },
+                       { "role_key": "project_viewer", "display_name": "閲覧者" } ] }
   ],
   "default_classification": "general",
   "items": [
@@ -5377,7 +5379,7 @@ URL になり、画面の URL（`/p/:key/docs/rules/naming`）とそのまま一
 }
 ```
 
-**`classifications` は区分の一覧**で、`hidden_from` はこのプロジェクトでその区分を見られないロール（オーナー・PM・メンバー・閲覧者のうち。表を反映した後）。**画面はこれで区分の選択肢と、憲章を隠すときの警告を組む**（`GuiDesign.md` 5.10。写しを持たない）。選択肢を無効にするかは `GET /me` の自分の権限で決める（判定の正本は `PATCH`）。`default_classification` は新しい文書に付く区分（5.5）。
+**`classifications` は区分の一覧**で、`hidden_from` はこのプロジェクトでその区分を見られないロール（オーナー・PM・メンバー・閲覧者のうち。表を反映した後）。**画面はこれで区分の選択肢と、憲章を隠すときの警告を組む**（`GuiDesign.md` 5.10。写しを持たない）。`editable` は呼び出し元がその区分の文書を編集できるかで、画面は編集できない区分の選択肢を無効にする（表示だけ。判定の正本は `POST` / `PATCH`。権限キーとの対応を画面に写さないために返す）。`default_classification` は新しい文書に付く区分（5.5）。
 
 **`body_md` を含めない。** 目次は「どこに何があるか」を答えるものであり、本文は 10.3 が返す。
 **全文を一度に返す設計にすると、リポジトリの md ファイルより劣る**（ファイルなら部分読みができる）。
