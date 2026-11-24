@@ -205,8 +205,9 @@ const newExpiresInDays = ref<number>(90)
  * 拒む——一般メンバー配下のエージェントに PM を支援する権限を割り当てさせない。
  * `delegationOnly` は自律実行が無効なら出さない（`Delegation.md` 1.3。pb-353）。
  */
-const grantSources: { key: string; label: string; hint?: string; delegationOnly?: boolean }[] = [
-  { key: 'doc.edit', label: 'プロジェクト文書の編集を許す', hint: '憲章を書き換えられるようになります。' },
+const grantSources: { key: string; label: string; hint?: string; delegationOnly?: boolean; extra?: string[] }[] = [
+  // 区分（内部・限定）の編集は、所有者が持つものだけを一緒に載せる（`Design.md` 6.4.8）
+  { key: 'doc.edit', label: 'プロジェクト文書の編集を許す', hint: '憲章を書き換えられるようになります。', extra: ['doc.internal.edit', 'doc.restricted.edit'] },
   { key: 'ticket.actual_point.edit', label: '実績ポイントの記録を許す' },
   { key: 'ticket.plan.edit', label: '依存・順序・段・日程の変更を許す', hint: '承認した計画を反映するエージェントや、PM を補佐するエージェントに追加します。' },
   { key: 'tag.edit', label: 'タグの作成・変更を許す', hint: 'PM を補佐するエージェントに追加します。' },
@@ -267,10 +268,14 @@ async function issueToken() {
     // 既定が入る。押されたときは、既定を `GET /agent-scopes`（4.5.9）から取って
     // `doc.edit` を足す——**写しを画面に持たない**。
     const scopes = agentScopes.value
+    const extras = grantSources
+      .filter((o) => selectedGrants.value.includes(o.key))
+      .flatMap((o) => o.extra ?? [])
+      .filter((k) => scopes?.grantable.includes(k) && auth.canInProject(target.project.key, k))
     const token = await meApi.issueAgentToken(target.id, {
       expires_in_days: newExpiresInDays.value,
       ...(selectedGrants.value.length > 0 && scopes ? {
-        scopes: [...scopes.default, ...selectedGrants.value],
+        scopes: [...scopes.default, ...selectedGrants.value, ...extras],
       } : {}),
     })
     issueTarget.value = null

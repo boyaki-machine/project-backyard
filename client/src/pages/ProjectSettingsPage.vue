@@ -69,6 +69,14 @@ const projectKey = computed(() => {
 // ── 入力（サーバの値から作り、保存のたびに作り直す）──────────────────
 const name = ref('')
 const description = ref('')
+/** 新しい文書に付く区分（`Design.md` 6.4.8、`ApiDesign.md` 5.5） */
+const defaultDocClass = ref<ProjectDetail['default_doc_classification']>('general')
+/** 区分の選択肢。キーは API の列挙（openapi の enum）、表示名は画面の言葉 */
+const docClassOptions: { key: ProjectDetail['default_doc_classification']; label: string }[] = [
+  { key: 'general', label: uiText('一般') },
+  { key: 'internal', label: uiText('内部') },
+  { key: 'restricted', label: uiText('限定') },
+]
 const repositories = ref<ProjectRepository[]>([])
 /**
  * 「表示するビュー」の下書き（5.9.1）。取得した `settings` の写しで、`views` と
@@ -88,6 +96,7 @@ const archiveError = ref<ApiError | null>(null)
 function resetForm(p: ProjectDetail): void {
   name.value = p.name
   description.value = p.description ?? ''
+  defaultDocClass.value = p.default_doc_classification
   repositories.value = projectsApi.readRepositories(p.settings)
   viewDraft.value = { ...p.settings }
 }
@@ -608,6 +617,10 @@ const descriptionChanged = computed(
   () => current.value !== null && description.value.trim() !== (current.value.description ?? ''),
 )
 
+const docClassChanged = computed(
+  () => current.value !== null && defaultDocClass.value !== current.value.default_doc_classification,
+)
+
 /**
  * リポジトリの変更判定。
  *
@@ -708,7 +721,7 @@ async function reloadViews(): Promise<void> {
   if (store.current) viewDraft.value = { ...store.current.settings }
 }
 
-const dirty = computed(() => nameChanged.value || descriptionChanged.value || repositoriesChanged.value)
+const dirty = computed(() => nameChanged.value || descriptionChanged.value || docClassChanged.value || repositoriesChanged.value)
 
 /** 入力し直したら前回の結果表示を消す。古い `✓ 保存しました` を残さない */
 watch(dirty, (d) => {
@@ -769,6 +782,7 @@ async function save(): Promise<void> {
     const v = description.value.trim()
     body.description = v === '' ? null : v
   }
+  if (docClassChanged.value) body.default_doc_classification = defaultDocClass.value
   if (repositoriesChanged.value) {
     // settings は丸ごと置き換わる。取得した値を土台にして、画面が知らないキーを落とさない（5.5）。
     // 表示するビューはその場で保存済みなので、サーバの値のまま送る（pb-319）
@@ -1082,6 +1096,21 @@ function roleLabel(role: string): string {
                 :disabled="saving || !canEditProject"
               ></textarea>
               <span v-if="descriptionDetail" class="detail">{{ descriptionDetail.message }}</span>
+            </label>
+
+            <!-- 新しい文書の区分（5.9.1。Design.md 6.4.8） -->
+            <label class="field">
+              <span class="label">{{ $ui('新しい文書の区分') }}</span>
+              <select
+                v-model="defaultDocClass"
+                name="default_doc_classification"
+                data-testid="default-doc-classification"
+                class="doc-class-select"
+                :disabled="saving || !canEditProject"
+              >
+                <option v-for="o in docClassOptions" :key="o.key" :value="o.key">{{ o.label }}</option>
+              </select>
+              <span class="hint">{{ $ui('既にある文書の区分は変わりません') }}</span>
             </label>
 
             <!-- リポジトリ（5.9.1）。PBはこのURLで自動的に何もしない -->
@@ -1756,6 +1785,19 @@ textarea {
 
 input[type='text'] {
   height: 36px;
+}
+
+/* 新しい文書の区分（Design.md 6.4.8）。入力欄と同じ高さ・枠にし、幅は選択肢に合わせる */
+.doc-class-select {
+  align-self: flex-start;
+  min-width: 160px;
+  height: 36px;
+  padding: 0 var(--pb-space-2);
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-radius);
+  background: var(--pb-bg);
+  color: inherit;
+  font: inherit;
 }
 
 textarea {

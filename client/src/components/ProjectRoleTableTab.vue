@@ -68,8 +68,20 @@ function ticketHidden(role: string): boolean {
  * その段階を選べるか（表示だけ）。①付与の上限：今の段階から変えて増える・減る権限を自分が持つこと
  * ②組み合わせ：チケットを見られない行では、依存する列は最低の段階だけ。
  */
+function levelIndex(col: RoleTableColumn, level: string | undefined): number {
+  return col.levels.findIndex((l) => l.key === level)
+}
+
+/** 上限の列（`capped_by`）の、その行でのいまの段階の高さ。上限が無ければ制限しない */
+function capIndex(role: string, col: RoleTableColumn): number {
+  const cap = col.capped_by ? table.value?.columns.find((c) => c.key === col.capped_by) : undefined
+  return cap ? levelIndex(cap, draft.value[role]?.[cap.key]) : Number.MAX_SAFE_INTEGER
+}
+
 function selectable(row: RoleTableRow, col: RoleTableColumn, level: string): boolean {
   if (col.requires_ticket_view && ticketHidden(row.role_key) && level !== lowest(col)) return false
+  // ③上限：文書（内部・限定）は文書（一般）より高い段階にできない（Design.md 6.4.7）
+  if (levelIndex(col, level) > capIndex(row.role_key, col)) return false
   const now = levelPermissions(col, row.cells[col.key] ?? lowest(col))
   const next = levelPermissions(col, level)
   const changed = [...now.filter((p) => !next.includes(p)), ...next.filter((p) => !now.includes(p))]
@@ -83,6 +95,12 @@ function change(row: RoleTableRow, col: RoleTableColumn, level: string): void {
   if (!cells) return
   cells[col.key] = level
   saved.value = false
+  // 上限の列を下げたら、それに従う列も同じ段階まで一緒に下げる（GuiDesign.md 5.9.7）
+  for (const c of table.value?.columns ?? []) {
+    if (c.capped_by === col.key && levelIndex(c, cells[c.key]) > levelIndex(col, level)) {
+      cells[c.key] = c.levels[levelIndex(col, level)]?.key ?? lowest(c)
+    }
+  }
   // チケットを「なし」にしたら、依存する列も一緒に最低の段階へ下げる（GuiDesign.md 5.9.7）
   if (table.value && ticketColumn.value?.key === col.key && level === lowest(col)) {
     for (const c of table.value.columns) {
@@ -106,6 +124,24 @@ function resetRow(row: RoleTableRow): void {
   draft.value[row.role_key] = { ...row.defaults }
   saved.value = false
 }
+
+/**
+ * 憲章を隠す警告（`Design.md` 6.4.8、`GuiDesign.md` 5.9.7）。文書の列を「なし」へ下げて、
+ * その区分に憲章（パックに載る文書）があるとき。保存は止めない。
+ */
+const charterWarnings = computed(() => {
+  const out: string[] = []
+  for (const row of table.value?.rows ?? []) {
+    for (const col of table.value?.columns ?? []) {
+      const n = col.pack_documents ?? 0
+      if (n === 0 || row.cells[col.key] === lowest(col) || draft.value[row.role_key]?.[col.key] !== lowest(col)) continue
+      out.push(uiText('{value0}は、{value1}の憲章 {value2} 件を見られなくなります。{value0}の人のエージェントは、その規約を知らずに動きます', {
+        value0: uiText(row.display_name), value1: uiText(col.label), value2: n,
+      }))
+    }
+  }
+  return out
+})
 
 const dirtyRows = computed(() =>
   (table.value?.rows ?? []).filter((row) =>
@@ -204,6 +240,8 @@ async function save(): Promise<void> {
         </table>
       </div>
 
+      <p v-for="w in charterWarnings" :key="w" class="field-warning" role="status" data-testid="charter-warning">⚠ {{ w }}</p>
+
       <p v-if="loweredNote" class="hint" role="status">
         {{ $ui('チケットを見られないロールは、起票・予定・活動履歴・エージェントも使えません') }}
       </p>
@@ -224,7 +262,8 @@ async function save(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: var(--pb-space-4);
-  max-width: 880px;
+  /* 文書の区分で列が10になった（Design.md 6.4.8）。1280px の窓で横スクロールせずに収める */
+  max-width: 1040px;
   min-width: 0;
 }
 
@@ -256,6 +295,17 @@ async function save(): Promise<void> {
   font-size: 13px;
 }
 
+/* 憲章を隠す警告（Design.md 6.4.8）。止めはしないので、誤りの赤ではなく注意の黄にする */
+.field-warning {
+  margin: 0;
+  padding: var(--pb-space-2) var(--pb-space-3);
+  border: 1px solid var(--pb-warning-border);
+  border-radius: var(--pb-radius);
+  background: var(--pb-warning-bg);
+  color: var(--pb-text);
+  font-size: 13px;
+}
+
 /* 狭い窓では表だけを横にスクロールする。ページ全体は溢れさせない（GuiDesign.md 5.9.7） */
 .scroll {
   /* 見出しの visually-hidden（absolute）の基準にする。無いと枠の外へ出てページを広げる */
@@ -272,14 +322,18 @@ async function save(): Promise<void> {
 
 .role-table th,
 .role-table td {
-  padding: var(--pb-space-2) var(--pb-space-3);
+  padding: var(--pb-space-2);
   border-bottom: 1px solid var(--pb-line);
   text-align: left;
 }
 
+/* 見出しは折り返す（「文書（一般）」が列の幅を決めないように）。マスの幅は選択の幅で決まる */
 .role-table thead th {
   color: var(--pb-text-muted);
   font-weight: 600;
+  white-space: normal;
+  vertical-align: bottom;
+  min-width: 4em;
 }
 
 /* ロールの列は固定する */

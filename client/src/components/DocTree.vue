@@ -63,8 +63,10 @@ const props = withDefaults(
     dropHint?: DocDropHint | null
     /** 再帰の深さ。インデントの段数になる */
     depth?: number
+    /** 区分のキー → 表示名（`Design.md` 6.4.8）。一般以外の文書に札を出す */
+    classLabels?: Record<string, string>
   }>(),
-  { draggingPath: null, dropHint: null, depth: 0 },
+  { draggingPath: null, dropHint: null, depth: 0, classLabels: () => ({}) },
 )
 
 const emit = defineEmits<{
@@ -181,6 +183,12 @@ function hints(item: DocTreeItem, zone: DocDropZone): boolean {
         >
           {{ item.title }}
         </RouterLink>
+        <!-- 一般以外の区分は題名の右に小さく出す（`GuiDesign.md` 5.10） -->
+        <span
+          v-if="item.classification !== 'general'"
+          class="doc-tree-class"
+          data-testid="doc-tree-class"
+        >{{ $ui(classLabels[item.classification] ?? item.classification) }}</span>
 
         <!-- **`UserActionsMenu` を span で包む。** あの部品は `<button>` と
              `<Teleport>` の**2つの根を持つ**ので、Vue は class の受け渡し
@@ -208,6 +216,7 @@ function hints(item: DocTreeItem, zone: DocDropZone): boolean {
         :dragging-path="draggingPath"
         :drop-hint="dropHint"
         :depth="depth + 1"
+        :class-labels="classLabels"
         @toggle="(path: string) => emit('toggle', path)"
         @action="(payload) => emit('action', payload)"
         @dragging="(item2) => emit('dragging', item2)"
@@ -278,6 +287,16 @@ function hints(item: DocTreeItem, zone: DocDropZone): boolean {
   color: var(--pb-text);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.doc-tree-class {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--pb-border);
+  border-radius: 3px;
+  color: var(--pb-text-muted);
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .doc-tree-selected .doc-tree-link {
