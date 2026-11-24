@@ -295,7 +295,7 @@ MCP の層はツールの実行中に受けた応答にこのヘッダがあれ�
 
 `login.success` / `login.failure` / `logout` / `password.change` / `password.reset` /
 `token.issue` / `token.revoke` / `session.revoke` / `user.create` / `user.update` /
-`user.delete` / `role.change` / `project.create` / `project.update` / `project.archive` / `project.delete` / `project.role_table.update` / `permission.denied` /
+`user.delete` / `role.change` / `project.create` / `project.update` / `project.archive` / `project.delete` / `project.role_table.update` / `doc.classification.update` / `permission.denied` /
 `agent.register` / `agent.update` / `agent.delete` / `setting.update` /
 `tls.certificate.upload` / `tls.certificate.delete` / `mfa.register` / `mfa.unregister` /
 `mfa.recovery_codes.regenerate` / `mfa.reset` / `login.mfa_failure` /
@@ -313,6 +313,8 @@ MCP の層はツールの実行中に受けた応答にこのヘッダがあれ�
 **`project.update`**（5.5）。プロジェクト本体の名前・説明・タイムゾーン・設定JSONが実際に変わったときに1行記録する。`detail.key` にプロジェクトキー、`detail.changed_fields` に変更した項目名を入れる。設定JSONと説明の値は長期保存される監査記録に複製しない。作成とアーカイブは従来どおり `project.create` / `project.archive` とする。
 
 **`project.role_table.update`**（5.9.2）。ロール × 情報の種類の表の1行を実際に変えたときに1行記録する。`detail` にキー・ロール・変える前後の段階を入れる。
+
+**`doc.classification.update`**（10.4）。文書の区分を実際に変えたときに1行記録する。`detail` は `{ key, path, before, after }`（`before` / `after` は区分のキー）。文書を作るときの区分は記録しない。
 
 **`project.delete`**（5.6.1）。プロジェクトの物理削除。**消えたプロジェクトの記録はこの1行しか残らない**ので、`detail` にキー・名前・消えたチケットの件数を入れる。
 
@@ -1028,22 +1030,24 @@ GET           /api/v1/agent-client-kinds        （カタログ。必要権限�
 | 項目 | 規則 |
 |---|---|
 | `expires_in_days` | **必須**。1〜365 の整数。無期限は許さない（`Design.md` 6.5「有効期限必須」） |
-| `scopes` | 省略可。**省略すると `Design.md` 6.5 の既定14件**。渡すときは**許可リストの中だけ**（下記）。カタログに無い値・許可リスト外の値は `422` |
+| `scopes` | 省略可。**省略すると `Design.md` 6.5 の既定16件**。渡すときは**許可リストの中だけ**（下記）。カタログに無い値・許可リスト外の値は `422` |
 
 **画面は既定と許可リストを 4.5.9 から引く**。`scopes` が絶対指定なので、「既定に `doc.edit` を足す」を送るには既定の中身が要るが、**画面に写しを持たせない。**
 
-**許可リストは、既定14件と任意の追加7件である。** 追加できるのは `doc.edit`・`ticket.actual_point.edit`・`delegation.evaluate`・`ticket.plan.edit`・`tag.edit`・`sprint.manage`・`schedule_baseline.create`。
+**許可リストは、既定16件と任意の追加9件である。** 追加できるのは `doc.edit`・`doc.internal.edit`・`doc.restricted.edit`・`ticket.actual_point.edit`・`delegation.evaluate`・`ticket.plan.edit`・`tag.edit`・`sprint.manage`・`schedule_baseline.create`。
 
 ```
 agent.run  comment.create  comment.edit_own  doc.view  project.view
 ticket.assign  ticket.create  ticket.transition  ticket.view
 ticket.reference.edit  ticket.self_edit
-plan.view  analytics.view  activity.view                       ← 既定の14件
-doc.edit  ticket.actual_point.edit  delegation.evaluate  ticket.plan.edit
+plan.view  analytics.view  activity.view
+doc.internal.view  doc.restricted.view                          ← 既定の16件
+doc.edit  doc.internal.edit  doc.restricted.edit
+ticket.actual_point.edit  delegation.evaluate  ticket.plan.edit
 tag.edit  sprint.manage  schedule_baseline.create               ← 任意の追加
 ```
 
-**追加の権限は、所有者がエージェントのプロジェクトで持つものだけを受ける**（pb-384）。持たないものを含めると `422`（`details[].field = "scopes"`、`code = "not_owned"`）で、トークンは発行せず、既存のトークンも失効させない。所有者の権限は 6.4.1 の式（システムロール ∪ プロジェクトロール。呼び出し元のトークンのスコープとの積）で求める。**実効権限は所有者との積なので、持たない権限を足しても効かない**が、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。追加の7件はいずれも `pb_administrator`・`project_owner`・`project_manager` だけが持つので、**一般メンバー配下のエージェントには割り当てられない**（`Design.md` 6.5）。**既定の14件は問わない**——積で効く範囲が所有者に合わせて決まるのが既定の役目である。
+**追加の権限は、所有者がエージェントのプロジェクトで持つものだけを受ける**（pb-384）。持たないものを含めると `422`（`details[].field = "scopes"`、`code = "not_owned"`）で、トークンは発行せず、既存のトークンも失効させない。所有者の権限は 6.4.1 の式（システムロール ∪ プロジェクトロール。呼び出し元のトークンのスコープとの積）で求める。**実効権限は所有者との積なので、持たない権限を足しても効かない**が、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。追加の9件のうち、文書の編集（`doc.edit`・`doc.internal.edit`）を除く7件は `pb_administrator`・`project_owner`・`project_manager` だけが持つので、**一般メンバー配下のエージェントには割り当てられない**（`Design.md` 6.5）。**既定の16件は問わない**——積で効く範囲が所有者に合わせて決まるのが既定の役目である。
 
 **`comment.edit_own` も既定に入れる**（pb-375）。`pb_update_note`（自分のコメントを直す）が要求する権限で、**書いた本人が誤記を直すのは付く相手で変わらない**。他人のコメントには届かない——「自分が書いたものか」は 9.8 の PATCH が行を読んで判定する。
 
@@ -2096,9 +2100,10 @@ GET /api/v1/projects/check-key?key=my-app
 
 **必要権限**：`project.edit`
 
-変更可能：`name` `description` `settings` `timezone`。**送られたフィールドだけを更新する**（部分更新）。
+変更可能：`name` `description` `settings` `timezone` `default_doc_classification`。**送られたフィールドだけを更新する**（部分更新）。
 検証は 5.3 の表と同じ（`name` 1〜100文字、`description` 0〜1000文字）。
 `timezone` は IANA 名で、サーバと DB の両方が知っている名前だけを受ける（`DbDesign.md` 6.23）。知らない名前は `422`（`details[].field = "timezone"`、`code = "invalid"`。`PATCH /me` の `timezone` と同じ検証）。**変えても既存の日時は動かさない**（保存した瞬間を保つ。pb-217 の判断）。
+`default_doc_classification` は新しい文書に付く区分で、`general` / `internal` / `restricted`（`Design.md` 6.4.8）。ほかの値は `422`（`code = "invalid"`）。**変えても既存の文書の区分は動かさない。**
 
 **`settings` は丸ごと置き換える**（部分更新ではない）。サーバは JSON オブジェクトであることだけを確かめ、中身は検証しない。**呼び出し側は取得した `settings` を保持し、変更するキーだけ差し替えて全体を送ること。** 知らないキーを落とすと、他の機能の設定が消える。
 
@@ -2110,7 +2115,7 @@ GET /api/v1/projects/check-key?key=my-app
 `If-Match: "3"` による楽観ロック（2.8）。**成功すると `version` が +1 される。**
 応答は 5.4 と同形式で、更新後の値を返す。
 
-名前・説明・タイムゾーン・設定JSONに実際の変更があれば、同じトランザクションで
+名前・説明・タイムゾーン・設定JSON・既定の区分に実際の変更があれば、同じトランザクションで
 `project.update` を監査記録に残す（2.10）。変更が無い場合は記録しない。
 
 ### 5.5.1 応答
@@ -2458,7 +2463,7 @@ GET /api/v1/projects/:key/agent-setup.zip?client=claude_code&client=codex
 
 | 項目 | 内容 |
 |---|---|
-| `columns` | 列と段階の定義（`Design.md` 6.4.7 の表）。**画面はここから表を組み、写しを持たない**。`levels` は低い順。`requires_ticket_view` はチケットが「見る」以上でないと上げられない列（組み合わせの検査） |
+| `columns` | 列と段階の定義（`Design.md` 6.4.7 の表）。**画面はここから表を組み、写しを持たない**。`levels` は低い順。`requires_ticket_view` はチケットが「見る」以上でないと上げられない列（組み合わせの検査）。`capped_by` は、段階がその列の段階を超えられない列のキー（文書（内部）・文書（限定）は `doc`）。`pack_documents` は文書の列だけに付き、その区分でコンテキストパックに載る文書（掲載方法が「載せない」以外）の件数——画面が警告に使う（`Design.md` 6.4.8） |
 | `rows` | オーナー・PM・メンバー・閲覧者の順。評価者は載せない |
 | `rows[].cells` | このプロジェクトでの段階（差分を反映した後） |
 | `rows[].defaults` | 組み込みロールのままの段階。**`cells` と違うマスが、このプロジェクトで調整したマス**である |
@@ -2468,7 +2473,8 @@ GET /api/v1/projects/:key/agent-setup.zip?client=claude_code&client=codex
 
 ```json
 { "cells": { "ticket": "edit", "ticket_create": "on", "plan": "view", "analytics": "view",
-             "activity": "view", "doc": "view", "agent": "off" } }
+             "activity": "view", "doc": "view", "doc_internal": "view", "doc_restricted": "none",
+             "agent": "off" } }
 ```
 
 **1行を丸ごと置き換える。** 送らない列は組み込みのまま（その列の差分を消す）として扱う——**行を既定に戻すには `{"cells":{}}` を送る**。応答は 5.9.1 の形の全体（`200`）。
@@ -2478,6 +2484,7 @@ GET /api/v1/projects/:key/agent-setup.zip?client=claude_code&client=codex
 | `role_key` が表の行（オーナー・PM・メンバー・閲覧者）でない | `404 not_found` |
 | 知らない列・知らない段階 | `422 validation_failed`（`details[].field` は `cells.<列>`） |
 | **列の組み合わせ**：起票・予定・計画・活動履歴・エージェントを使うを「なし／不可」より上にしたのに、チケットが「見る」未満 | `422 validation_failed`（`details[].field` は `cells.<列>`、`code` は `requires_ticket_view`。`Design.md` 6.4.7） |
+| **列の組み合わせ**：文書（内部）・文書（限定）を文書（一般）より高い段階にした | `422 validation_failed`（`details[].field` は `cells.<列>`、`code` は `exceeds_capped_by`） |
 | 呼び出し元がその行を変えられない（PM がオーナーの行） | `403 forbidden` |
 | **付与の上限**：変えて増える・減る権限キーのいずれかを呼び出し元がこのプロジェクトで持たない | `403 forbidden`（`message` に列の名前を出す。`Design.md` 6.4.3・6.4.7） |
 
@@ -5313,6 +5320,14 @@ GET           /api/v1/projects/:key/docs/*path/_revisions/:no
 | `GET` | `doc.view` |
 | `POST` / `PATCH` / `DELETE` | **`doc.edit`** |
 
+**ルートの宣言は入口であり、文書ごとに区分の権限で絞る**（`Design.md` 6.4.8）。読むには文書とすべての祖先の区分の閲覧権限が、書くには加えて文書の区分の編集権限が要る。**見えない文書は `404 not_found`** で返し（`403` にしない。あることを漏らさない）、目次・`?outline=1` からは黙って外す。**親が見えない文書は子も見えない。**
+
+| 区分 | 閲覧 | 編集 |
+|---|---|---|
+| `general` | `doc.view` | `doc.edit` |
+| `internal` | `doc.internal.view` | `doc.internal.edit` |
+| `restricted` | `doc.restricted.view` | `doc.restricted.edit` |
+
 **`doc.edit` は `project_member` と `project_viewer` が持たない**（`DbDesign.md` 8.1.4）。憲章は
 全参加者を縛るため、更新できる人を絞る。**「その操作ができない人」が実在しない
 という問題（`Design.md` 付録A）に対する、最初の実例でもある。**
@@ -5338,9 +5353,17 @@ URL になり、画面の URL（`/p/:key/docs/rules/naming`）とそのまま一
 
 ```json
 {
+  "classifications": [
+    { "key": "general",    "label": "一般", "hidden_from": [] },
+    { "key": "internal",   "label": "内部", "hidden_from": [ { "role_key": "project_viewer", "display_name": "閲覧者" } ] },
+    { "key": "restricted", "label": "限定", "hidden_from": [ { "role_key": "project_member", "display_name": "メンバー" },
+                                                          { "role_key": "project_viewer", "display_name": "閲覧者" } ] }
+  ],
+  "default_classification": "general",
   "items": [
     { "id": "01K2...", "path": "vision", "slug": "vision",
-      "title": "価値観・世界観", "pack_mode": "full", "sort_order": 10, "version": 1,
+      "title": "価値観・世界観", "pack_mode": "full", "classification": "general",
+      "sort_order": 10, "version": 1,
       "updated_at": 1787976720000, "children": [] },
     { "id": "01K2...", "path": "rules", "slug": "rules",
       "title": "規約", "pack_mode": "full", "sort_order": 20, "version": 3,
@@ -5353,6 +5376,8 @@ URL になり、画面の URL（`/p/:key/docs/rules/naming`）とそのまま一
   ]
 }
 ```
+
+**`classifications` は区分の一覧**で、`hidden_from` はこのプロジェクトでその区分を見られないロール（オーナー・PM・メンバー・閲覧者のうち。表を反映した後）。**画面はこれで区分の選択肢と、憲章を隠すときの警告を組む**（`GuiDesign.md` 5.10。写しを持たない）。選択肢を無効にするかは `GET /me` の自分の権限で決める（判定の正本は `PATCH`）。`default_classification` は新しい文書に付く区分（5.5）。
 
 **`body_md` を含めない。** 目次は「どこに何があるか」を答えるものであり、本文は 10.3 が返す。
 **全文を一度に返す設計にすると、リポジトリの md ファイルより劣る**（ファイルなら部分読みができる）。
@@ -5405,6 +5430,7 @@ URL になり、画面の URL（`/p/:key/docs/rules/naming`）とそのまま一
   "title": "規約",
   "body_md": "本書はこのプロジェクトの規約である。\n\n## 命名\n…",
   "pack_mode": "full",
+  "classification": "general",
   "outline": [ { "section": "命名", "level": 2 } ],
   "sort_order": 20,
   "version": 3,
@@ -5463,9 +5489,10 @@ GET /api/v1/projects/my-app/docs/rules?section=命名
 | `parent_path` | 任意。省略・`null` でトップレベル。存在しないパスは `422`、`details[].code = "not_found"` |
 | `body_md` | 任意。既定は空文字 |
 | `pack_mode` | 任意。`full` / `outline` / `none`。既定は `outline` |
+| `classification` | 任意。`general` / `internal` / `restricted`。既定はプロジェクトの `default_doc_classification`（5.5）。**付ける区分の編集権限が無ければ `403`**（既定の区分のときも同じ。`message` で区分を選び直すよう促す） |
 | `sort_order` | 任意。省略時は同じ親の中の末尾（現在の最大値 + 10） |
 
-`PATCH` は `title` / `body_md` / `slug` / `parent_path` / `sort_order` / `pack_mode` を任意の組み合わせで受け、
+`PATCH` は `title` / `body_md` / `slug` / `parent_path` / `sort_order` / `pack_mode` / `classification` を任意の組み合わせで受け、
 **加えて `change_reason`（任意、200文字以内）を受ける**。
 
 **`If-Match` を要求する**（2.8）。`document` は `version` 列を持つ。**人とエージェントが
@@ -5482,6 +5509,8 @@ GET /api/v1/projects/my-app/docs/rules?section=命名
 `sort_order` の変更や、同じ本文の送り直しでは作らない。並べ替えのたびに履歴が伸びると、
 「いつ内容が変わったか」が読めなくなる。**`version` はどの更新でも +1 する**（2.8 の規約を
 1本に保つため。9.4 の `move` と同じ扱い）。
+
+**`classification` を変えるには、元と先の両方の区分の編集権限が要る**（無ければ `403`）。リビジョンは作らず、実際に変わったときだけ監査ログに `doc.classification.update` を残す（2.10）。**`parent_path` の移動先が見えない文書なら、存在しないパスと同じ `422`**（`details[].code = "not_found"`）。
 
 `change_reason` は `document_revision.change_reason` に入る。**リビジョンを作らない更新で
 `change_reason` を送っても捨てる**（`422` にはしない）。

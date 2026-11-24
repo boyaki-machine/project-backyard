@@ -2763,6 +2763,63 @@ ON CONFLICT DO NOTHING;
 - **ビューは `project` × プロジェクトロールの全組を返す。** 所属の有無によらずロールの権限が引ける（表の `GET` が使う）。所属で絞るのは使う側である
 - **`role.manage` は 0010 から `administrator`（0073 以降 `pb_administrator`）が持っていた**が、どのルートも検査していなかった。ここで初めて使う
 
+## 6.39 文書の区分（0077）
+
+**文書に区分を1つ持たせ、区分ごとの閲覧・編集をロールの権限で決める**（`Design.md` 6.4.8）。
+
+```sql
+-- 0077_document_classification.sql
+-- +goose Up
+ALTER TABLE document
+  ADD COLUMN classification text NOT NULL DEFAULT 'general'
+    CHECK (classification IN ('general', 'internal', 'restricted'));
+
+ALTER TABLE project
+  ADD COLUMN default_doc_classification text NOT NULL DEFAULT 'general'
+    CHECK (default_doc_classification IN ('general', 'internal', 'restricted'));
+
+INSERT INTO permission (key, category, description, sort_order) VALUES
+  ('doc.internal.view',   'doc', '区分「内部」の文書の閲覧', 40),
+  ('doc.internal.edit',   'doc', '区分「内部」の文書の編集', 41),
+  ('doc.restricted.view', 'doc', '区分「限定」の文書の閲覧', 42),
+  ('doc.restricted.edit', 'doc', '区分「限定」の文書の編集', 43)
+ON CONFLICT (key) DO NOTHING;
+
+INSERT INTO role_permission (role_key, permission_key)
+SELECT r.role_key, p.key
+  FROM (VALUES ('pb_administrator'), ('project_owner'), ('project_manager')) AS r(role_key)
+  CROSS JOIN permission p
+ WHERE p.key IN ('doc.internal.view', 'doc.internal.edit', 'doc.restricted.view', 'doc.restricted.edit')
+UNION ALL
+SELECT 'project_member', k FROM unnest(ARRAY['doc.internal.view', 'doc.internal.edit']) AS k
+ON CONFLICT DO NOTHING;
+
+-- 発行済みトークンのスコープにも足す（ApiDesign.md 4.5.3「権限を分けたときの運用」）。
+-- 分ける前は doc.view / doc.edit で全部の文書が読み書きできた。空配列は書き換えない
+UPDATE access_token t
+   SET scopes = (
+     SELECT jsonb_agg(k ORDER BY k) FROM (
+       SELECT jsonb_array_elements_text(t.scopes) AS k
+       UNION SELECT unnest(ARRAY['doc.internal.view', 'doc.restricted.view']) WHERE t.scopes ? 'doc.view'
+       UNION SELECT unnest(ARRAY['doc.internal.edit', 'doc.restricted.edit']) WHERE t.scopes ? 'doc.edit'
+     ) s)
+ WHERE jsonb_array_length(t.scopes) > 0
+   AND (t.scopes ? 'doc.view' OR t.scopes ? 'doc.edit');
+
+UPDATE access_token SET cached_permissions = NULL, permissions_cached_at = NULL;
+```
+
+| 権限 | オーナー | PM | メンバー | 閲覧者 | 評価者 | `pb_administrator` | `pb_operator` |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `doc.internal.view` `doc.internal.edit` | ✓ | ✓ | ✓ | — | — | ✓ | — |
+| `doc.restricted.view` `doc.restricted.edit` | ✓ | ✓ | — | — | — | ✓ | — |
+
+- **既存の文書はすべて `general`** になる（列の既定）。導入の前後で見え方を変えない。限定・内部の文書はまだ無いので、メンバー・閲覧者が新しい権限を持たなくても何も隠れない
+- **一般の区分は `doc.view` / `doc.edit` を使い、キーを新設しない。** 文書の口の入口を兼ねるため（`Design.md` 6.4.8）
+- **区分を表に持たず、CHECK で縛る。** 区分は権限キーと1対1で、増やすには権限とロールの割り当ても足すことになり、どのみちマイグレーションが要る（`Design.md` 6.4.8 の再検討の条件）
+- **テンプレートの文書も `general`** になる。プロジェクトを作るときに複製する文書は、プロジェクトの既定の区分ではなくテンプレートの区分（`general`）のまま入る。作った時点の既定は `general` なので、違いが出ない
+- **トークンへの足し方は 0075 と同じ。** 分ける前に読めた権限（`doc.view` / `doc.edit`）で決める。実効権限は所有者との積なので、メンバーのエージェントに限定の権限が載っても、所有者が持たなければ効かない
+
 # 7. 初期データ（0010）
 
 ## 7.1 認証プロバイダ
@@ -3262,6 +3319,7 @@ CREATE TABLE document (
   title        text        NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
   body_md      text        NOT NULL DEFAULT '',
   pack_mode    text        NOT NULL DEFAULT 'outline' CHECK (pack_mode IN ('full', 'outline', 'none')),
+  classification text      NOT NULL DEFAULT 'general' CHECK (classification IN ('general', 'internal', 'restricted')),  -- 0077。6.39
   sort_order   integer     NOT NULL DEFAULT 0,
   is_template  boolean     NOT NULL DEFAULT false,
   template_key text,
@@ -3428,6 +3486,8 @@ ON CONFLICT DO NOTHING;
 | `project_owner` / `project_manager` | ✓ | ✓ |
 | `project_member` | ✓ | ✓（0074 から。6.36） |
 | `project_viewer` | ✓ | — |
+
+**区分（内部・限定）ごとの閲覧・編集は 0077 で足した**（6.39、`Design.md` 6.4.8）。`doc.view` / `doc.edit` は一般の区分の権限を兼ねる。
 
 **0017 の時点では `doc.edit` を `project_member` に与えなかった**（`operator` にも与えなかった。0073 で `operator` は廃止。6.35）。**0074 でメンバーに与えた**（6.36。閲覧者は持たない）。0017 の理由は2つあった。
 

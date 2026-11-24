@@ -784,7 +784,7 @@ type VerifiedIdentity struct {
 
 ### 6.4.2 権限カタログ
 
-権限は50件のカタログとしてデータで定義する（原則5）。用途別の権限キーを以下に示す。登録内容とロールへの割り当ては `DbDesign.md` 7章・8.1.4・6.12.1・6.13・6.24・6.35・6.36・6.37 に従う。**閲覧の権限はデータの種類ごとに1つ持つ**（6.4.6）。
+権限は54件のカタログとしてデータで定義する（原則5）。用途別の権限キーを以下に示す。登録内容とロールへの割り当ては `DbDesign.md` 7章・8.1.4・6.12.1・6.13・6.24・6.35・6.36・6.37・6.39 に従う。**閲覧の権限はデータの種類ごとに1つ持つ**（6.4.6）。
 
 | カテゴリ | 権限キー |
 |---|---|
@@ -792,7 +792,7 @@ type VerifiedIdentity struct {
 | view | `plan.view` `analytics.view` `activity.view`（データの種類ごとの閲覧。6.4.6） |
 | ticket | `ticket.view` `ticket.create` `ticket.edit` `ticket.transition` `ticket.close` `ticket.assign` `ticket.delete` `ticket.reference.edit` `ticket.self_edit` `ticket.actual_point.edit` `ticket.plan.edit` `ticket.execution.edit` |
 | comment | `comment.create` `comment.edit_own` `comment.delete_any` |
-| doc | `doc.view` `doc.edit` |
+| doc | `doc.view` `doc.edit` `doc.internal.view` `doc.internal.edit` `doc.restricted.view` `doc.restricted.edit`（区分ごと。6.4.8） |
 | delegation | `delegation.manage` `delegation.evaluate` |
 | contribution | `contribution.view` |
 | knowledge | `knowledge.view` `knowledge.propose` `knowledge.approve` |
@@ -852,6 +852,7 @@ r.With(RequirePermission("ticket.close")).
 | チケット詳細の依存 | `ticket.view` | `plan.view` が無ければ `links` を空配列で返す（6.4.6） | `ApiDesign.md` 9.3 |
 | ユーザーの追加 | `user.manage` | `system_role` を指定するなら `user.role.assign` | `ApiDesign.md` 6.2 |
 | ロール × 情報の種類の表 | `role.manage` | 行の編集者（PM はオーナーの行に触れない）と付与の上限（6.4.7） | `ApiDesign.md` 5.9 |
+| 文書の読み書き | `doc.view`（書き込みは `doc.edit` も） | 文書と祖先の区分の閲覧権限、書くなら区分の編集権限。区分を変えるなら元と先の両方（6.4.8） | `ApiDesign.md` 10章 |
 
 **これらはハンドラに残す。** 3例目で行うと決めていた「権限の全体像の再整理」の結論である。どれも「送った値・触る行」で要る権限が決まり、ルートに宣言できない。宣言へ寄せるためにルートを項目ごとに分けると、1回の保存が複数の要求に割れ、途中で失敗したときに半端な状態が残る。**守ることは3つ。**
 
@@ -898,7 +899,7 @@ GET /api/v1/me
 | チケット | `ticket.view` | チケットの一覧・詳細・検索、コメント・完了条件・参照・遷移、タグ・スプリント、委任の状態・完了レポート・作業記録 |
 | 予定・計画 | `plan.view` | **ガント固有のデータ**：チケット間の依存（9.10.1 の一覧と、チケット詳細の `links`）、ガント・タイムラインの応答（`view=gantt` / `view=timeline`）、当初計画の版 |
 | 進捗分析・統計 | `analytics.view` | ダッシュボードの集計（`stats`）、状態別推移（`ticket-trends`）、エージェントの使用量（`agent-usage`） |
-| 文書 | `doc.view` | 文書の目次と本文（区分ごとの制限は後続） |
+| 文書 | `doc.view` | 文書の目次と本文。**区分（6.4.8）ごとに、さらに区分の閲覧権限で絞る** |
 | 活動履歴 | `activity.view` | プロジェクトの活動履歴（変更前後の値にコメントの本文を含む） |
 
 **開始日・期限はチケットの項目であり、`plan.view` では隠さない。** 隠すのは、計画として組み立てたもの（依存・版・ガントの全体像）だけである。日付まで隠すと、チケットを返すすべての応答から項目を抜く処理が要る。**再検討の条件は、チケットは見せて日付だけを隠したいプロジェクトが現れたとき。**
@@ -914,7 +915,7 @@ GET /api/v1/me
 | 検索 | チケットの一覧の絞り込みなので `ticket.view` |
 | チケット詳細の `links` | **`plan.view` が無ければ空配列で返す**（ハンドラの判定。6.4.4） |
 | 通知 | **読むときに、そのプロジェクトで `ticket.view` を持たない通知を除く**（一覧・未読の数・個別の操作。`ApiDesign.md` 4.8）。作るときではなく読むときに見るので、ロールを後で外しても効く |
-| コンテキストパック | `ticket.view` が無ければパックごと拒む。**`doc.view` が無ければ、憲章の節を「権限が無いので載せない」の1行に置き換えて返す**（8.5.5） |
+| コンテキストパック | `ticket.view` が無ければパックごと拒む。**`doc.view` が無ければ、憲章の節を「権限が無いので載せない」の1行に置き換えて返す**（8.5.5）。**区分で見えない文書は黙って外す**（6.4.8。目次の REST が返さないので、パックは何もしなくても外れる） |
 | 書き出し | ガントの Excel は画面が `view=gantt` の応答から作るので、`plan.view` に従う。監査ログの CSV はシステムロールの層（`auditlog.view`） |
 
 **書き込みの口にも、その口が返すデータの種類の閲覧権限を宣言する。** 書き込みの応答は中身を返す——起票の応答には親・エピック・子の題名が入り、ずらしの試算には後続の題名が入る。書き込めても見られない組（`ticket.create` だけ、`ticket.plan.edit` だけ）を持つと、応答から見られないはずのものが読める。組み込みのロールにそういう組は無いが、表（6.4.7）・トークンのスコープ・カスタムロールで作れてしまうので、口の側で塞ぐ。
@@ -956,13 +957,16 @@ GET /api/v1/me
 | 予定・計画 | なし／見る／編集 | 見る＝`plan.view`。編集＝見る＋`ticket.plan.edit` `schedule_baseline.create` |
 | 進捗分析 | なし／見る | 見る＝`analytics.view` |
 | 活動履歴 | なし／見る | 見る＝`activity.view` |
-| 文書 | なし／見る／編集 | 見る＝`doc.view`。編集＝見る＋`doc.edit` |
+| 文書（一般） | なし／見る／編集 | 見る＝`doc.view`。編集＝見る＋`doc.edit` |
+| 文書（内部） | なし／見る／編集 | 見る＝`doc.internal.view`。編集＝見る＋`doc.internal.edit` |
+| 文書（限定） | なし／見る／編集 | 見る＝`doc.restricted.view`。編集＝見る＋`doc.restricted.edit` |
 | エージェントを使う | 不可／可 | 可＝`agent.run` |
 
 - **マスの段階は、その行のプロジェクトでの権限から読む。** 段階の権限をすべて持つ最も高い段階である。組み込みロールはどの列も段階に揃っている
 - **マスを変えると、その列の権限キーについて、組み込みとの差を `grant` / `deny` で持つ。** 組み込みと同じに戻したキーは行を消す
 - **表に載せない権限はロールのまま。** 担当の変更・クローズ・削除・タグ・スプリント・暦・所属・プロジェクト設定・委任・評価は、管理の操作として組み込みロールに従う
 - **列の組み合わせを検査する。** 起票・予定・計画・活動履歴・エージェントを使うは、チケットが「見る」以上でないと保存できない（`422`）。書き込めて見られない組は応答から漏れを作り、見るだけの組は何も見えない設定になる。**進捗分析と文書は独立**——進捗分析は件数とチケット番号だけを返し（題名・本文を返さない）、文書はチケットに依らない。口の側の宣言（6.4.6）と二重に塞ぐ
+- **文書（内部）・文書（限定）は、文書（一般）より高い段階にできない**（`422`）。文書の口は `doc.view` / `doc.edit` を宣言しているので（6.4.6）、一般を見られないロールに内部を見せても届かない。区分ごとの判定は口を通ったあとに行う（6.4.8）
 
 **表の行と、編集できる人**
 
@@ -981,6 +985,46 @@ GET /api/v1/me
 
 **表の変更はすぐ効く。** プロジェクトロールの層は要求ごとに引く（6.4.5）ので、キャッシュの無効化は要らない。
 
+### 6.4.8 文書の区分
+
+**文書は区分を1つ持ち、ロールごとの閲覧・編集は区分ごとに表（6.4.7）で決める。** 文書ごとに権限を作らない——新しい文書のたびに設定の作業が要るためである。憲章（コンテキストパックに載る文書）も区分の対象にする。エージェントへの指示の仕方といったノウハウを、閲覧者やメンバーから守りたい場合があるためである。
+
+| 区分 | キー | 閲覧 | 編集 | 組み込みロールの既定 |
+|---|---|---|---|---|
+| 一般 | `general` | `doc.view` | `doc.edit` | オーナー・PM・メンバー＝編集、閲覧者＝見る |
+| 内部 | `internal` | `doc.internal.view` | `doc.internal.edit` | オーナー・PM・メンバー＝編集、閲覧者＝なし |
+| 限定 | `restricted` | `doc.restricted.view` | `doc.restricted.edit` | オーナー・PM＝編集、メンバー・閲覧者＝なし |
+
+`pb_administrator` はシステムロールの層ですべてを持つ。評価者はどれも持たない。
+
+- **既存の文書はすべて一般にする。** 導入の前後で見え方を変えない
+- **新しい文書には、プロジェクトの既定の区分が付く**（`project.default_doc_classification`。既定は一般。プロジェクト設定で変える。`project.edit`）。作成者は必要なときだけ変える
+- **一般の権限キーは `doc.view` / `doc.edit` のまま。** 文書の口の入口（6.4.6）を兼ねるためで、内部・限定は一般より高い段階にできない（6.4.7）
+
+**判定**
+
+| 操作 | 要るもの |
+|---|---|
+| 読む（目次・本文・章・履歴） | 文書と**すべての祖先**の区分の閲覧権限。**親が見えない文書は子も見えない**——パス（`rules/naming`）から親の slug が漏れないようにするため |
+| 書く（本文・題名・掲載方法・並び・移動・削除） | 読めること＋文書の区分の編集権限。移動先の親も読めること |
+| 作る | 親が読めること＋付ける区分の編集権限。既定の区分を編集できない人は、区分を選び直す（`403`） |
+| 区分を変える | 元と先の両方の区分の編集権限。自分が見られなくなる区分へは移せない |
+
+- **見えない文書は `404 not_found` で返す。** `403` で返すと、そこに文書があることが漏れる（6.4.6 の「黙って除く」と同じ）。目次・`?outline=1`・パックからは黙って外す
+- **区分の変更は監査ログに残す**（`doc.classification.update`。`ApiDesign.md` 2.10）。本文の履歴（`document_revision`）には残さない——区分は誰に見せるかであって、内容ではないため
+- **判定はハンドラで行う**（6.4.4 の表の行）。行ごとの区分で決まるので、ルートの宣言では表せない。読む口はすべて文書の木の読み込み1か所を通るので、そこで絞る
+
+**憲章を隠すときは画面で警告する。** 隠されたロールの人のエージェントは、その規約を知らずに動くことになるためである。警告を出すのは、コンテキストパックに載る文書（掲載方法が「載せない」以外）を、あるロールから見えなくする次の2つの操作である（`GuiDesign.md` 5.9.7・5.10）。
+
+| 操作 | 警告 |
+|---|---|
+| 文書の区分を変える（Docs） | 新しい区分を見られないロールを挙げ、そのロールの人のエージェントのパックから外れると出す |
+| 表で文書の列を下げる（ロールと権限） | その区分に載る憲章の件数を挙げ、そのロールの人のエージェントのパックから外れると出す |
+
+**警告は止めない。** 隠すこと自体は正当な調整であり、確認したうえで保存できる。
+
+**再検討の条件は、区分を4つ以上にしたいプロジェクトが現れたとき。** 区分は表の列になるので、増やすと表が横に伸びる。そのときは区分をプロジェクトごとに定義する形（区分の表を持つ）を考える。
+
 ## 6.5 エージェントの認証
 
 人間ユーザーとは別系統として設計する。
@@ -992,7 +1036,7 @@ GET /api/v1/me
 | **権限** | **所有者から導く（委譲）。** 下の式を参照 |
 | トークン | `access_token(token_type='agent')`。プロジェクトスコープ必須、有効期限必須。接頭辞は `pb_agt_` |
 | 発行 | **本人が自分の設定から**（`/me/agents`。`ApiDesign.md` 4.5、`Requirements.md` 10.9.1 系統B）。**発行時に一度だけ全文表示** |
-| スコープ既定 | `project.view` `ticket.view` `ticket.create` `ticket.transition` `ticket.assign` `comment.create` `comment.edit_own` `doc.view` `agent.run` `ticket.reference.edit` `ticket.self_edit`。**語彙は権限カタログのキーそのものである**（6.4.1）。**発行時に `doc.edit`・`ticket.actual_point.edit`・`delegation.evaluate`・`ticket.plan.edit`・`tag.edit`・`sprint.manage`・`schedule_baseline.create` を追加できる**（`ApiDesign.md` 4.5.3 の許可リスト）。**追加できるのは所有者がそのプロジェクトで持つものだけ** |
+| スコープ既定 | `project.view` `ticket.view` `ticket.create` `ticket.transition` `ticket.assign` `comment.create` `comment.edit_own` `doc.view` `doc.internal.view` `doc.restricted.view` `agent.run` `ticket.reference.edit` `ticket.self_edit`。**語彙は権限カタログのキーそのものである**（6.4.1）。**発行時に `doc.edit`・`doc.internal.edit`・`doc.restricted.edit`・`ticket.actual_point.edit`・`delegation.evaluate`・`ticket.plan.edit`・`tag.edit`・`sprint.manage`・`schedule_baseline.create` を追加できる**（`ApiDesign.md` 4.5.3 の許可リスト）。**追加できるのは所有者がそのプロジェクトで持つものだけ** |
 | 禁止 | `ticket.close`、`knowledge` の直接更新、他プロジェクトへのアクセス。`doc.edit` は既定では与えず、発行時に追加できる |
 | 信頼度 | `agent.trust_level` に応じて既定スコープを段階的に拡大（`Requirements.md` 10.10.3）。**実績の供給源が構想のため、既定値のまま使わない** |
 | 失効 | 本人と管理画面から即時失効。サーキットブレーカー作動時は自動失効も選択可 |
@@ -1012,7 +1056,7 @@ GET /api/v1/me
 
 **スコープ既定は権限カタログのキーで書く**（6.4.1 の積は権限キーどうしの完全一致で取る。`ApiDesign.md` 4.4.2）。
 既定は `agent.run` / `comment.create` / `comment.edit_own` / `doc.view` / `project.view` / `ticket.assign` / `ticket.create` /
-`ticket.reference.edit` / `ticket.self_edit` / `ticket.transition` / `ticket.view` と、閲覧の `plan.view` / `analytics.view` / `activity.view`（6.4.6）の14件である。
+`ticket.reference.edit` / `ticket.self_edit` / `ticket.transition` / `ticket.view` と、閲覧の `plan.view` / `analytics.view` / `activity.view`（6.4.6）、文書の区分の `doc.internal.view` / `doc.restricted.view`（6.4.8）の16件である。
 
 **`ticket.self_edit` は既定に入れた**。`ticket.reference.edit` と同じ理由で、**起票したチケットを直すのは実装エージェントの通常の仕事**である。**`ticket.edit` は許可リストにも入れない**——9.5.2 の全項目を開けるので、**エージェントが `execution_mode` や `scope` を自分で緩められる**（`DbDesign.md` 6.13）。
 
@@ -1020,7 +1064,7 @@ GET /api/v1/me
 
 **発行の口は許可リスト（既定 ∪ 追加7件）を受ける**（`ApiDesign.md` 4.5.3）。本節の「誰に付いているかで決まる」を、発行時に表せる。**`ticket.close` は許可リストにも入れない**——本節の禁止のうち、`doc.edit` だけが「決まる」と書かれている。
 
-**追加の権限は、所有者がそのプロジェクトで持つものだけを受ける**（`ApiDesign.md` 4.5.3）。積で消えるので足しても効かないが、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。**一般メンバー配下のエージェントには PM を支援する権限を割り当てられない**——追加の7件はいずれも `pb_administrator`・`project_owner`・`project_manager` だけが持つ（`DbDesign.md` 7.3・6.36）。
+**追加の権限は、所有者がそのプロジェクトで持つものだけを受ける**（`ApiDesign.md` 4.5.3）。積で消えるので足しても効かないが、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。**一般メンバー配下のエージェントには PM を支援する権限を割り当てられない**——追加の9件のうち、文書の編集（`doc.edit`・`doc.internal.edit`）を除く7件は `pb_administrator`・`project_owner`・`project_manager` だけが持つ（`DbDesign.md` 7.3・6.36・6.39）。
 
 **PM を支援する権限は `project.edit` から切り出す。** `tag.edit`（タグの作成・変更）・`sprint.manage`（スプリントの作成・変更・開始・終了）・`schedule_baseline.create`（当初計画の版の保存）である。`project.edit` はプロジェクト設定・暦・削除まで含み、エージェントに渡せない広さを持つ。**削除（タグ・スプリント・当初計画の版）は `project.edit` のまま残す**——戻せない操作は人が行う。渡さないのは `ticket.edit`・`ticket.close`・`ticket.delete`・`comment.delete_any`・`project.edit`・`delegation.manage` である。
 
@@ -2098,6 +2142,8 @@ PB が持てる。**
 応答に明記する」と定めており、**閲覧用に絞ったトークン**（`Requirements.md` 10.9.1 の系統B）
 でも、スコープ境界と依存関係は受け取れたほうがよい。**403 で全体を落とすと、読めるはずの
 ものまで届かない。**
+
+**区分（6.4.8）で見えない文書は、黙って外す。** パックは目次の REST から載せる文書を決めるので、目次が返さない文書は載らず、「掲載しない文書」にも挙がらない。**文書の位置を決め打ちで読む箇所（価値観の全文・委任の指示書）は、`404` を「その文書が無い」と同じに扱う。** 隠したことを利用者へ知らせるのは、隠す操作をした画面の警告である（6.4.8）。
 
 ### 8.5.6 待ち受け
 
