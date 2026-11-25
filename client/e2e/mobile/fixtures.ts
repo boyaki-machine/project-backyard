@@ -46,6 +46,8 @@ export interface MockOptions {
   unread?: number
   /** 自分の設定のテーマ（既定はライト） */
   theme?: 'light' | 'dark'
+  /** プロジェクトの権限に足すもの（既定は閲覧だけ。例：`ticket.create`） */
+  projectPermissions?: string[]
 }
 
 /**
@@ -65,8 +67,8 @@ export async function mockSession(page: Page, opts: MockOptions = {}): Promise<v
         },
         permissions: opts.admin ? ['user.manage', 'auditlog.view', 'system.settings'] : [],
         projects: [
-          { key: 'demo', name: 'デモの計画', roles: ['project_member'], permissions: PROJECT_PERMS },
-          { key: 'beta', name: '別の計画', roles: ['project_member'], permissions: PROJECT_PERMS },
+          { key: 'demo', name: 'デモの計画', roles: ['project_member'], permissions: [...PROJECT_PERMS, ...(opts.projectPermissions ?? [])] },
+          { key: 'beta', name: '別の計画', roles: ['project_member'], permissions: [...PROJECT_PERMS, ...(opts.projectPermissions ?? [])] },
         ],
         expires_at: 4070908800000,
       })
