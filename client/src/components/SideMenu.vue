@@ -82,9 +82,12 @@ const pluginItems = computed(() =>
     .map((p) => ({ id: p.id, segment: p.route.segment, permission: p.route.permission, icon: p.menu.icon, label: uiText(p.menu.label) })),
 )
 
-/** 管理セクション：user.manage / auditlog.view のいずれかを持つ場合に見出しごと（4.3） */
+/** アプリケーション設定：system.settings か、書き出しだけの system.backup（4.3、5.12） */
+const showAppSettings = computed(() => auth.can('system.settings') || auth.can('system.backup'))
+
+/** 管理セクション：管理の項目のいずれかを出す場合に見出しごと（4.3） */
 const showAdmin = computed(
-  () => auth.can('user.manage') || auth.can('auditlog.view') || auth.can('system.settings'),
+  () => auth.can('user.manage') || auth.can('auditlog.view') || showAppSettings.value,
 )
 </script>
 
@@ -254,7 +257,7 @@ const showAdmin = computed(
           <span v-if="ui.narrow || !ui.menuCollapsed" class="label">{{ t('menu.main.auditLog') }}</span>
         </RouterLink>
         <RouterLink
-          v-if="auth.can('system.settings')"
+          v-if="showAppSettings"
           class="item"
           to="/admin/settings"
           :title="t('menu.main.appSettings')"

@@ -4,7 +4,8 @@ import { uiText } from '../locales/ui'
  * アプリケーション設定 `/admin/settings`（`GuiDesign.md` 5.12）。
  *
  * サーバ全体の設定を、アドミニストレータが確認・変更する。必要権限は
- * `system.settings`。設計の正本は `Design.md` 10.3（設定の3層）と
+ * `system.settings` か `system.backup`。**`system.backup` だけを持つ人には、タブを出さず
+ * バックアップの書き出しだけを出す**（5.12）。設計の正本は `Design.md` 10.3（設定の3層）と
  * `ApiDesign.md` 11章。
  *
  * **出どころの札がこの画面の中心である。** 出どころが見えないと、設定の誤りが
@@ -85,6 +86,12 @@ function sourceLabel(source: SettingSource): string {
 const pendingStore = usePendingStore()
 const auth = useAuthStore()
 
+/**
+ * 書き出しだけを出す形か（5.12）。**設定の一覧も引かない**——`GET /admin/settings` は
+ * `system.settings` が要り、引けば `403` になる。
+ */
+const exportOnly = computed(() => !auth.can('system.settings'))
+
 async function load() {
   loading.value = true
   loadError.value = null
@@ -101,7 +108,9 @@ async function load() {
     loading.value = false
   }
 }
-onMounted(load)
+onMounted(() => {
+  if (!exportOnly.value) void load()
+})
 
 /**
  * 2つの節に分ける（5.12）。**分ける軸は `restart_required`** で、利用者にとっての
@@ -284,7 +293,7 @@ function asApiError(e: unknown): ApiError {
   <div class="page">
     <PageHeader :title="$ui('アプリケーション設定')" />
 
-    <div class="tabs" role="tablist">
+    <div v-if="!exportOnly" class="tabs" role="tablist">
       <button
         type="button"
         role="tab"
@@ -319,7 +328,8 @@ function asApiError(e: unknown): ApiError {
 
     <div class="page-body">
       <div class="page-inner">
-    <TlsCertificatesTab v-if="tab === 'tls'" />
+    <DatabaseTab v-if="exportOnly" export-only />
+    <TlsCertificatesTab v-else-if="tab === 'tls'" />
     <DatabaseTab v-else-if="tab === 'database'" />
     <WorkSweepTab v-else-if="tab === 'work'" />
 
