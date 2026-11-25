@@ -562,15 +562,16 @@ type Querier interface {
 	// 使用中でも削除できる。禁止すると、要らなくなった分類を消すために
 	// 全チケットから手で外すことになる（ApiDesign.md 9.11）。
 	DeleteTag(ctx context.Context, arg DeleteTagParams) (int64, error)
-	// DeleteTicket は 9.5.3 の物理削除。
-	//
-	// **子は消えない**（ticket.parent_id が ON DELETE SET NULL）。親を失って
-	// トップレベルへ上がる。コメント・DoD・リンク・タグ付けは CASCADE で消える。
-	// **activity は残る**——entity_id は多相参照で FK を持てず、9.13.2 が
-	// 「削除されたチケットの行」を表示する前提で組まれている（9.5.3）。
-	DeleteTicket(ctx context.Context, arg DeleteTicketParams) (int64, error)
 	DeleteTicketLink(ctx context.Context, arg DeleteTicketLinkParams) (int64, error)
 	DeleteTicketReference(ctx context.Context, arg DeleteTicketReferenceParams) (int64, error)
+	// DeleteTickets は 9.5.3 の物理削除。**部分木ごと消す**（ListTicketSubtreeIDs の id）。
+	//
+	// ticket.parent_id は ON DELETE SET NULL のままで、子孫を消すのはこの文である。
+	// 1文で消すので、親が先に消えて子が一瞬トップレベルへ上がる状態は外から見えない。
+	// コメント・DoD・リンク・タグ付けは CASCADE で消える。
+	// **activity は残る**——entity_id は多相参照で FK を持てず、9.13.2 が
+	// 「削除されたチケットの行」を表示する前提で組まれている（9.5.3）。
+	DeleteTickets(ctx context.Context, arg DeleteTicketsParams) (int64, error)
 	// DeleteWebauthnChallengesForUser は本人の挑戦（＝登録の挑戦）を消す。
 	//
 	// 登録を始め直したとき（ApiDesign.md 4.7.2）と、管理者の全削除（6.10）で使う。
@@ -1847,6 +1848,14 @@ type Querier interface {
 	//
 	// kind は 'code' / 'doc' の2値しか取らないので、照合順によらず code が先に来る。
 	ListTicketReferences(ctx context.Context, ticketID string) ([]ListTicketReferencesRow, error)
+	// ListTicketSubtreeIDs は 9.5.3 で消える範囲（そのチケットと全子孫）の id を返す。
+	//
+	// **削除の前に引く。** activity は消えたチケットごとに1行書くので、消える行の
+	// id が要る。並びは id 順（根を先頭に置くのは呼ぶ側。sqlc が CTE の ORDER BY に
+	// 式を書くと解釈できない）。
+	// UNION ALL ではなく UNION を使うのは ListTickets の subtree と同じ理由で、
+	// 万一の循環でも止まるようにするためである（循環の検出はアプリ層。DbDesign.md 6.6）。
+	ListTicketSubtreeIDs(ctx context.Context, rootID string) ([]string, error)
 	// ── 開発用デモデータ（pb dev seed。DbDesign.md 7.6.4）──────────
 	// ListTicketTitlesByProject は投入の冪等判定と親の解決に使う。
 	//

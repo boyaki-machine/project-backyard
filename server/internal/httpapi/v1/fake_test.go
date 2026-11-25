@@ -1613,10 +1613,16 @@ type ticketFakeState struct {
 
 	updated    []gen.UpdateTicketParams
 	updateRows int64
-	deleted    []gen.DeleteTicketParams
+	deleted    []gen.DeleteTicketsParams
 	deleteRows int64
-	detached   []string
-	descendant bool
+	// subtree は 9.5.3 の部分木（根の id → 子孫の id。根を含まない）。無ければ根だけ
+	subtree map[string][]string
+	// workAffected は作業記録の配分先（消えるチケットの id → 配分していた相手）
+	workAffected map[string][]string
+	// effortRecalc は実績を計算し直したチケットの id（EnsureTicketEffort の呼び出し順）
+	effortRecalc []string
+	detached     []string
+	descendant   bool
 	// descendantPairs は (ancestor, candidate) ごとに答えを変えたいときだけ使う
 	// ——pb-246 の委任の木の判定は、同じ呼び出しの中で「親子の循環か」
 	// （ancestor=自分）と「委任の木に属するか」（ancestor=委任の根）を
@@ -3015,8 +3021,15 @@ func (q *fakeQuerier) UpdateTicket(_ context.Context, arg gen.UpdateTicketParams
 	return q.ticket.updateRows, nil
 }
 
-func (q *fakeQuerier) DeleteTicket(_ context.Context, arg gen.DeleteTicketParams) (int64, error) {
-	q.opLog = append(q.opLog, "DeleteTicket")
+// ListTicketSubtreeIDs は id 順で返す（実物と同じ。根を先頭に置くのは呼ぶ側）。
+func (q *fakeQuerier) ListTicketSubtreeIDs(_ context.Context, rootID string) ([]string, error) {
+	ids := append([]string{rootID}, q.ticket.subtree[rootID]...)
+	slices.Sort(ids)
+	return ids, nil
+}
+
+func (q *fakeQuerier) DeleteTickets(_ context.Context, arg gen.DeleteTicketsParams) (int64, error) {
+	q.opLog = append(q.opLog, "DeleteTickets")
 	q.ticket.deleted = append(q.ticket.deleted, arg)
 	return q.ticket.deleteRows, nil
 }
@@ -3603,11 +3616,30 @@ func (q *fakeQuerier) CountActorWorkRecords(context.Context, string) (int64, err
 
 func (q *fakeQuerier) LockWorkProject(context.Context, string) error { return nil }
 
-func (q *fakeQuerier) ListWorkDeletionAffectedTickets(context.Context, string) ([]string, error) {
+func (q *fakeQuerier) ListWorkDeletionAffectedTickets(_ context.Context, id string) ([]string, error) {
+	return q.ticket.workAffected[id], nil
+}
+
+func (q *fakeQuerier) EnsureTicketEffort(_ context.Context, id string) error {
+	q.ticket.effortRecalc = append(q.ticket.effortRecalc, id)
+	return nil
+}
+
+// 実績の計算し直し（recalculateEffort）が通る最小限。**作業記録が無い**として答える
+// ——9.5.3 の削除が、部分木の外の誰を計算し直したかは EnsureTicketEffort で見る。
+func (q *fakeQuerier) GetWorkTotals(context.Context, string) (gen.GetWorkTotalsRow, error) {
+	return gen.GetWorkTotalsRow{}, nil
+}
+
+func (q *fakeQuerier) GetWorkBase(context.Context, string) (gen.TicketWorkBase, error) {
+	return gen.TicketWorkBase{}, pgx.ErrNoRows
+}
+
+func (q *fakeQuerier) GetLiveWorkPointInputs(context.Context, string) ([]gen.GetLiveWorkPointInputsRow, error) {
 	return nil, nil
 }
 
-func (q *fakeQuerier) EnsureTicketEffort(context.Context, string) error { return nil }
+func (q *fakeQuerier) ClearTicketEffortAuto(context.Context, string) error { return nil }
 
 func (q *fakeQuerier) GetWorkPolicyDocument(context.Context, pgtype.Text) (gen.GetWorkPolicyDocumentRow, error) {
 	return gen.GetWorkPolicyDocumentRow{}, pgx.ErrNoRows

@@ -35,6 +35,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 
 import ConfirmDialog from './ConfirmDialog.vue'
+import DeleteTicketDialog from './DeleteTicketDialog.vue'
 import ActorSelect from './ActorSelect.vue'
 import type { ActorSelectOption } from './ActorSelect.vue'
 import Avatar from './Avatar.vue'
@@ -754,14 +755,36 @@ const actionItems = computed<ActionItem[]>(() => [
   },
 ])
 
-/** **子チケットの件数を出す**（6.3）。子は消えず、親を失ってトップレベルへ上がる */
-const deleteMessage = computed(() => {
+/** 配下（全子孫）の件数。`null` は数えられなかった（6.3） */
+const deleteDescendants = ref<number | null>(null)
+const countingDescendants = ref(false)
+
+/**
+ * 削除の確認を開く。**配下の件数は開くときに数える**（6.3）——削除は部分木ごと
+ * 消える（9.5.3）が、詳細の `children` は直下の子だけで孫を数えない。
+ * 9.2.1 の `parent` は自分を含む部分木を返し、`retired=true` で棚に戻ったものも数える。
+ * **子が無ければ数えない**（孫も居ない）。数えられなければ `null` のまま開き、
+ * ダイアログは件数の代わりに「配下も一緒に削除されます」と出して ID の入力を求める。
+ */
+async function openDelete(): Promise<void> {
   const t = ticket.value
-  if (t === null) return ''
-  const head = uiText("{value0}「{value1}」を削除します。元に戻せません。", { value0: fullId.value, value1: t.title })
-  if (t.children.length === 0) return head
-  return uiText("{value0}\n{value1}件の子チケットは削除されず、親のないチケットになります。", { value0: head, value1: t.children.length })
-})
+  if (t === null) return
+  confirmDelete.value = true
+  if (t.children.length === 0) {
+    deleteDescendants.value = 0
+    return
+  }
+  deleteDescendants.value = null
+  countingDescendants.value = true
+  try {
+    const list = await ticketsApi.listTickets(props.projectKey, { parent: String(t.seq), retired: 'true', per_page: 1 })
+    deleteDescendants.value = Math.max(0, list.total - 1)
+  } catch {
+    deleteDescendants.value = null
+  } finally {
+    countingDescendants.value = false
+  }
+}
 
 async function runDelete(): Promise<void> {
   const t = ticket.value
@@ -1423,7 +1446,7 @@ function onAction(key: string): void {
       openCopy()
       break
     case 'delete':
-      confirmDelete.value = true
+      void openDelete()
       break
   }
 }
@@ -2800,12 +2823,12 @@ defineExpose({
       @save="createChild"
     />
 
-    <ConfirmDialog
-      v-if="confirmDelete"
-      :title="$ui('チケットを削除しますか？')"
-      :message="deleteMessage"
-      :confirm-label="$ui('削除する')"
-      danger
+    <DeleteTicketDialog
+      v-if="confirmDelete && ticket"
+      :full-id="fullId"
+      :title="ticket.title"
+      :descendants="deleteDescendants"
+      :counting="countingDescendants"
       :busy="busy"
       @cancel="confirmDelete = false"
       @confirm="runDelete"

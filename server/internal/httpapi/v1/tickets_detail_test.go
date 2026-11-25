@@ -1014,8 +1014,8 @@ func TestDeleteTicketReturns204AndRecordsActivity(t *testing.T) {
 	if rec.Body.Len() != 0 {
 		t.Errorf("204 に本文がある: %q", rec.Body.String())
 	}
-	if len(q.ticket.deleted) != 1 || q.ticket.deleted[0].Seq != 31 {
-		t.Errorf("DeleteTicket = %v, want seq=31", q.ticket.deleted)
+	if len(q.ticket.deleted) != 1 || !slices.Equal(q.ticket.deleted[0].Ids, []string{testTicketID}) {
+		t.Errorf("DeleteTickets = %v, want [%s]（配下が無ければ自分だけ）", q.ticket.deleted, testTicketID)
 	}
 	// **activity は消さず delete を1行足す**（A-1／D-3）。
 	if len(q.ticket.activities) != 1 {
@@ -1030,6 +1030,46 @@ func TestDeleteTicketReturns204AndRecordsActivity(t *testing.T) {
 	}
 	if a.Field.Valid || a.OldValue.Valid || a.NewValue.Valid {
 		t.Errorf("削除の行に field/old/new が入っている: %+v", a)
+	}
+}
+
+// **部分木ごと消す**（9.5.3。pb-333）。根を先頭に、子孫も1件ずつ activity を書き、
+// 作業記録の実績は部分木の外に残るチケットだけを計算し直す。
+func TestDeleteTicketRemovesSubtree(t *testing.T) {
+	q := ticketDetailFake()
+	const childA, childB, grandchild, outside = "01K000000000000000000000CA", "01K000000000000000000000CB", "01K00000000000000000000GC1", "01K00000000000000000000OUT"
+	// id 順は CA < CB < GC1 < 根（testTicketID）の順とは限らない。根が先頭に来ることを見る
+	q.ticket.subtree = map[string][]string{testTicketID: {childB, grandchild, childA}}
+	q.ticket.workAffected = map[string][]string{
+		childA:     {outside, childB}, // 子の作業記録が、外のチケットと兄弟に配分していた
+		grandchild: {outside},         // 外のチケットは1回だけ計算し直す
+		childB:     {testTicketID},    // 消える根は計算し直さない
+	}
+	h, _ := ticketHandler(q)
+	rec := httptest.NewRecorder()
+	h.deleteTicket(rec, detailReq(http.MethodDelete,
+		"/api/v1/projects/demo/tickets/31", "", "31", "ticket.delete"))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204 (%s)", rec.Code, rec.Body.String())
+	}
+	sorted := []string{childA, childB, grandchild}
+	slices.Sort(sorted)
+	want := append([]string{testTicketID}, sorted...)
+	if len(q.ticket.deleted) != 1 || !slices.Equal(q.ticket.deleted[0].Ids, want) {
+		t.Fatalf("DeleteTickets = %v, want 1回で %v", q.ticket.deleted, want)
+	}
+	var got []string
+	for _, a := range q.ticket.activities {
+		if a.Action != "delete" {
+			t.Errorf("action = %q, want delete", a.Action)
+		}
+		got = append(got, a.EntityID)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("activity の entity_id = %v, want %v（消えたチケットごとに1行、根から）", got, want)
+	}
+	if !slices.Equal(q.ticket.effortRecalc, []string{outside}) {
+		t.Errorf("実績を計算し直したチケット = %v, want [%s]（部分木の外に残るものだけ）", q.ticket.effortRecalc, outside)
 	}
 }
 

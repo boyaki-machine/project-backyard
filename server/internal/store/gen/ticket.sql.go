@@ -133,23 +133,24 @@ func (q *Queries) CreateTicket(ctx context.Context, arg CreateTicketParams) erro
 	return err
 }
 
-const deleteTicket = `-- name: DeleteTicket :execrows
-DELETE FROM ticket WHERE project_id = $1 AND seq = $2
+const deleteTickets = `-- name: DeleteTickets :execrows
+DELETE FROM ticket WHERE project_id = $1 AND id = ANY($2::pg_catalog.bpchar[])
 `
 
-type DeleteTicketParams struct {
+type DeleteTicketsParams struct {
 	ProjectID string
-	Seq       int32
+	Ids       []string
 }
 
-// DeleteTicket は 9.5.3 の物理削除。
+// DeleteTickets は 9.5.3 の物理削除。**部分木ごと消す**（ListTicketSubtreeIDs の id）。
 //
-// **子は消えない**（ticket.parent_id が ON DELETE SET NULL）。親を失って
-// トップレベルへ上がる。コメント・DoD・リンク・タグ付けは CASCADE で消える。
+// ticket.parent_id は ON DELETE SET NULL のままで、子孫を消すのはこの文である。
+// 1文で消すので、親が先に消えて子が一瞬トップレベルへ上がる状態は外から見えない。
+// コメント・DoD・リンク・タグ付けは CASCADE で消える。
 // **activity は残る**——entity_id は多相参照で FK を持てず、9.13.2 が
 // 「削除されたチケットの行」を表示する前提で組まれている（9.5.3）。
-func (q *Queries) DeleteTicket(ctx context.Context, arg DeleteTicketParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteTicket, arg.ProjectID, arg.Seq)
+func (q *Queries) DeleteTickets(ctx context.Context, arg DeleteTicketsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTickets, arg.ProjectID, arg.Ids)
 	if err != nil {
 		return 0, err
 	}
@@ -772,6 +773,42 @@ SELECT id FROM ticket
 // sort_key が NULL の行も含める——振り直しはそれを埋める機会でもある。
 func (q *Queries) ListTicketIDsInSortOrder(ctx context.Context, projectID string) ([]string, error) {
 	rows, err := q.db.Query(ctx, listTicketIDsInSortOrder, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTicketSubtreeIDs = `-- name: ListTicketSubtreeIDs :many
+WITH RECURSIVE subtree AS (
+  SELECT root.id FROM ticket root WHERE root.id = $1
+  UNION
+  SELECT c.id FROM ticket c JOIN subtree s ON c.parent_id = s.id
+)
+SELECT id FROM subtree ORDER BY id
+`
+
+// ListTicketSubtreeIDs は 9.5.3 で消える範囲（そのチケットと全子孫）の id を返す。
+//
+// **削除の前に引く。** activity は消えたチケットごとに1行書くので、消える行の
+// id が要る。並びは id 順（根を先頭に置くのは呼ぶ側。sqlc が CTE の ORDER BY に
+// 式を書くと解釈できない）。
+// UNION ALL ではなく UNION を使うのは ListTickets の subtree と同じ理由で、
+// 万一の循環でも止まるようにするためである（循環の検出はアプリ層。DbDesign.md 6.6）。
+func (q *Queries) ListTicketSubtreeIDs(ctx context.Context, rootID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listTicketSubtreeIDs, rootID)
 	if err != nil {
 		return nil, err
 	}

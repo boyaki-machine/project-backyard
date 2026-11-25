@@ -28,7 +28,7 @@ import (
 //   - IsTicketDescendant の再帰CTEが孫まで届くこと
 //   - **タグの付け外しで updated_at が動くこと**（トリガは DB にしかない）
 //   - closed_at が category='done' の遷移でだけ立ち、戻すと NULL へ帰ること
-//   - **子が ON DELETE SET NULL で残ること**（FK の挙動は DB のもの）
+//   - **削除が部分木ごと消え、外のチケットは残ること**（再帰 CTE と ANY の配列は DB でしか通らない）
 //   - activity と comment が業務トランザクションと同時に確定すること
 //
 // PB_TEST_DATABASE_URL が無ければスキップする。実行は `make test-db`
@@ -711,34 +711,55 @@ func TestTicketDetailIntegration(t *testing.T) {
 	})
 
 	// ── 9.5.3 DELETE ────────────────────────────────────────
-	t.Run("削除しても子とactivityは残る", func(t *testing.T) {
+	t.Run("削除は部分木ごと消え、activityは1件ずつ残る", func(t *testing.T) {
 		parent := createTicketIT(t, r, session, base, `{"type":"epic","title":"消される親"}`)
 		parentSeq := int(parent["seq"].(float64))
-		parentID := parent["id"].(string)
 		child := createTicketIT(t, r, session, base,
-			fmt.Sprintf(`{"type":"task","title":"残る子","parent_seq":%d}`, parentSeq))
+			fmt.Sprintf(`{"type":"task","title":"一緒に消える子","parent_seq":%d}`, parentSeq))
 		childSeq := int(child["seq"].(float64))
+		grandchild := createTicketIT(t, r, session, base,
+			fmt.Sprintf(`{"type":"task","title":"一緒に消える孫","parent_seq":%d}`, childSeq))
+		grandchildSeq := int(grandchild["seq"].(float64))
+		// 部分木の外（兄弟の木）は残る
+		other := createTicketIT(t, r, session, base, `{"type":"task","title":"残る別の木"}`)
+		otherSeq := int(other["seq"].(float64))
+
+		// 画面が確認ダイアログで数える方法（GuiDesign.md 6.3）：自分を含めて3件
+		cnt := getWithCookie(r, fmt.Sprintf("%s/tickets?parent=%d&retired=true&per_page=1", base, parentSeq), session)
+		if cnt.Code != http.StatusOK {
+			t.Fatalf("部分木の件数の status = %d（body=%s）", cnt.Code, cnt.Body.String())
+		}
+		if total := viewOf(t, cnt)["total"]; total != float64(3) {
+			t.Errorf("部分木の total = %v, want 3（親・子・孫）", total)
+		}
 
 		out := deleteWithCookie(r, fmt.Sprintf("%s/tickets/%d", base, parentSeq), session)
 		if out.Code != http.StatusNoContent {
 			t.Fatalf("削除の status = %d, want 204（body=%s）", out.Code, out.Body.String())
 		}
 
-		// 親は消えた。
-		if got := getWithCookie(r, fmt.Sprintf("%s/tickets/%d", base, parentSeq), session); got.Code != http.StatusNotFound {
-			t.Errorf("削除後の GET status = %d, want 404", got.Code)
+		// 親・子・孫が消えた。
+		for _, s := range []int{parentSeq, childSeq, grandchildSeq} {
+			if got := getWithCookie(r, fmt.Sprintf("%s/tickets/%d", base, s), session); got.Code != http.StatusNotFound {
+				t.Errorf("削除後の #%d の GET status = %d, want 404", s, got.Code)
+			}
 		}
-		// **子は残り、親を失ってトップレベルへ上がる**（ON DELETE SET NULL）。
-		gotChild := getTicketIT(t, r, session, base, childSeq)
-		if gotChild["parent_seq"] != nil {
-			t.Errorf("子の parent_seq = %v, want null", gotChild["parent_seq"])
+		// 部分木の外は残る。
+		if got := getWithCookie(r, fmt.Sprintf("%s/tickets/%d", base, otherSeq), session); got.Code != http.StatusOK {
+			t.Errorf("部分木の外の #%d の GET status = %d, want 200", otherSeq, got.Code)
 		}
-		// **activity は消えず、delete の行が足される**（9.5.3）。
-		if rows := activityRows(t, pool, parentID, "create"); len(rows) != 1 {
-			t.Errorf("create の activity = %d件, want 1（消してはならない）", len(rows))
+		// **activity は消えず、消えたチケットごとに delete の行が足される**（9.5.3）。
+		for _, tk := range []map[string]any{parent, child, grandchild} {
+			id := tk["id"].(string)
+			if rows := activityRows(t, pool, id, "create"); len(rows) != 1 {
+				t.Errorf("%s の create の activity = %d件, want 1（消してはならない）", tk["title"], len(rows))
+			}
+			if rows := activityRows(t, pool, id, "delete"); len(rows) != 1 {
+				t.Errorf("%s の delete の activity = %d件, want 1", tk["title"], len(rows))
+			}
 		}
-		if rows := activityRows(t, pool, parentID, "delete"); len(rows) != 1 {
-			t.Errorf("delete の activity = %d件, want 1", len(rows))
+		if rows := activityRows(t, pool, other["id"].(string), "delete"); len(rows) != 0 {
+			t.Errorf("部分木の外の delete の activity = %d件, want 0", len(rows))
 		}
 
 		// 二重削除は 404。
