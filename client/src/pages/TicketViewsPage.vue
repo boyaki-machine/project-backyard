@@ -21,10 +21,14 @@ import { computed, defineAsyncComponent } from 'vue'
 import type { Component } from 'vue'
 import { useRoute } from 'vue-router'
 
+import { useUiStore } from '../stores/ui'
+
 import { ticketViewOf } from '../lib/ticketViews'
 import { viewPlugins } from '../plugins/registry'
 
 const BacklogPage = defineAsyncComponent(() => import('./BacklogPage.vue'))
+// モバイル表示のバックログ（`GuiDesign.md` 2.7.5）。URL・API は PC と同じで、出し方だけを変える
+const MobileBacklogPage = defineAsyncComponent(() => import('./MobileBacklogPage.vue'))
 const GanttPage = defineAsyncComponent(() => import('./GanttPage.vue'))
 const SearchPage = defineAsyncComponent(() => import('./SearchPage.vue'))
 const pluginPages = new Map<string, Component>(
@@ -32,6 +36,7 @@ const pluginPages = new Map<string, Component>(
 )
 
 const route = useRoute()
+const ui = useUiStore()
 
 /** どの一覧を出すか（判定の正本は `lib/ticketViews.ts`）。ガント・プラグインの詳細は `from` で本体の上に浮かせて開く */
 const view = computed(() => ticketViewOf(route.path, route.query.from))
@@ -42,5 +47,6 @@ const pluginPage = computed(() => pluginPages.get(view.value) ?? null)
   <SearchPage v-if="view === 'search'" />
   <GanttPage v-else-if="view === 'gantt'" />
   <component :is="pluginPage" v-else-if="pluginPage" :key="view" />
+  <MobileBacklogPage v-else-if="ui.mobile" />
   <BacklogPage v-else />
 </template>
