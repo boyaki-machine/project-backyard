@@ -1,0 +1,1596 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PB モバイル デザインモック</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* 配置：上に操作バー、左に端末の枠（縮尺して収める）、右に設計の要点と画面一覧。
+   配色は PB の tokens.css（GuiDesign.md 8.5）をそのまま写す。外側はビューアのテーマ、端末の中はモック内の切替に従う。 */
+:root { --pb-hue: 245; --pb-c: 1; --bezel: oklch(0.21 0.01 245); --bezel-edge: oklch(0.36 0.01 245); }
+:root, .pb-light {
+  --pb-1: oklch(0.990 calc(0.004 * var(--pb-c)) var(--pb-hue));
+  --pb-2: oklch(0.975 calc(0.007 * var(--pb-c)) var(--pb-hue));
+  --pb-3: oklch(0.950 calc(0.011 * var(--pb-c)) var(--pb-hue));
+  --pb-4: oklch(0.922 calc(0.015 * var(--pb-c)) var(--pb-hue));
+  --pb-5: oklch(0.893 calc(0.019 * var(--pb-c)) var(--pb-hue));
+  --pb-6: oklch(0.858 calc(0.023 * var(--pb-c)) var(--pb-hue));
+  --pb-7: oklch(0.812 calc(0.029 * var(--pb-c)) var(--pb-hue));
+  --pb-8: oklch(0.740 calc(0.042 * var(--pb-c)) var(--pb-hue));
+  --pb-9: oklch(0.550 calc(0.115 * var(--pb-c)) var(--pb-hue));
+  --pb-10: oklch(0.500 calc(0.118 * var(--pb-c)) var(--pb-hue));
+  --pb-11: oklch(0.500 calc(0.080 * var(--pb-c)) var(--pb-hue));
+  --pb-12: oklch(0.245 calc(0.038 * var(--pb-c)) var(--pb-hue));
+  --pb-on-accent: oklch(0.99 0.004 var(--pb-hue));
+  --pb-danger: oklch(0.555 0.155 25); --pb-danger-text: oklch(0.470 0.130 25); --pb-danger-bg: oklch(0.960 0.022 25); --pb-danger-border: oklch(0.870 0.045 25);
+  --pb-warning: oklch(0.865 0.165 92); --pb-warning-text: oklch(0.480 0.098 92); --pb-warning-bg: oklch(0.968 0.038 92); --pb-warning-border: oklch(0.880 0.085 92);
+  --pb-ai: oklch(0.555 0.155 300); --pb-ai-text: oklch(0.470 0.130 300); --pb-ai-bg: oklch(0.960 0.022 300); --pb-ai-border: oklch(0.870 0.045 300);
+  --pb-epic-0: #b66c02; --pb-epic-1: #3b4fa5; --pb-epic-2: #07bde5; --pb-epic-3: #97ba4f; --pb-epic-4: #902e5c;
+  --tl-done: oklch(0.93 0.05 150); --tl-done-b: oklch(0.80 0.08 150);
+  --g-sat: oklch(0.60 0.11 250 / .07); --g-sun: oklch(0.60 0.13 20 / .065); --g-wkend: oklch(0.55 0.006 245 / .075);
+  --tl-prog-bg: oklch(0.87 0.065 235); --tl-prog-line: oklch(0.55 0.14 240); --tl-late-bg: oklch(0.89 0.085 70); --tl-late-line: oklch(0.68 0.17 52);
+  --tl-done-bg: oklch(0.93 0.03 165); --tl-done-line: oklch(0.70 0.06 165); --tl-on: oklch(0.99 0.004 245);
+  --scrim: oklch(0.2 0.02 245 / 0.32);
+  --pb-shadow-1: 0 1px 2px oklch(0.245 0.038 var(--pb-hue) / 0.06);
+  --pb-shadow-2: 0 6px 18px oklch(0.245 0.038 var(--pb-hue) / 0.16);
+}
+:root, .pb-light, .pb-dark {
+  --pb-bg: var(--pb-1); --pb-surface: var(--pb-2); --pb-elevated: var(--pb-3); --pb-hover: var(--pb-4); --pb-active: var(--pb-5);
+  --pb-line: var(--pb-6); --pb-border: var(--pb-7); --pb-focus: var(--pb-8); --pb-accent: var(--pb-9); --pb-accent-hover: var(--pb-10);
+  --pb-text-muted: var(--pb-11); --pb-text: var(--pb-12);
+  --glass: color-mix(in oklch, var(--pb-1) 84%, transparent);
+  --g-grid: color-mix(in srgb, var(--pb-6) 55%, transparent);
+  --tl-sub-bg: color-mix(in srgb, var(--pb-11) 8%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --pb-1: oklch(0.170 0.012 245); --pb-2: oklch(0.200 0.016 245); --pb-3: oklch(0.240 0.022 245); --pb-4: oklch(0.272 0.027 245);
+    --pb-5: oklch(0.300 0.031 245); --pb-6: oklch(0.340 0.035 245); --pb-7: oklch(0.400 0.042 245); --pb-8: oklch(0.480 0.052 245);
+    --pb-9: oklch(0.640 0.115 245); --pb-10: oklch(0.700 0.108 245); --pb-11: oklch(0.740 0.070 245); --pb-12: oklch(0.950 0.018 245);
+    --pb-on-accent: oklch(0.17 0.012 245);
+    --pb-danger-text: oklch(0.760 0.110 25); --pb-danger-bg: oklch(0.255 0.035 25); --pb-danger-border: oklch(0.380 0.060 25);
+    --pb-warning-text: oklch(0.790 0.115 92); --pb-warning-bg: oklch(0.265 0.042 92); --pb-warning-border: oklch(0.400 0.070 92);
+    --pb-ai-text: oklch(0.760 0.110 300); --pb-ai-bg: oklch(0.255 0.035 300); --pb-ai-border: oklch(0.380 0.060 300);
+    --tl-done: oklch(0.30 0.05 150); --tl-done-b: oklch(0.45 0.07 150);
+    --g-sat: oklch(0.62 0.12 250 / .085); --g-sun: oklch(0.62 0.13 20 / .08); --g-wkend: oklch(0.72 0.006 245 / .07); --tl-prog-bg: oklch(0.37 0.08 238); --tl-prog-line: oklch(0.72 0.13 235); --tl-late-bg: oklch(0.40 0.09 58); --tl-late-line: oklch(0.79 0.15 62); --tl-done-bg: oklch(0.29 0.03 165); --tl-done-line: oklch(0.50 0.06 165); --tl-on: oklch(0.17 0.012 245);
+    --scrim: oklch(0.05 0.01 245 / 0.55);
+  }
+}
+:root[data-theme="dark"], .pb-dark {
+  color-scheme: dark;
+  --pb-1: oklch(0.170 calc(0.012 * var(--pb-c)) var(--pb-hue)); --pb-2: oklch(0.200 calc(0.016 * var(--pb-c)) var(--pb-hue));
+  --pb-3: oklch(0.240 calc(0.022 * var(--pb-c)) var(--pb-hue)); --pb-4: oklch(0.272 calc(0.027 * var(--pb-c)) var(--pb-hue));
+  --pb-5: oklch(0.300 calc(0.031 * var(--pb-c)) var(--pb-hue)); --pb-6: oklch(0.340 calc(0.035 * var(--pb-c)) var(--pb-hue));
+  --pb-7: oklch(0.400 calc(0.042 * var(--pb-c)) var(--pb-hue)); --pb-8: oklch(0.480 calc(0.052 * var(--pb-c)) var(--pb-hue));
+  --pb-9: oklch(0.640 calc(0.115 * var(--pb-c)) var(--pb-hue)); --pb-10: oklch(0.700 calc(0.108 * var(--pb-c)) var(--pb-hue));
+  --pb-11: oklch(0.740 calc(0.070 * var(--pb-c)) var(--pb-hue)); --pb-12: oklch(0.950 calc(0.018 * var(--pb-c)) var(--pb-hue));
+  --pb-on-accent: oklch(0.17 0.012 var(--pb-hue));
+  --pb-danger-text: oklch(0.760 0.110 25); --pb-danger-bg: oklch(0.255 0.035 25); --pb-danger-border: oklch(0.380 0.060 25);
+  --pb-warning-text: oklch(0.790 0.115 92); --pb-warning-bg: oklch(0.265 0.042 92); --pb-warning-border: oklch(0.400 0.070 92);
+  --pb-ai-text: oklch(0.760 0.110 300); --pb-ai-bg: oklch(0.255 0.035 300); --pb-ai-border: oklch(0.380 0.060 300);
+  --pb-epic-0: #d68729; --pb-epic-1: #526ac3; --pb-epic-2: #57daff; --pb-epic-3: #b3d76d; --pb-epic-4: #ae4976;
+  --tl-done: oklch(0.30 0.05 150); --tl-done-b: oklch(0.45 0.07 150);
+  --g-sat: oklch(0.62 0.12 250 / .085); --g-sun: oklch(0.62 0.13 20 / .08); --g-wkend: oklch(0.72 0.006 245 / .07); --tl-prog-bg: oklch(0.37 0.08 238); --tl-prog-line: oklch(0.72 0.13 235); --tl-late-bg: oklch(0.40 0.09 58); --tl-late-line: oklch(0.79 0.15 62); --tl-done-bg: oklch(0.29 0.03 165); --tl-done-line: oklch(0.50 0.06 165); --tl-on: oklch(0.17 0.012 245);
+  --scrim: oklch(0.05 0.01 245 / 0.55);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--pb-bg); color: var(--pb-text);
+  font-family: system-ui, -apple-system, 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', Meiryo, sans-serif;
+  font-size: 14px; line-height: 1.7; -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:focus-visible { outline: 2px solid var(--pb-focus); outline-offset: 2px; }
+h1, h2, h3, p { margin: 0; }
+
+/* ── 外側（モックの台紙） ── */
+.mock-head {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px;
+  padding-block: 18px 14px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  border-bottom: 1px solid var(--pb-line);
+}
+.mock-head h1 { font-size: 18px; font-weight: 700; text-wrap: balance; }
+.mock-head p { color: var(--pb-text-muted); font-size: 13px; max-width: 60ch; }
+.ctrls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.ctrls label { font-size: 12px; color: var(--pb-text-muted); letter-spacing: .04em; }
+.seg { display: inline-flex; border: 1px solid var(--pb-border); border-radius: 8px; padding: 2px; background: var(--pb-surface); flex-wrap: wrap; }
+.seg button { border: 0; background: none; padding: 3px 10px; border-radius: 6px; min-height: 30px; font-size: 13px; color: var(--pb-text-muted); }
+.seg button[aria-pressed="true"] { background: var(--pb-bg); color: var(--pb-text); font-weight: 650; box-shadow: var(--pb-shadow-1); }
+.btn-plain { border: 1px solid var(--pb-border); background: var(--pb-surface); border-radius: 8px; min-height: 34px; padding: 0 12px; font-size: 13px; font-weight: 600; }
+.mock-main {
+  display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start;
+  padding-block: 20px 40px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+@media (max-width: 960px) { .mock-main { grid-template-columns: minmax(0, 1fr); } }
+.stage { min-width: 0; display: flex; justify-content: center; }
+.frame-box { position: relative; flex: none; }
+.frame { position: absolute; top: 0; left: 0; transform-origin: 0 0; padding: 12px; background: var(--bezel); box-shadow: 0 0 0 1.5px var(--bezel-edge), 0 24px 60px oklch(0.2 0.02 245 / .25); }
+.aside { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.note-card { border: 1px solid var(--pb-line); border-radius: 10px; background: var(--pb-surface); padding: 14px 16px; }
+.note-card h2 { font-size: 13px; font-weight: 700; letter-spacing: .04em; color: var(--pb-text-muted); margin-bottom: 6px; }
+.note-card h3 { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+.note-card ul { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 1.6; }
+.note-card details summary { cursor: pointer; font-weight: 650; font-size: 13.5px; }
+.idx { display: flex; flex-wrap: wrap; gap: 6px; }
+.idx button { border: 1px solid var(--pb-border); background: var(--pb-bg); border-radius: 14px; min-height: 30px; padding: 0 11px; font-size: 12.5px; }
+.idx button[aria-current="true"] { background: var(--pb-text); color: var(--pb-bg); border-color: var(--pb-text); }
+.sample { font-size: 12px; color: var(--pb-text-muted); }
+
+/* ── 端末の画面 ── */
+.screen {
+  position: relative; overflow: hidden; display: flex; flex-direction: column;
+  background: var(--pb-bg); color: var(--pb-text); font-size: 15px; line-height: 1.55;
+  -webkit-tap-highlight-color: transparent;
+}
+.sbar { flex: none; height: var(--top); display: flex; align-items: flex-end; justify-content: space-between; padding: 0 30px 7px; font-size: 14px; font-weight: 650; position: relative; z-index: 5; background: var(--glass); }
+.sbar .icons { display: flex; gap: 5px; align-items: center; }
+.cam-island { position: absolute; top: 11px; left: 50%; width: 124px; height: 36px; margin-left: -62px; border-radius: 20px; background: #000; }
+.cam-hole { position: absolute; top: 12px; left: 50%; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: #000; }
+.homebar { position: absolute; bottom: 8px; left: 50%; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: var(--pb-text); opacity: .85; z-index: 40; pointer-events: none; }
+.pixel .homebar { width: 108px; margin-left: -54px; height: 4px; }
+.app { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.app.tl { flex-direction: row; }
+.main { flex: 1; min-height: 0; min-width: 0; display: flex; }
+.pane { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.pane.list-pane { flex: 0 0 390px; border-right: 1px solid var(--pb-line); }
+.topbar { flex: none; height: 50px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 6px; background: var(--glass); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-bottom: 1px solid transparent; z-index: 3; }
+.pane.scrolled .topbar, .pane.nolarge .topbar { border-bottom-color: var(--pb-line); }
+.topbar .t { font-weight: 680; font-size: 16px; opacity: 0; transition: opacity .15s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60vw; }
+.pane.scrolled .topbar .t, .pane.nolarge .topbar .t { opacity: 1; }
+.tb-l, .tb-r { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.tb-r { justify-content: flex-end; }
+.ib { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 44px; height: 44px; border: 0; background: none; color: var(--pb-accent); border-radius: 12px; padding: 0 8px; font-size: 15px; font-weight: 550; white-space: nowrap; }
+.ib:active { background: var(--pb-hover); }
+.ib.back { padding-left: 2px; max-width: 150px; overflow: hidden; }
+.ib.back span { overflow: hidden; text-overflow: ellipsis; }
+.proj-chip { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 6px; margin-left: 6px; border-radius: 17px; border: 1px solid var(--pb-line); background: var(--pb-surface); font-size: 13.5px; font-weight: 650; }
+.proj-chip .pk { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; background: var(--pb-accent); color: var(--pb-on-accent); font-size: 11px; font-weight: 800; }
+.content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 28px; scrollbar-width: thin; }
+.app.tl .content { padding-bottom: calc(28px + var(--bottom)); }
+.large { font-size: 30px; font-weight: 760; letter-spacing: -.01em; line-height: 1.2; margin: 2px 0 14px; }
+.pane.nolarge .large { display: none; }
+.tabbar { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); padding: 0 6px var(--bottom); border-top: 1px solid var(--pb-line); background: var(--glass); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); z-index: 4; }
+.tab { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 0 5px; border: 0; background: none; color: var(--pb-text-muted); font-size: 10.5px; font-weight: 550; min-height: 50px; }
+.tab[aria-current="page"] { color: var(--pb-accent); font-weight: 700; }
+.tab[aria-current="page"]::before { content: ""; position: absolute; top: 4px; width: 48px; height: 30px; border-radius: 15px; background: var(--pb-elevated); z-index: -1; }
+.tab { z-index: 0; }
+.cnt { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--pb-danger); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 18px; text-align: center; }
+.app.tablet-p .tabbar { grid-template-columns: repeat(5, 120px); justify-content: center; }
+
+/* レール（iPad 横） */
+.rail { flex: 0 0 236px; display: flex; flex-direction: column; background: var(--pb-surface); border-right: 1px solid var(--pb-line); padding: 8px 10px calc(10px + var(--bottom)); overflow-y: auto; }
+.rail .proj-chip { margin: 4px 0 10px; height: 40px; width: 100%; border-radius: 12px; justify-content: flex-start; }
+.rail .proj-chip .chev { margin-left: auto; color: var(--pb-text-muted); }
+.ri { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; background: none; border-radius: 12px; font-size: 15px; text-align: left; color: var(--pb-text); position: relative; }
+.ri svg { color: var(--pb-text-muted); flex: none; }
+.ri[aria-current="page"] { background: var(--pb-active); font-weight: 700; }
+.ri[aria-current="page"] svg { color: var(--pb-accent); }
+.ri .n { margin-left: auto; font-size: 12px; color: var(--pb-text-muted); }
+.ri .cnt { position: static; margin-left: auto; }
+.rail-sec { font-size: 11.5px; color: var(--pb-text-muted); letter-spacing: .06em; margin: 14px 12px 4px; }
+.rail .grow { flex: 1; }
+
+/* 部品 */
+.list { display: flex; flex-direction: column; gap: 8px; }
+.app.tablet-p .list.cards:not(.one) { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.app.tablet-p .list.one .card { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; align-items: center; padding: 10px 16px 10px 20px; }
+.app.tablet-p .list.one .r-top { grid-column: 1; grid-row: 1; }
+.app.tablet-p .list.one .r-title { grid-column: 1; grid-row: 2; margin: 0; }
+.app.tablet-p .list.one .r-meta { grid-column: 2; grid-row: 1 / 3; justify-content: flex-end; flex-wrap: nowrap; }
+.app.tablet-p .list.one { gap: 6px; }
+.field.compact { height: 40px; margin-bottom: 0; }
+.field .clear { border: 0; background: none; color: var(--pb-text-muted); width: 32px; height: 32px; display: grid; place-items: center; border-radius: 16px; }
+.swipe { position: relative; border-radius: 14px; overflow: hidden; background: var(--pb-active); }
+.swipe-actions { position: absolute; top: 0; right: 0; bottom: 0; display: flex; }
+.swipe-actions button { width: 72px; border: 0; font-size: 13px; font-weight: 700; color: var(--pb-on-accent); background: var(--pb-accent); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.swipe-actions button + button { background: var(--pb-text-muted); }
+.card { position: relative; display: block; width: 100%; text-align: left; background: var(--pb-surface); border: 1px solid var(--pb-line); border-radius: 14px; padding: 11px 14px 12px 17px; transition: transform .22s cubic-bezier(.2,.8,.2,1); touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.card:active { background: var(--pb-elevated); }
+.card[data-epic]::before { content: ""; position: absolute; left: 6px; top: 12px; bottom: 12px; width: 3px; border-radius: 2px; background: var(--epic); }
+.card.sel { border-color: var(--pb-accent); box-shadow: 0 0 0 1px var(--pb-accent) inset; }
+.r-top { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--pb-text-muted); }
+.r-top code { font-size: 12px; }
+.r-top .over { color: var(--pb-danger-text); font-weight: 650; }
+.r-top .prio { letter-spacing: -2px; }
+.r-top .handle { margin-left: auto; font-size: 18px; letter-spacing: 0; color: var(--pb-text-muted); }
+.r-title { font-weight: 620; margin: 2px 0 8px; line-height: 1.45; }
+.card.done .r-title { color: var(--pb-text-muted); font-weight: 500; }
+.r-meta { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; font-size: 13px; }
+.badge { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 12px; font-size: 12.5px; font-weight: 650; white-space: nowrap; border: 1px solid transparent; }
+.badge i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.st-todo { border-color: var(--pb-border); color: var(--pb-text-muted); }
+.st-todo i { border: 1.5px solid currentColor; }
+.st-in_progress { background: var(--pb-active); color: var(--pb-text); }
+.st-in_progress i { background: var(--pb-accent); }
+.st-review { background: var(--pb-hover); color: var(--pb-text); }
+.st-review i { border: 2px solid var(--pb-accent); }
+.st-done { color: var(--pb-text-muted); padding-left: 2px; }
+.st-done i { display: none; }
+.st-done::before { content: "✓"; }
+.who { display: inline-flex; align-items: center; gap: 5px; color: var(--pb-text-muted); }
+.av { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--pb-active); color: var(--pb-text); font-size: 11px; font-weight: 750; flex: none; }
+.av.lg { width: 40px; height: 40px; font-size: 16px; }
+.ai { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 11px; border: 1px dashed var(--pb-ai-border); background: var(--pb-ai-bg); color: var(--pb-ai-text); font-size: 12px; font-weight: 650; white-space: nowrap; }
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--pb-elevated); font-size: 12px; color: var(--pb-text-muted); }
+.fab { position: absolute; right: 16px; bottom: 16px; width: 58px; height: 58px; border-radius: 19px; border: 0; background: var(--pb-accent); color: var(--pb-on-accent); display: grid; place-items: center; box-shadow: var(--pb-shadow-2); z-index: 3; }
+.app.tl .fab { bottom: calc(16px + var(--bottom)); }
+.fab:active { transform: scale(.96); }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 16px 12px; margin: 0 -16px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--pb-border); background: var(--pb-bg); font-size: 13.5px; font-weight: 550; }
+.chip[aria-pressed="true"] { background: var(--pb-text); color: var(--pb-bg); border-color: var(--pb-text); }
+.chip .k { font-size: 11px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--pb-accent); color: var(--pb-on-accent); display: grid; place-items: center; padding: 0 4px; }
+.mseg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--pb-elevated); border-radius: 11px; padding: 3px; gap: 2px; }
+.mseg button { height: 34px; border: 0; border-radius: 8px; background: none; font-size: 14px; font-weight: 620; color: var(--pb-text-muted); white-space: nowrap; padding: 0 8px; }
+.mseg button[aria-pressed="true"] { background: var(--pb-bg); color: var(--pb-text); box-shadow: var(--pb-shadow-1); }
+.mseg.scroll { grid-auto-columns: max-content; overflow-x: auto; }
+.toolbar { display: flex; flex-direction: column; gap: 10px; margin-bottom: 4px; }
+.gh { display: flex; align-items: baseline; justify-content: space-between; font-size: 12.5px; color: var(--pb-text-muted); letter-spacing: .04em; font-weight: 650; margin: 20px 4px 8px; }
+.gh:first-child { margin-top: 4px; }
+.gh .epic-dot { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.group { background: var(--pb-surface); border: 1px solid var(--pb-line); border-radius: 14px; overflow: hidden; }
+.gi { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 14px; border: 0; border-top: 1px solid var(--pb-line); background: none; text-align: left; font-size: 15px; color: var(--pb-text); }
+.gi:first-child { border-top: 0; }
+button.gi:active { background: var(--pb-hover); }
+.gi > svg:first-child { color: var(--pb-text-muted); flex: none; }
+.gi .lab { flex: 1; min-width: 0; }
+.gi .lab small { display: block; color: var(--pb-text-muted); font-size: 12.5px; }
+.gi .v { color: var(--pb-text-muted); font-size: 14px; display: inline-flex; align-items: center; gap: 6px; text-align: right; }
+.gi .chev { color: var(--pb-text-muted); flex: none; }
+.gi.danger { color: var(--pb-danger-text); justify-content: center; font-weight: 650; }
+.gi select { border: 0; background: none; color: var(--pb-accent); font-size: 15px; font-weight: 600; text-align: right; }
+.gi.warn { background: var(--pb-warning-bg); }
+.foot { font-size: 12.5px; color: var(--pb-text-muted); margin: 8px 6px 0; }
+.empty { display: grid; place-items: center; text-align: center; height: 100%; color: var(--pb-text-muted); padding: 24px; }
+.empty b { display: block; color: var(--pb-text); font-size: 17px; margin-bottom: 4px; }
+
+/* ダッシュボード */
+.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.app:not(.phone) .kpis { grid-template-columns: repeat(4, 1fr); }
+.kpi { border: 1px solid var(--pb-line); background: var(--pb-surface); border-radius: 16px; padding: 12px 14px; text-align: left; display: flex; flex-direction: column; gap: 2px; }
+.kpi .n { font-size: 30px; font-weight: 760; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.kpi .l { font-size: 13px; color: var(--pb-text-muted); display: flex; align-items: center; gap: 6px; }
+.kpi.hot { background: var(--pb-active); border-color: transparent; }
+.spark { width: 100%; height: 92px; display: block; }
+
+/* 詳細 */
+.d-title { font-size: 21px; font-weight: 720; line-height: 1.35; margin: 4px 0 12px; text-wrap: pretty; }
+.status-row { display: flex; gap: 8px; margin-bottom: 14px; }
+.status-btn { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 48px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--pb-border); background: var(--pb-surface); font-size: 16px; font-weight: 700; }
+.status-btn .badge { font-size: 14px; height: 28px; }
+.next-btn { flex: none; height: 48px; padding: 0 16px; border-radius: 14px; border: 0; background: var(--pb-accent); color: var(--pb-on-accent); font-size: 15px; font-weight: 700; }
+.md { font-size: 15px; line-height: 1.75; }
+.md h4 { font-size: 16px; margin: 14px 0 4px; }
+.md p { margin: 0 0 8px; }
+.md ul { margin: 0 0 8px; padding-left: 1.2em; }
+.dod { display: flex; align-items: flex-start; gap: 12px; width: 100%; min-height: 48px; padding: 12px 14px; border: 0; border-top: 1px solid var(--pb-line); background: none; text-align: left; font-size: 15px; }
+.dod:first-child { border-top: 0; }
+.dod .box { flex: none; width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--pb-border); display: grid; place-items: center; margin-top: 1px; color: var(--pb-on-accent); font-size: 13px; }
+.dod.on .box { background: var(--pb-accent); border-color: var(--pb-accent); }
+.dod.on span:last-child { color: var(--pb-text-muted); text-decoration: line-through; }
+.cmt { display: flex; gap: 10px; padding: 10px 2px; }
+.cmt .bub { flex: 1; min-width: 0; }
+.cmt .h { font-size: 12.5px; color: var(--pb-text-muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cmt .h b { color: var(--pb-text); font-size: 13.5px; }
+.cmt .b { background: var(--pb-surface); border: 1px solid var(--pb-line); border-radius: 4px 14px 14px 14px; padding: 8px 12px; margin-top: 4px; font-size: 14.5px; }
+.cmt.agent .b { border: 1px dashed var(--pb-ai-border); background: var(--pb-ai-bg); }
+.composer { flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 8px 12px calc(8px + var(--bottom)); border-top: 1px solid var(--pb-line); background: var(--glass); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+.app.tl .composer, .pane.in-split .composer { padding-bottom: calc(8px + var(--bottom)); }
+.composer textarea { flex: 1; min-height: 42px; max-height: 120px; resize: none; border: 1px solid var(--pb-border); border-radius: 21px; background: var(--pb-bg); padding: 9px 16px; font-size: 16px; line-height: 1.4; outline: none; }
+.composer textarea:focus { border-color: var(--pb-accent); }
+.send { flex: none; width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--pb-accent); color: var(--pb-on-accent); display: grid; place-items: center; }
+
+/* 検索 */
+.field { display: flex; align-items: center; gap: 8px; height: 44px; border-radius: 12px; background: var(--pb-elevated); padding: 0 12px; margin-bottom: 12px; color: var(--pb-text-muted); }
+.field input { flex: 1; min-width: 0; border: 0; background: none; font-size: 16px; outline: none; color: var(--pb-text); }
+.sticky-top { position: sticky; top: 0; z-index: 2; background: var(--pb-bg); padding-top: 2px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
+.count { font-size: 12.5px; color: var(--pb-text-muted); margin: 0 4px 8px; }
+
+/* 通知 */
+.nt { display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 12px 14px; border: 0; border-top: 1px solid var(--pb-line); background: none; text-align: left; font-size: 14.5px; }
+.nt:first-child { border-top: 0; }
+.nt .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--pb-accent); margin-top: 8px; }
+.nt.read .dot { background: transparent; }
+.nt.read .tx { color: var(--pb-text-muted); }
+.nt .tx { flex: 1; min-width: 0; }
+.nt time { display: block; font-size: 12px; color: var(--pb-text-muted); font-variant-numeric: tabular-nums; }
+
+/* ガント */
+.gantt { margin: 0 -16px; border-top: 1px solid var(--pb-line); }
+.gscroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.gin { position: relative; }
+.grow { display: flex; height: 50px; border-bottom: 1px solid var(--pb-line); }
+.grow.ghead { height: 30px; font-size: 11.5px; color: var(--pb-text-muted); }
+.gname { position: sticky; left: 0; z-index: 2; flex: 0 0 118px; padding: 6px 8px 6px 16px; background: var(--pb-bg); border-right: 1px solid var(--pb-line); display: flex; flex-direction: column; justify-content: center; line-height: 1.25; overflow: hidden; }
+.gname code { font-size: 11px; color: var(--pb-text-muted); }
+.gname span { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gtrack { position: relative; flex: 1; }
+.glab { position: absolute; top: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.glab.we { color: var(--pb-text-muted); opacity: .6; }
+.bar { position: absolute; top: 12px; height: 26px; border-radius: 2px; border: 1px solid var(--pb-accent); border-left-width: 4px; background: color-mix(in oklch, var(--pb-accent) 16%, var(--pb-bg)); font-size: 12px; font-weight: 650; text-align: left; padding: 0 8px; white-space: nowrap; overflow: visible; color: var(--pb-text); }
+.bar.st-done { border-color: var(--pb-border); background: var(--pb-elevated); color: var(--pb-text-muted); }
+.bar.st-todo { background: var(--pb-bg); border-style: dashed; }
+.bar.over { border-color: var(--pb-danger); }
+.bar .hd { position: absolute; top: 50%; width: 22px; height: 38px; margin-top: -19px; border-radius: 2px; background: var(--pb-accent); opacity: .9; display: none; }
+.bar .hd::after { content: ""; position: absolute; left: 9px; top: 11px; bottom: 11px; width: 4px; border-left: 1.5px solid var(--pb-on-accent); border-right: 1.5px solid var(--pb-on-accent); }
+.bar .hd.l { left: -12px; } .bar .hd.r { right: -12px; }
+.editing .bar .hd { display: block; }
+.today { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--pb-danger); opacity: .7; z-index: 1; pointer-events: none; }
+.today::before { content: "今日"; position: absolute; top: 2px; left: 4px; white-space: nowrap; font-size: 10.5px; color: var(--pb-danger-text); font-weight: 700; background: var(--pb-bg); padding: 0 3px; border-radius: 4px; }
+.stepper { display: flex; align-items: center; gap: 10px; }
+.stepper button { width: 48px; height: 44px; border-radius: 12px; border: 1px solid var(--pb-border); background: var(--pb-surface); font-size: 20px; font-weight: 600; }
+.stepper output { min-width: 72px; text-align: center; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* タイムライン */
+.tlw { display: grid; grid-template-columns: 44px repeat(3, minmax(98px, 1fr)); position: relative; overflow-x: auto; }
+.tlh { position: sticky; top: 0; z-index: 2; background: var(--pb-bg); font-size: 12.5px; font-weight: 700; text-align: center; padding: 6px 2px; border-bottom: 1px solid var(--pb-line); }
+.tlcol { position: relative; border-left: 1px solid var(--pb-line); }
+.tltime { position: relative; }
+.tltime span { position: absolute; right: 6px; font-size: 11.5px; color: var(--pb-text-muted); transform: translateY(-50%); font-variant-numeric: tabular-nums; }
+.tlb { position: absolute; left: 4px; right: 4px; border-radius: 2px; padding: 4px 8px; font-size: 12.5px; line-height: 1.3; text-align: left; border: 1px solid var(--pb-border); border-left-width: 4px; background: var(--pb-surface); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tlb.h { top: 9px; bottom: 9px; right: auto; }
+.tlx { margin: 0 -16px; border-top: 1px solid var(--pb-line); overflow-x: auto; overscroll-behavior-x: contain; }
+.tlx-in { position: relative; }
+.tlrow { display: flex; height: 62px; border-bottom: 1px solid var(--pb-line); }
+.tlrow.head { height: 30px; font-size: 11.5px; color: var(--pb-text-muted); }
+.tlrow .ln { position: sticky; left: 0; z-index: 2; flex: 0 0 88px; display: flex; align-items: center; padding-left: 16px; background: var(--pb-bg); border-right: 1px solid var(--pb-line); font-size: 13px; font-weight: 700; }
+.tlrow .tr { position: relative; flex: 1; }
+.tlrow.head .tr span { position: absolute; top: 1px; font-variant-numeric: tabular-nums; transform: translateX(-50%); }
+.tlrow.head .tr span:first-child { transform: translateX(4px); }
+.tlnow-v { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--pb-danger); z-index: 1; pointer-events: none; }
+.tlnow-v::before { content: "11:10"; position: absolute; top: 4px; left: 4px; font-size: 10.5px; font-weight: 700; color: var(--pb-danger-text); background: var(--pb-bg); padding: 0 3px; }
+.tlb small { display: block; color: var(--pb-text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tlb.done { background: var(--tl-done); border-color: var(--tl-done-b); }
+.tlb.prog { background: color-mix(in oklch, var(--pb-accent) 20%, var(--pb-bg)); border-color: var(--pb-accent); }
+.tlb.late { background: var(--pb-warning-bg); border-color: var(--pb-warning); }
+.tlnow { position: absolute; left: 44px; right: 0; height: 2px; background: var(--pb-danger); z-index: 1; }
+.tlnow::before { content: "11:10"; position: absolute; left: -44px; top: -9px; font-size: 11px; font-weight: 700; color: var(--pb-danger-text); width: 40px; text-align: right; }
+
+/* ── ガント・タイムライン（3案。gs-a 製図／gs-b 計器／gs-c 札） ── */
+.we { position: absolute; pointer-events: none; }
+.we.sat { background: var(--g-sat); } .we.sun { background: var(--g-sun); }
+.gs-b .we.sat, .gs-b .we.sun { background: var(--g-wkend); }
+.gtk { position: absolute; bottom: 0; width: 1px; height: 4px; background: var(--pb-7); display: none; }
+.gtk.maj { height: 10px; background: var(--pb-11); }
+.gs-b .gtk { display: block; }
+.gb { position: absolute; z-index: 1; padding: 0; border: 1px solid var(--pb-accent); border-radius: 1px; background: var(--pb-bg); color: var(--pb-text); font-size: 12px; font-weight: 650; text-align: left; }
+.g-h .gb { top: calc(25px - var(--bt) / 2); height: var(--bt); }
+.g-v .gb { left: calc(28px - var(--bt) / 2); width: var(--bt); }
+.gb .sl { position: absolute; background: var(--epic, transparent); }
+.g-h .gb .sl { left: 0; top: 0; bottom: 0; width: 8px; }
+.g-v .gb .sl { left: 0; right: 0; top: 0; height: 8px; }
+.gb .gl { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.g-h .gb .gl { line-height: calc(var(--bt) - 2px); padding: 0 8px 0 13px; }
+.g-v .gb .gl { writing-mode: vertical-rl; line-height: calc(var(--bt) - 2px); padding: 13px 0 6px; height: 100%; }
+.gb .gx { display: none; position: absolute; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 400; color: var(--pb-text-muted); }
+.gb .gx b { color: var(--pb-text); font-weight: 700; margin-inline-end: 5px; }
+.g-h .gb .gx { left: calc(100% + 9px); top: 50%; transform: translateY(-50%); }
+.g-v .gb .gx { top: 0; left: calc(100% + 6px); writing-mode: vertical-rl; }
+.dg { color: var(--pb-danger-text); font-weight: 700; }
+.gb .hd { position: absolute; display: none; background: var(--pb-accent); border-radius: 1px; }
+.editing .gb .hd { display: block; }
+/* 案A 製図：PC のガントの帯をそのまま縮める。細い帯・四隅の鉤括弧・未着手は斜線・帯の右に ID と期間 */
+.gs-a { --bt: 12px; }
+.gs-a .gb .gl { display: none; }
+.gs-a .gb .gx { display: block; }
+.gs-a .gb.st-todo { background: repeating-linear-gradient(45deg, var(--pb-7) 0 1px, transparent 1px 5px), color-mix(in srgb, var(--pb-3) 85%, transparent); }
+.gs-a .gb.st-in_progress, .gs-a .gb.st-review { background: color-mix(in srgb, var(--pb-accent) 26%, var(--pb-bg)); }
+.gs-a .gb.st-review { border-style: dashed; }
+.gs-a .gb.st-done { background: var(--pb-3); border-color: var(--pb-7); }
+.gs-a .gb:not(.st-done)::before { content: ""; position: absolute; inset: -4px; pointer-events: none; --c: var(--pb-accent);
+  background:
+    linear-gradient(var(--c), var(--c)) left top / 4px 1px no-repeat, linear-gradient(var(--c), var(--c)) left top / 1px 4px no-repeat,
+    linear-gradient(var(--c), var(--c)) right top / 4px 1px no-repeat, linear-gradient(var(--c), var(--c)) right top / 1px 4px no-repeat,
+    linear-gradient(var(--c), var(--c)) left bottom / 4px 1px no-repeat, linear-gradient(var(--c), var(--c)) left bottom / 1px 4px no-repeat,
+    linear-gradient(var(--c), var(--c)) right bottom / 4px 1px no-repeat, linear-gradient(var(--c), var(--c)) right bottom / 1px 4px no-repeat; }
+.pb-dark .gs-a .gb.st-in_progress, .pb-dark .gs-a .gb.st-review { background: color-mix(in srgb, var(--pb-accent) 42%, var(--pb-bg)); filter: drop-shadow(0 0 2.5px color-mix(in srgb, var(--pb-accent) 65%, transparent)); }
+/* 案B 計器：太い帯を実線で塗る。進行中だけが濃い面、未着手は破線の枠。上に目盛り、今日に▼ */
+.gs-b { --bt: 22px; }
+.gs-b .gb .sl { display: none; }
+.gs-b .gb .gl { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; padding-left: 8px; }
+.g-v.gs-b .gb .gl { padding-top: 8px; }
+.gs-b .gb.st-in_progress { background: var(--pb-accent); color: var(--pb-on-accent); }
+.gs-b .gb.st-review { border-width: 1.5px; background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--pb-accent) 32%, var(--pb-bg)) 0 3px, var(--pb-bg) 3px 6px); }
+.gs-b .gb.st-todo { border: 1.5px dashed var(--pb-8); color: var(--pb-text-muted); }
+.gs-b .gb.st-done { background: var(--pb-elevated); border-color: var(--pb-elevated); color: var(--pb-text-muted); }
+.g-h.gs-b .gb.over { box-shadow: inset -4px 0 0 var(--pb-danger); }
+.g-v.gs-b .gb.over { box-shadow: inset 0 -4px 0 var(--pb-danger); }
+.pb-dark .gs-b .gb.st-in_progress { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--pb-accent) 70%, transparent)); }
+.gs-b .today::after { content: ""; position: absolute; top: 18px; left: -5px; border: 6px solid transparent; border-top-color: var(--pb-danger); }
+/* 案C 札：帯を札（ラベル）にする。頭の 8px にエピックの袖章、状態は記号、題名を中に。行は1本おきに地を敷く */
+.gs-c { --bt: 28px; }
+.gs-c .gb { border-color: var(--pb-border); background: var(--pb-bg); font-weight: 600; }
+.gs-c .gb.st-in_progress { background: var(--pb-active); border-color: var(--pb-8); }
+.gs-c .gb.st-review { background: var(--pb-hover); border-color: var(--pb-8); }
+.gs-c .gb.st-done { border-color: var(--pb-line); color: var(--pb-text-muted); font-weight: 500; }
+.gs-c .gb.over { border-color: var(--pb-danger); }
+.g-h.gs-c .grow:nth-of-type(odd) .gtrack { background-color: color-mix(in srgb, var(--pb-2) 70%, transparent); }
+.g-v.gs-c .gcol:nth-child(odd) { background-color: color-mix(in srgb, var(--pb-2) 70%, transparent); }
+
+/* ガント 縦（スマホの縦持ち） */
+.gscroll.v { height: 540px; overflow: auto; overscroll-behavior: contain; }
+.gvh { display: flex; position: sticky; top: 0; z-index: 4; height: 60px; background: var(--pb-bg); border-bottom: 1px solid var(--pb-line); }
+.gcorner { flex: 0 0 46px; position: sticky; left: 0; z-index: 5; display: grid; place-items: center; background: var(--pb-bg); border-right: 1px solid var(--pb-line); font-size: 10.5px; color: var(--pb-text-muted); }
+.gch { flex: 0 0 56px; padding: 4px 3px; border-left: 1px solid var(--pb-line); font-size: 10.5px; line-height: 1.25; text-align: center; overflow: hidden; }
+.gch code { display: block; font-size: 11px; font-weight: 700; color: var(--pb-text); }
+.gch span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--pb-text-muted); }
+.gvb { display: flex; position: relative; }
+.gdates { flex: 0 0 46px; position: sticky; left: 0; z-index: 3; background: var(--pb-bg); border-right: 1px solid var(--pb-line); }
+.gdates span { position: absolute; right: 6px; font-size: 10.5px; color: var(--pb-text-muted); font-variant-numeric: tabular-nums; line-height: 1; margin-top: 2px; }
+.gdates span.we-t { color: var(--pb-danger-text); opacity: .75; }
+.gcols { position: relative; display: flex; }
+.gcol { position: relative; flex: 0 0 56px; border-left: 1px solid var(--g-grid); }
+.today-h { position: absolute; left: 0; right: 0; height: 2px; background: var(--pb-danger); opacity: .75; z-index: 2; pointer-events: none; }
+.gs-b .today-h::before { content: ""; position: absolute; left: -2px; top: -5px; border: 6px solid transparent; border-left-color: var(--pb-danger); }
+
+/* タイムラインのバー（案A が PC の 5.15 のまま） */
+.tb { position: absolute; height: 36px; z-index: 1; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 2px 7px 2px 8px; border: 0; border-left: 4px solid var(--pb-8); border-radius: 1px; background: var(--pb-1); color: var(--pb-text); text-align: left; overflow: hidden; box-shadow: inset 0 0 0 1px var(--pb-line); }
+.tb b { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+.tb small { display: flex; gap: 5px; align-items: center; font-size: 11px; color: var(--pb-text-muted); white-space: nowrap; overflow: hidden; line-height: 1.2; }
+.tb .tg { flex: none; padding: 0 4px; border: 1px solid var(--pb-8); font-size: 10px; line-height: 13px; color: var(--pb-text-muted); }
+.tb.prog { background: var(--tl-prog-bg); border-left-color: var(--tl-prog-line); box-shadow: none; }
+.tb.late { background: var(--tl-late-bg); border-left-color: var(--tl-late-line); box-shadow: none; }
+.tb.done { background: var(--tl-done-bg); border-left-color: var(--tl-done-line); color: var(--pb-text-muted); box-shadow: none; }
+.tb.prog .tg, .tb.late .tg, .tb.done .tg { border-color: transparent; color: var(--tl-on); }
+.tb.prog .tg { background: var(--tl-prog-line); } .tb.late .tg { background: var(--tl-late-line); } .tb.done .tg { background: var(--tl-done-line); }
+.tb.wait { border-left-color: var(--pb-danger); }
+.tb.sub { border-left-width: 2px; background-image: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--pb-8) 16%, transparent) 0 1px, transparent 1px 6px); }
+.tb.sub b { font-weight: 500; }
+.tlv .tb { left: 2px; right: 2px; height: auto; justify-content: flex-start; padding-top: 3px; }
+.tlv .tb small { flex-wrap: wrap; }
+.gs-b .tb { box-shadow: none; border-left: 0; padding-left: 8px; }
+.gs-b .tb.prog { background: var(--tl-prog-line); color: var(--tl-on); }
+.gs-b .tb.late { background: var(--tl-late-line); color: var(--tl-on); }
+.gs-b .tb.done { background: transparent; box-shadow: inset 0 0 0 1px var(--tl-done-line); }
+.gs-b .tb.todo, .gs-b .tb.wait { background: var(--pb-bg); outline: 1.5px dashed var(--pb-8); outline-offset: -1.5px; }
+.gs-b .tb.wait { outline-color: var(--pb-danger); }
+.gs-b .tb small { color: inherit; opacity: .9; }
+.gs-b .tb .tg { background: transparent !important; border-color: currentColor !important; color: inherit !important; }
+.gs-b .tb.sub { opacity: .78; background-image: none; }
+.gs-c .tb { border-left: 0; padding-left: 21px; background: var(--pb-bg); box-shadow: inset 0 0 0 1px var(--pb-border); }
+.gs-c .tb::before { content: ""; position: absolute; left: 8px; top: 9px; width: 8px; height: 8px; background: var(--pb-8); }
+.gs-c .tb.prog::before { background: var(--tl-prog-line); } .gs-c .tb.late::before { background: var(--tl-late-line); } .gs-c .tb.done::before { background: var(--tl-done-line); } .gs-c .tb.wait::before { background: var(--pb-danger); }
+.gs-c .tb.prog { background: var(--pb-active); } .gs-c .tb.done { background: var(--pb-bg); color: var(--pb-text-muted); }
+.gs-c .tb.late { background: var(--pb-bg); box-shadow: inset 0 0 0 1px var(--pb-border), inset 0 -3px 0 var(--tl-late-line); }
+.gs-c .tb .tg { border: 0; padding: 0; background: none !important; color: var(--pb-text-muted) !important; font-size: 11px; }
+.gs-c .tb.sub { background-image: none; box-shadow: inset 0 0 0 1px var(--pb-line); }
+.gs-c .tlrow:nth-of-type(odd) .tr { background-color: color-mix(in srgb, var(--pb-2) 70%, transparent); }
+.tlrow .ln { flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
+.lt { display: inline-block; font-size: 10px; font-weight: 500; line-height: 14px; padding: 0 4px; border: 1px dashed var(--pb-border); color: var(--pb-text-muted); margin-right: 3px; }
+.sb { position: absolute; left: 0; right: 0; background: var(--tl-sub-bg); }
+.tlrow.head .gtk { bottom: 0; }
+.tlv { margin: 0 -16px; border-top: 1px solid var(--pb-line); height: 540px; overflow: auto; overscroll-behavior: contain; }
+.tlv-head { display: flex; position: sticky; top: 0; z-index: 4; background: var(--pb-bg); border-bottom: 1px solid var(--pb-line); }
+.tlv-corner { flex: 0 0 40px; position: sticky; left: 0; z-index: 5; background: var(--pb-bg); }
+.tlv-lh { flex: none; padding: 5px 7px; border-left: 1px solid var(--pb-line); font-size: 12.5px; line-height: 1.3; }
+.tlv-lh b { display: block; }
+.tlv-body { display: flex; position: relative; }
+.tlv-times { flex: 0 0 40px; position: sticky; left: 0; z-index: 3; background: var(--pb-bg); }
+.tlv-times span { position: absolute; right: 5px; font-size: 10.5px; color: var(--pb-text-muted); transform: translateY(-50%); font-variant-numeric: tabular-nums; }
+.tlv-lane { display: flex; flex: none; border-left: 1px solid var(--pb-line); }
+.tlv-col { position: relative; flex: none; }
+.tlv-col.sub { background-color: var(--tl-sub-bg); border-left: 1px dashed var(--g-grid); }
+.gs-c .tlv-lane:nth-of-type(odd) .tlv-col:first-child { background-color: color-mix(in srgb, var(--pb-2) 70%, transparent); }
+.tlnow-h { position: absolute; left: 40px; right: 0; height: 2px; background: var(--pb-danger); z-index: 2; pointer-events: none; }
+.tlnow-h::before { content: "11:10"; position: absolute; left: -40px; top: -8px; width: 36px; text-align: right; font-size: 10.5px; font-weight: 700; color: var(--pb-danger-text); background: var(--pb-bg); }
+.gs-b .tlnow-v::after { content: ""; position: absolute; top: 18px; left: -5px; border: 6px solid transparent; border-top-color: var(--pb-danger); }
+
+/* ── ブラウザの UI（モックの描き込み） ── */
+.bc { flex: none; position: relative; z-index: 6; display: flex; align-items: center; gap: 6px; color: var(--pb-text); font-size: 13px; }
+.bc .url { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px; height: 40px; border-radius: 20px; background: var(--pb-elevated); font-size: 14px; white-space: nowrap; }
+.bc .bi { flex: none; width: 34px; text-align: center; color: var(--pb-accent); font-size: 20px; line-height: 1; }
+.bc .tabs { flex: none; width: 21px; height: 21px; border: 1.8px solid currentColor; border-radius: 5px; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; }
+.bc-safari-b { padding: 7px 12px 30px; background: var(--glass); border-top: 1px solid var(--pb-line); }
+.bc-safari-b .url { height: 44px; border-radius: 22px; background: var(--pb-bg); box-shadow: var(--pb-shadow-2); }
+.bc-chrome-t { height: 56px; padding: 0 10px 0 12px; background: var(--pb-surface); border-bottom: 1px solid var(--pb-line); }
+.bc-chrome-t .url { justify-content: flex-start; padding: 0 14px; }
+.bc-ipad { height: 50px; padding: 0 16px; background: var(--pb-surface); border-bottom: 1px solid var(--pb-line); }
+.bc-ipad .url { flex: 0 1 440px; margin: 0 auto; height: 36px; border-radius: 10px; }
+.bc-land { height: 40px; padding: 0 var(--right) 0 var(--left); background: var(--pb-surface); border-bottom: 1px solid var(--pb-line); }
+.bc-land .url { height: 30px; flex: 0 1 360px; margin: 0 auto; border-radius: 10px; font-size: 13px; }
+.screen.land .app, .screen.land .bc-safari-b { padding-left: var(--left); padding-right: var(--right); }
+.cam-island-l { position: absolute; left: 11px; top: 50%; width: 36px; height: 124px; margin-top: -62px; border-radius: 20px; background: #000; z-index: 50; }
+.screen.land .homebar { width: 200px; margin-left: -100px; }
+.screen.land .large { display: none; }
+.screen.land .content > .foot { display: none; }
+.screen.land .gscroll.v, .screen.land .tlv { height: 300px; }
+
+/* ── タイムラインの配色案（明るめ・彩度は原色より一段抑える。進行・押し・完了の3色を色相環で離し、明度をそろえる） ── */
+button.gname { border: 0; border-right: 1px solid var(--pb-line); text-align: left; color: inherit; cursor: pointer; font: inherit; }
+button.gname:active { background: var(--pb-hover); }
+button.gname span::after { content: " ›"; color: var(--pb-text-muted); }
+.tl-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0 4px 10px; font-size: 12px; color: var(--pb-text-muted); }
+.tl-legend i { display: inline-block; width: 18px; height: 11px; margin-right: 5px; vertical-align: -1px; border-left: 3px solid; box-shadow: inset 0 0 0 1px var(--pb-line); }
+.screen.tlp-soda    { --tl-prog-bg: oklch(0.925 0.055 228); --tl-prog-line: oklch(0.70 0.125 230); --tl-late-bg: oklch(0.935 0.06 58); --tl-late-line: oklch(0.76 0.135 52); --tl-done-bg: oklch(0.945 0.04 172); --tl-done-line: oklch(0.76 0.095 172); --tl-on: oklch(0.22 0.03 240); }
+.screen.tlp-citrus  { --tl-prog-bg: oklch(0.925 0.05 200); --tl-prog-line: oklch(0.69 0.11 200); --tl-late-bg: oklch(0.945 0.07 80); --tl-late-line: oklch(0.79 0.145 72); --tl-done-bg: oklch(0.945 0.05 132); --tl-done-line: oklch(0.77 0.11 132); --tl-on: oklch(0.22 0.03 220); }
+.screen.tlp-sakura  { --tl-prog-bg: oklch(0.925 0.045 250); --tl-prog-line: oklch(0.68 0.11 252); --tl-late-bg: oklch(0.935 0.05 40); --tl-late-line: oklch(0.75 0.12 42); --tl-done-bg: oklch(0.945 0.035 155); --tl-done-line: oklch(0.76 0.08 155); --tl-on: oklch(0.22 0.03 250); }
+.screen.tlp-lagoon  { --tl-prog-bg: oklch(0.925 0.06 215); --tl-prog-line: oklch(0.70 0.13 212); --tl-late-bg: oklch(0.94 0.065 68); --tl-late-line: oklch(0.78 0.14 62); --tl-done-bg: oklch(0.945 0.045 185); --tl-done-line: oklch(0.76 0.09 185); --tl-on: oklch(0.22 0.03 230); }
+.screen.pb-dark.tlp-soda    { --tl-prog-bg: oklch(0.36 0.07 230); --tl-prog-line: oklch(0.78 0.12 230); --tl-late-bg: oklch(0.38 0.07 55); --tl-late-line: oklch(0.82 0.12 55); --tl-done-bg: oklch(0.33 0.045 172); --tl-done-line: oklch(0.72 0.08 172); --tl-on: oklch(0.18 0.02 240); }
+.screen.pb-dark.tlp-citrus  { --tl-prog-bg: oklch(0.36 0.06 200); --tl-prog-line: oklch(0.78 0.10 200); --tl-late-bg: oklch(0.39 0.07 78); --tl-late-line: oklch(0.85 0.13 75); --tl-done-bg: oklch(0.34 0.05 132); --tl-done-line: oklch(0.76 0.10 132); --tl-on: oklch(0.18 0.02 220); }
+.screen.pb-dark.tlp-sakura  { --tl-prog-bg: oklch(0.35 0.06 252); --tl-prog-line: oklch(0.77 0.10 252); --tl-late-bg: oklch(0.37 0.06 40); --tl-late-line: oklch(0.80 0.10 42); --tl-done-bg: oklch(0.33 0.04 155); --tl-done-line: oklch(0.72 0.07 155); --tl-on: oklch(0.18 0.02 250); }
+.screen.pb-dark.tlp-lagoon  { --tl-prog-bg: oklch(0.36 0.07 213); --tl-prog-line: oklch(0.79 0.12 213); --tl-late-bg: oklch(0.38 0.07 65); --tl-late-line: oklch(0.83 0.12 62); --tl-done-bg: oklch(0.34 0.05 185); --tl-done-line: oklch(0.72 0.08 185); --tl-on: oklch(0.18 0.02 230); }
+
+/* シート */
+.scrim { position: absolute; inset: 0; background: var(--scrim); z-index: 20; animation: fade .2s ease; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 21; background: var(--pb-bg); border-radius: 24px 24px 0 0; padding: 6px 16px calc(16px + var(--bottom)); max-height: 86%; overflow-y: auto; box-shadow: 0 -8px 30px oklch(0.2 0.02 245 / .18); animation: up .26s cubic-bezier(.2,.8,.2,1); }
+.sheet.pop { left: 50%; right: auto; bottom: auto; top: 50%; width: 460px; transform: translate(-50%, -50%); border-radius: 20px; padding-bottom: 18px; animation: pop .2s ease; }
+.grab { width: 40px; height: 5px; border-radius: 3px; background: var(--pb-border); margin: 4px auto 10px; }
+.sheet.pop .grab { display: none; }
+.sh-h { display: flex; align-items: center; justify-content: space-between; margin: 2px 0 10px; }
+.sh-h h3 { font-size: 17px; font-weight: 720; }
+.opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 0 12px; border: 0; border-radius: 14px; background: none; text-align: left; font-size: 16px; color: var(--pb-text); }
+.opt:active, .opt[aria-checked="true"] { background: var(--pb-elevated); }
+.opt .chk { margin-left: auto; color: var(--pb-accent); font-weight: 800; }
+.big { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 50px; border-radius: 14px; border: 0; background: var(--pb-accent); color: var(--pb-on-accent); font-size: 16px; font-weight: 700; margin-top: 14px; }
+.big.sub { background: var(--pb-elevated); color: var(--pb-text); }
+.inp { width: 100%; min-height: 48px; border: 1px solid var(--pb-border); border-radius: 12px; background: var(--pb-surface); padding: 10px 14px; font-size: 16px; outline: none; resize: none; }
+.inp:focus { border-color: var(--pb-accent); }
+.flab { font-size: 12.5px; color: var(--pb-text-muted); font-weight: 650; margin: 14px 2px 6px; letter-spacing: .03em; }
+.switch { width: 52px; height: 32px; border-radius: 16px; background: var(--pb-border); border: 0; position: relative; flex: none; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: var(--pb-bg); box-shadow: var(--pb-shadow-1); transition: left .18s; }
+.switch[aria-checked="true"] { background: var(--pb-accent); }
+.switch[aria-checked="true"]::after { left: 23px; }
+.toast { position: absolute; left: 50%; bottom: calc(var(--bottom) + 76px); transform: translateX(-50%); z-index: 30; background: var(--pb-bg); color: var(--pb-text); border: 1.5px dashed var(--pb-8); border-radius: 14px; padding: 10px 16px; font-size: 14px; font-weight: 600; box-shadow: var(--pb-shadow-2); width: max-content; max-width: 86%; animation: up .2s ease; }
+
+/* ログイン */
+.login { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 24px 28px calc(24px + var(--bottom)); max-width: 440px; margin: 0 auto; width: 100%; }
+.brand { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; }
+.brand .pk { width: 48px; height: 48px; border-radius: 14px; background: var(--pb-accent); color: var(--pb-on-accent); display: grid; place-items: center; font-weight: 850; font-size: 18px; }
+.brand b { font-size: 22px; display: block; line-height: 1.2; }
+.brand small { color: var(--pb-text-muted); }
+.or { display: flex; align-items: center; gap: 12px; color: var(--pb-text-muted); font-size: 12.5px; margin: 18px 0 2px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--pb-line); }
+
+.chart-legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--pb-text-muted); margin: 6px 4px 0; }
+.chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+/* 実機で見る */
+body.bare { overflow: hidden; }
+body.bare .mock-head, body.bare .aside { display: none; }
+body.bare .mock-main { padding: 0; display: block; }
+body.bare .frame-box { position: fixed; inset: 0; width: auto !important; height: auto !important; z-index: 100; }
+body.bare .frame { position: absolute; inset: 0; transform: none !important; padding: 0; width: auto !important; height: auto !important; box-shadow: none; }
+body.bare .screen { width: 100% !important; height: 100% !important; border-radius: 0 !important; }
+body.bare .sbar, body.bare .homebar { display: none; }
+
+@keyframes up { from { transform: translateY(24px); opacity: 0; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: translate(-50%, -47%); } }
+.sheet.pop { animation-name: pop; }
+.toast { animation-name: fadeup; }
+@keyframes fadeup { from { opacity: 0; margin-bottom: -8px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+
+<header class="mock-head">
+  <div>
+    <h1>PB スマホ・タブレット版 デザインモック</h1>
+    <p>合意した版（正本は GuiDesign.md 2.7）。タブ・行・ボタンを押すと画面が動きます。行は左へスワイプできます。データはすべて見本です。点線の枠で出る説明はモックの注記で、画面の一部ではありません。</p>
+  </div>
+  <div class="ctrls">
+    <label>端末</label>
+    <div class="seg" id="c-dev"></div>
+    <label>テーマ</label>
+    <div class="seg" id="c-theme"></div>
+    <div class="seg" id="c-hue"></div>
+    <label>ブラウザ</label>
+    <div class="seg" id="c-chrome"></div>
+    <button class="btn-plain" id="c-bare" type="button">枠なしで開く</button>
+  </div>
+</header>
+
+<main class="mock-main">
+  <div class="stage" id="stage">
+    <div class="frame-box" id="fbox"><div class="frame" id="frame"><div class="screen" id="screen"></div></div></div>
+  </div>
+  <aside class="aside">
+    <section class="note-card" id="n-screen"></section>
+    <section class="note-card">
+      <h2>画面一覧</h2>
+      <div class="idx" id="idx"></div>
+    </section>
+    <section class="note-card" id="n-global"></section>
+  </aside>
+</main>
+
+<script>
+(() => {
+'use strict';
+const DEV = {
+  iphone: { label: 'iPhone 17', w: 402, h: 874, top: 54, bottom: 30, r: 58, cam: 'island', mode: 'phone' },
+  iphonel: { label: 'iPhone 横', w: 874, h: 402, top: 0, bottom: 20, left: 62, right: 62, r: 58, cam: 'island-l', mode: 'phone', land: true },
+  pixel:  { label: 'Pixel 10',  w: 412, h: 915, top: 40, bottom: 22, r: 46, cam: 'hole',   mode: 'phone' },
+  ipadp:  { label: 'iPad 縦',   w: 820, h: 1180, top: 26, bottom: 20, r: 30, cam: 'none',  mode: 'tablet-p' },
+  ipadl:  { label: 'iPad 横',   w: 1180, h: 820, top: 26, bottom: 20, r: 30, cam: 'none',  mode: 'tablet-l' },
+};
+const ST = { todo: '未着手', in_progress: '進行中', review: 'レビュー中', done: '完了' };
+const ST_ORDER = ['todo', 'in_progress', 'review', 'done'];
+const PRIO = { highest: '▲▲', high: '▲', mid: '', low: '▽', lowest: '▽▽' };
+const PEOPLE = ['田中', '佐藤', '鈴木', '高橋'];
+const EPICS = ['モバイル対応', 'ガントと計画', '文書と知見', '認証', '自律実行'];
+const GSTART = new Date(2026, 10, 16);
+const TODAY = 9;
+
+const T = [
+  { seq: 376, title: 'スマフォ・タブレット向けのWeb GUIを実装する', st: 'in_progress', who: '田中', agent: 'Claude Code 4', prio: 'high', epic: 0, stage: true, s: 9, e: 24, tags: ['GUI'] },
+  { seq: 392, title: '文書の差分を版ごとに表示する', st: 'in_progress', who: '佐藤', prio: 'mid', epic: 2, stage: true, s: 3, e: 8, tags: ['文書'] },
+  { seq: 397, title: 'スプリント終了時に残りを次へ送る', st: 'review', who: '鈴木', agent: 'Claude Code 2', prio: 'mid', epic: 1, stage: true, s: 0, e: 10, tags: ['計画'] },
+  { seq: 383, title: '検索条件の絞り込みを狭める', st: 'review', who: '田中', prio: 'low', epic: null, stage: true, s: 0, e: 6, tags: ['検索'] },
+  { seq: 401, title: 'パスキーの登録を端末ごとに管理する', st: 'todo', who: '田中', prio: 'highest', epic: 3, stage: true, s: 14, e: 23, tags: ['認証'] },
+  { seq: 390, title: '通知の既読を一括で付ける', st: 'todo', who: '高橋', prio: 'mid', epic: 0, stage: true, s: 10, e: 17, tags: ['通知'] },
+  { seq: 333, title: 'チケットを子孫ごと削除する', st: 'done', who: '佐藤', agent: 'Claude Code 4', prio: 'mid', epic: null, stage: true, s: 0, e: 4, tags: [] },
+  { seq: 391, title: 'タイムラインの押しを自動で検出する', st: 'todo', who: null, prio: 'mid', epic: 1, stage: false, s: 16, e: 30, tags: ['計画'] },
+  { seq: 395, title: 'エージェントの実績を週ごとに集計する', st: 'todo', who: null, prio: 'low', epic: 4, stage: false, s: 22, e: 36, tags: ['分析'] },
+  { seq: 404, title: '委任の評価結果をメールで知らせる', st: 'todo', who: '鈴木', prio: 'lowest', epic: 4, stage: false, s: 26, e: 33, tags: [] },
+  { seq: 405, title: 'バックログの列幅を覚える', st: 'todo', who: null, prio: 'mid', epic: null, stage: false, s: 28, e: 31, tags: ['GUI'] },
+];
+const DOD = { 376: [['デザインモックを作成し、ユーザと合意する', false], ['iOS,Android用のGUIが提供される', false], ['十分な量のリグレッションテストが実装される', false]] };
+const COMMENTS = {
+  376: [
+    { who: 'Claude Code 4', agent: true, at: '11/25 19:18', body: '着手。まずHTMLの操作できるデザインモックを作り、合意後に設計追記と子チケット分割を行う。' },
+    { who: '田中', at: '11/25 19:40', body: 'iPad は横向きで一覧と詳細を並べたい。縦は1列で。' },
+  ],
+};
+const NOTIFS = [
+  { id: 1, day: '今日', at: '19:40', text: '田中さんが pb-376 にコメントしました', seq: 376 },
+  { id: 2, day: '今日', at: '18:02', text: 'Claude Code 2 が pb-397 をレビュー中にしました', seq: 397, agent: true },
+  { id: 3, day: '今日', at: '10:15', text: 'pb-392 の期日を過ぎました', seq: 392 },
+  { id: 4, day: '昨日', at: '21:33', text: '佐藤さんがあなたを pb-401 の担当にしました', seq: 401 },
+  { id: 5, day: '昨日', at: '09:12', text: '鈴木さんが pb-383 にコメントしました', seq: 383 },
+];
+const PROJECTS = [
+  { key: 'pb', name: 'Project Backyard', mine: 4, open: 9 },
+  { key: 'evt', name: '秋の技術イベント 2026', mine: 2, open: 31 },
+  { key: 'web', name: 'コーポレートサイト改修', mine: 0, open: 12 },
+];
+const DOCS = [
+  { path: 'rules', title: '規約', v: 13, note: '進め方の規約' },
+  { path: 'vision', title: '価値観・世界観', v: 3, note: '書かれていない事態の拠りどころ' },
+  { path: 'decisions', title: '判断の記録', v: 16, note: '目次から関わる判断だけを読む' },
+  { path: 'learnings', title: '学びと知見', v: 6, note: 'うまくいったことと駄目だったこと' },
+  { path: 'agent-onboarding', title: 'エージェントの参画情報', v: 4, note: '種別ごとの入口' },
+];
+const USERS = [
+  { name: '田中', mail: 'tanaka@example.com', role: 'オーナー', st: '有効' },
+  { name: '佐藤', mail: 'sato@example.com', role: 'PM', st: '有効' },
+  { name: '鈴木', mail: 'suzuki@example.com', role: 'メンバー', st: '有効' },
+  { name: '高橋', mail: 'takahashi@example.com', role: 'メンバー', st: '招待中' },
+];
+const AUDIT = [
+  ['11/25 19:18', 'Claude Code 4', 'ticket.transition', 'pb-376 未着手→進行中'],
+  ['11/25 18:02', 'Claude Code 2', 'ticket.transition', 'pb-397 進行中→レビュー中'],
+  ['11/25 09:40', '佐藤', 'member.role', '鈴木 を メンバー に'],
+  ['11/24 21:33', '佐藤', 'ticket.assign', 'pb-401 担当 田中'],
+  ['11/24 17:05', '田中', 'auth.login', 'パスキー'],
+  ['11/24 08:51', '田中', 'settings.update', '作業記録 の方針'],
+];
+
+const S = {
+  device: 'iphone', theme: 'light', hue: 'blue', bare: false, loggedOut: false,
+  tab: 'backlog',
+  stacks: { dashboard: ['dashboard'], backlog: ['backlog'], search: ['search'], notifications: ['notifications'], more: ['more'] },
+  sheet: null, toast: null, seg: 'stage', stf: 'all', who: 'all', group: 'none', edit: false, gedit: false,
+  zoom: 'week', q: '', draft: '', newTitle: '', newType: 'task', newStage: true, read: new Set([5]),
+  gsheet: null, settingsTab: 'general', viewMode: 'auto', scroll: {}, project: 'pb',
+  bq: '', cols: '1', gstyle: 'a', chrome: 'app', pal: 'sakura',
+};
+
+/* ── アイコン ── */
+const P = {
+  dash: '<rect x="3.5" y="3.5" width="7.5" height="9.5" rx="1.6"/><rect x="13" y="3.5" width="7.5" height="5.5" rx="1.6"/><rect x="13" y="11" width="7.5" height="9.5" rx="1.6"/><rect x="3.5" y="15" width="7.5" height="5.5" rx="1.6"/>',
+  backlog: '<path d="M4 6.5l1.6 1.6L8.4 5.3M4 12.5l1.6 1.6 2.8-2.8M4 18.5l1.6 1.6 2.8-2.8M11.5 7h8.5M11.5 13h8.5M11.5 19h8.5"/>',
+  search: '<circle cx="10.8" cy="10.8" r="6.3"/><path d="M15.6 15.6l4.6 4.6"/>',
+  bell: '<path d="M4.5 5.5h15v10.5h-9l-4.5 3.5v-3.5H4.5z"/>',
+  more: '<circle cx="5.5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="18.5" cy="12" r="1.5" fill="currentColor"/>',
+  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  gantt: '<path d="M3.5 4v16.5H21M7.5 8h7M10 12.5h8M6.5 17h6"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  chart: '<path d="M4 20.5h16M7 20.5v-7M12 20.5V6M17 20.5v-10"/>',
+  doc: '<path d="M6.5 3.5h7.5l4 4v13h-11.5z M14 3.5v4h4M9.5 12h5.5M9.5 16h5.5"/>',
+  sliders: '<path d="M4 7h9.5M18.5 7H20M4 17h3.5M12.5 17H20"/><circle cx="16" cy="7" r="2.3"/><circle cx="10" cy="17" r="2.3"/>',
+  users: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.2a4.5 4.5 0 0 1 4.5 5.3"/>',
+  shield: '<path d="M12 3.2l7.5 2.8v5.6c0 4.4-3.2 7.8-7.5 9.2-4.3-1.4-7.5-4.8-7.5-9.2V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.3"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M5.5 18.5l2.1-2.1M16.4 7.6l2.1-2.1"/>',
+  back: '<path d="M15 4.5L7.5 12l7.5 7.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  send: '<path d="M4.5 12L20 4.5 14.5 20l-2.7-5.6z"/>',
+  x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>',
+  chev: '<path d="M9.5 5.5l6.5 6.5-6.5 6.5"/>',
+  down: '<path d="M6 9.5l6 6 6-6"/>',
+  filter: '<path d="M4 6.5h16M7 12h10M10 17.5h4"/>',
+  sort: '<path d="M8 4v16M4.5 7.5L8 4l3.5 3.5M16 20V4M12.5 16.5L16 20l3.5-3.5"/>',
+  toc: '<path d="M4 6h16M7 11h13M7 16h13M4 21h16"/>',
+  pc: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="1.6"/><path d="M8.5 20h7M12 16v4"/>',
+  agent: '<rect x="5" y="7.5" width="14" height="11" rx="3"/><path d="M12 3.5v4M9 12.5h.01M15 12.5h.01M9.5 15.5h5"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5"/>',
+  edit: '<path d="M4.5 19.5l1-4.5L16 4.5 19.5 8 9 18.5z"/>',
+  logout: '<path d="M14 4.5h4.5v15H14M10 8l-4 4 4 4M6 12h10"/>',
+  plug: '<path d="M9 3.5v5M15 3.5v5M6.5 8.5h11v3a5.5 5.5 0 0 1-11 0zM12 17v3.5"/>',
+};
+const ic = (n, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ── 状態の読み出し ── */
+const mode = () => {
+  if (S.bare) { const w = Math.min(window.innerWidth, window.innerHeight); return w < 600 ? 'phone' : (window.innerWidth > window.innerHeight ? 'tablet-l' : 'tablet-p'); }
+  return DEV[S.device].mode;
+};
+const stack = () => S.stacks[S.tab];
+const top = () => { const s = stack(); return s[s.length - 1]; };
+const tk = (seq) => T.find((t) => t.seq === Number(seq)) || TLT.find((t) => t.seq === Number(seq));
+const dl = (i) => { const d = new Date(GSTART); d.setDate(d.getDate() + i); return `${d.getMonth() + 1}/${d.getDate()}`; };
+const unread = () => NOTIFS.filter((n) => !S.read.has(n.id)).length;
+const base = (k) => k.split(':')[0];
+const TITLES = {
+  dashboard: 'ダッシュボード', backlog: 'バックログ', search: '検索', notifications: '通知', more: 'その他', projects: 'プロジェクト',
+  gantt: 'ガント', timeline: 'タイムライン', insights: '進捗分析', docs: 'Docs', settings: 'プロジェクト設定', members: 'メンバー',
+  'admin-users': 'アカウント / 権限', audit: '監査ログ', 'app-settings': 'アプリケーション設定', me: '自分の設定', agents: 'エージェント連携', login: 'ログイン',
+};
+const titleOf = (k) => {
+  if (k.startsWith('ticket:')) return 'pb-' + k.slice(7);
+  if (k.startsWith('doc:')) { const d = DOCS.find((x) => x.path === k.slice(4)); return d ? d.title : '文書'; }
+  return TITLES[k] || k;
+};
+const TAB_ROOTS = ['dashboard', 'backlog', 'search', 'notifications', 'more'];
+
+/* ── 部品 ── */
+const badge = (st) => `<span class="badge st-${st}"><i></i>${ST[st]}</span>`;
+const who = (t) => t.who ? `<span class="who"><span class="av">${t.who[0]}</span>${t.who}</span>` : '<span class="who">未割当</span>';
+const agentChip = (name) => `<span class="ai">${ic('agent', 14)}${esc(name)}</span>`;
+const overdue = (t) => t.st !== 'done' && t.e < TODAY;
+const selSeq = () => { const k = top(); return k.startsWith('ticket:') ? Number(k.slice(7)) : null; };
+
+function card(t, opts = {}) {
+  const epic = t.epic !== null ? ` data-epic style="--epic:var(--pb-epic-${t.epic})"` : '';
+  const due = overdue(t) ? `<span class="over">⚠ ${dl(t.e)}</span>` : `<span>${dl(t.e)}</span>`;
+  const sel = selSeq() === t.seq && mode() === 'tablet-l' ? ' sel' : '';
+  const handle = S.edit && opts.sortable ? '<span class="handle" aria-label="掴んで並べ替える">≡</span>' : '';
+  const inner = `<div class="card${t.st === 'done' ? ' done' : ''}${sel}"${epic} data-push="ticket:${t.seq}" role="button" tabindex="0">
+      <div class="r-top"><code>pb-${t.seq}</code>${PRIO[t.prio] ? `<span class="prio">${PRIO[t.prio]}</span>` : ''}${due}${handle}</div>
+      <div class="r-title">${esc(t.title)}</div>
+      <div class="r-meta">${badge(t.st)}${who(t)}${t.agent ? agentChip(t.agent) : ''}</div>
+    </div>`;
+  if (opts.noswipe || S.edit) return `<div class="swipe">${inner}</div>`;
+  return `<div class="swipe">
+    <div class="swipe-actions"><button data-sheet="status" data-seq="${t.seq}" type="button">${ic('chev', 18)}状態</button><button data-sheet="assignee" data-seq="${t.seq}" type="button">${ic('user', 18)}担当</button></div>
+    ${inner}</div>`;
+}
+
+/* ── 画面 ── */
+const SCREENS = {};
+
+SCREENS.dashboard = () => {
+  const on = T.filter((t) => t.stage);
+  const c = (s) => on.filter((t) => t.st === s).length;
+  const mine = T.filter((t) => t.who === '田中' && t.st !== 'done');
+  const pts = [14, 13, 15, 12, 11, 12, 10, 9, 9, 8, 9, 7];
+  const max = 16, w = 320, h = 80;
+  const line = pts.map((v, i) => `${(i / (pts.length - 1)) * w},${h - (v / max) * h}`).join(' ');
+  return {
+    body: `
+      <div class="kpis">
+        ${ST_ORDER.map((s) => `<button class="kpi${s === 'in_progress' ? ' hot' : ''}" data-act="kpi" data-v="${s}" type="button"><span class="l">${badge(s)}</span><span class="n">${c(s)}</span></button>`).join('')}
+      </div>
+      <div class="gh"><span>要対応</span></div>
+      <div class="group">
+        <button class="gi" data-act="kpi" data-v="review" type="button">${ic('shield')}<span class="lab">レビュー待ち<small>人の確認を待っているチケット</small></span><span class="v">${c('review')}件</span>${ic('chev', 18)}</button>
+        <button class="gi warn" data-act="kpi" data-v="over" type="button">${ic('clock')}<span class="lab">期日超過</span><span class="v">1件</span>${ic('chev', 18)}</button>
+        <button class="gi" data-tab="notifications" type="button">${ic('bell')}<span class="lab">未読の通知</span><span class="v">${unread()}件</span>${ic('chev', 18)}</button>
+      </div>
+      <div class="gh"><span>自分の担当</span><span>${mine.length}件</span></div>
+      <div class="list cards">${mine.map((t) => card(t, { noswipe: true })).join('')}</div>
+      <div class="gh"><span>未完了の推移（12日）</span></div>
+      <div class="group" style="padding:12px 14px">
+        <svg class="spark" viewBox="0 0 ${w} ${h + 6}" preserveAspectRatio="none" aria-label="未完了の件数は14件から7件へ減った">
+          <polyline points="0,${h} ${line} ${w},${h}" fill="var(--pb-elevated)" stroke="none"/>
+          <polyline points="${line}" fill="none" stroke="var(--pb-accent)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+          <circle cx="${w}" cy="${h - (7 / max) * h}" r="4" fill="var(--pb-accent)"/>
+        </svg>
+        <div class="chart-legend"><span>11/14　14件</span><span style="margin-left:auto">今日　7件</span></div>
+      </div>`,
+    fab: true,
+  };
+};
+
+function backlogItems() {
+  let xs = T.filter((t) => (S.seg === 'stage' ? t.stage : !t.stage));
+  if (S.stf === 'over') xs = xs.filter(overdue);
+  else if (S.stf !== 'all') xs = xs.filter((t) => t.st === S.stf);
+  if (S.who === 'me') xs = xs.filter((t) => t.who === '田中');
+  if (S.who === 'none') xs = xs.filter((t) => !t.who);
+  const q = S.bq.trim();
+  if (q) xs = xs.filter((t) => t.title.includes(q) || `pb-${t.seq}`.includes(q) || t.tags.some((g) => g.includes(q)) || (t.who || '').includes(q));
+  return xs;
+}
+function backlogList() {
+  const xs = backlogItems();
+  const one = S.cols === '1' ? ' one' : '';
+  if (!xs.length) return `<div class="empty" style="height:240px"><div><b>該当するチケットはありません</b>${S.bq.trim() ? `「${esc(S.bq.trim())}」を含むものがありません` : 'フィルタを外すと全件が出ます'}</div></div>`;
+  if (S.group === 'epic') {
+    const groups = {};
+    xs.forEach((t) => { const k = t.epic === null ? 'none' : t.epic; (groups[k] = groups[k] || []).push(t); });
+    return Object.keys(groups).map((k) => `<div class="gh"><span>${k === 'none' ? '<span class="epic-dot" style="background:var(--pb-border)"></span>エピックなし' : `<span class="epic-dot" style="background:var(--pb-epic-${k})"></span>${EPICS[k]}`}</span><span>${groups[k].length}</span></div><div class="list cards${one}">${groups[k].map((t) => card(t, { sortable: true })).join('')}</div>`).join('');
+  }
+  return `<p class="count">${xs.length}件${S.bq.trim() ? `（「${esc(S.bq.trim())}」で絞り込み中）` : ''}</p><div class="list cards${one}">${xs.map((t) => card(t, { sortable: true })).join('')}</div>`;
+}
+SCREENS.backlog = () => {
+  const nf = (S.who === 'none' ? 1 : 0) + (S.group !== 'none' ? 1 : 0);
+  const chip = (v, l) => `<button class="chip" data-seg="stf|${v}" aria-pressed="${S.stf === v}" type="button">${l}</button>`;
+  const colsToggle = mode() === 'tablet-p' ? `<div class="mseg" style="width:120px" role="group" aria-label="列の数"><button data-seg="cols|1" aria-pressed="${S.cols === '1'}" type="button">1列</button><button data-seg="cols|2" aria-pressed="${S.cols === '2'}" type="button">2列</button></div>` : '';
+  return {
+    actions: `<button class="ib" data-act="edit" type="button">${S.edit ? '完了' : '並べ替え'}</button>`,
+    body: `
+      <div class="toolbar">
+        <div style="display:flex;gap:10px;align-items:center"><div class="mseg" style="flex:1"><button data-seg="seg|stage" aria-pressed="${S.seg === 'stage'}" type="button">オンステージ ${T.filter((t) => t.stage).length}</button><button data-seg="seg|shelf" aria-pressed="${S.seg === 'shelf'}" type="button">バックログ ${T.filter((t) => !t.stage).length}</button></div>${colsToggle}</div>
+        <label class="field compact">${ic('search', 18)}<input id="bq" type="search" placeholder="この一覧をことばで絞り込む" value="${esc(S.bq)}" autocomplete="off" enterkeyhint="search">${S.bq ? `<button class="clear" data-act="bqclear" aria-label="消す" type="button">${ic('x', 16)}</button>` : ''}</label>
+        <div class="chips">
+          <button class="chip" data-act="mine" aria-pressed="${S.who === 'me'}" type="button">${ic('user', 16)}自分の担当</button>
+          <button class="chip" data-sheet="filter" type="button">${ic('filter', 16)}フィルタ${nf ? `<span class="k">${nf}</span>` : ''}</button>
+          ${chip('all', 'すべて')}${chip('todo', '○ 未着手')}${chip('in_progress', '● 進行中')}${chip('review', '◐ レビュー中')}${chip('done', '✓ 完了')}${chip('over', '⚠ 期日超過')}
+        </div>
+      </div>
+      ${S.edit ? '<p class="foot" style="margin:0 4px 10px">右端の ≡ を掴んで上下に動かします。終わったら「完了」。</p>' : ''}
+      <div id="blist">${backlogList()}</div>`,
+    fab: !S.edit,
+  };
+};
+
+SCREENS.ticket = (k) => {
+  const t = tk(k.slice(7));
+  if (!t) return { body: '<div class="empty">見つかりません</div>' };
+  const next = ST_ORDER[ST_ORDER.indexOf(t.st) + 1];
+  const dod = DOD[t.seq] || [['受け入れの条件を満たす', false], ['回帰テストを足す', false]];
+  const cm = COMMENTS[t.seq] || [];
+  return {
+    actions: `<button class="ib" data-toast="モックでは編集画面を省略しています（タイトル・説明は全画面のエディタで直す）" type="button">${ic('edit')}</button>`,
+    large: false,
+    body: `
+      <div class="r-top" style="margin-top:10px"><code>pb-${t.seq}</code><span>タスク</span>${PRIO[t.prio] ? `<span class="prio">${PRIO[t.prio]}</span>` : ''}</div>
+      <h2 class="d-title">${esc(t.title)}</h2>
+      <div class="status-row">
+        <button class="status-btn" data-sheet="status" data-seq="${t.seq}" type="button">${badge(t.st)}${ic('down', 18)}</button>
+        ${next && next !== 'done' ? `<button class="next-btn" data-act="next" data-seq="${t.seq}" type="button">${ST[next]}へ</button>` : ''}
+      </div>
+      <div class="group">
+        <button class="gi" data-sheet="assignee" data-seq="${t.seq}" type="button"><span class="lab">担当</span><span class="v">${t.who ? `<span class="av">${t.who[0]}</span>${t.who}` : '未割当'}</span>${ic('chev', 18)}</button>
+        ${t.agent ? `<div class="gi"><span class="lab">実行者</span><span class="v">${agentChip(t.agent)}</span></div>` : ''}
+        <button class="gi" data-sheet="gantt" data-seq="${t.seq}" type="button"><span class="lab">予定</span><span class="v" style="font-variant-numeric:tabular-nums">${t.tl ? `${dl(t.s)}　${t.tl}` : `${dl(t.s)} → ${overdue(t) ? `<b style="color:var(--pb-danger-text)">⚠ ${dl(t.e)}</b>` : dl(t.e)}`}</span>${ic('chev', 18)}</button>
+        <div class="gi"><span class="lab">優先度</span><span class="v">${PRIO[t.prio] || '中'}</span></div>
+        <div class="gi"><span class="lab">エピック</span><span class="v">${t.epic !== null ? `<span class="epic-dot" style="display:inline-block;width:12px;height:3px;border-radius:2px;background:var(--pb-epic-${t.epic})"></span>${EPICS[t.epic]}` : 'なし'}</span></div>
+        <div class="gi"><span class="lab">タグ</span><span class="v">${t.tags.map((x) => `<span class="tag">${x}</span>`).join('') || 'なし'}</span></div>
+        <div class="gi"><span class="lab">実行モード</span><span class="v">エージェントが下書き</span></div>
+      </div>
+      <div class="gh"><span>説明</span></div>
+      <div class="md">
+        <h4>概要</h4><p>PBをスマフォやタブレットのブラウザからアクセスする際のGUIを実装する。デザインモックを生成し、担当者と合意してから実装に入る。</p>
+        <ul><li>iOS（直近2世代の iPhone / iPad）</li><li>Android（直近2世代の Pixel）</li></ul>
+        <h4>制約条件</h4><ul><li>1サーバ構成は崩さない</li><li>APIは既存を利用し、GUIをクライアント端末によって切り替える</li></ul>
+      </div>
+      <div class="gh"><span>完了条件</span><span>${dod.filter((d) => d[1]).length}/${dod.length}</span></div>
+      <div class="group">${dod.map((d, i) => `<button class="dod${d[1] ? ' on' : ''}" data-act="dod" data-seq="${t.seq}" data-i="${i}" type="button"><span class="box">${d[1] ? '✓' : ''}</span><span>${esc(d[0])}</span></button>`).join('')}</div>
+      <div class="gh"><span>コメント</span><span>${cm.length}</span></div>
+      <div id="cmts">${cm.map((c) => `<div class="cmt${c.agent ? ' agent' : ''}"><span class="av">${c.agent ? ic('agent', 14) : c.who[0]}</span><div class="bub"><div class="h"><b>${esc(c.who)}</b>${c.agent ? '<span class="ai">AI</span>' : ''}<span>${c.at}</span></div><div class="b">${esc(c.body)}</div></div></div>`).join('') || '<p class="foot">まだコメントはありません</p>'}</div>`,
+    footer: `<div class="composer"><textarea id="draft" rows="1" placeholder="コメントを書く" aria-label="コメント">${esc(S.draft)}</textarea><button class="send" data-act="send" data-seq="${t.seq}" aria-label="送信" type="button">${ic('send', 20)}</button></div>`,
+  };
+};
+
+function searchResults() {
+  const q = S.q.trim();
+  if (!q) return `<div class="gh"><span>最近の検索</span></div><div class="chips" style="flex-wrap:wrap">${['ガント', '認証', '担当:自分', '期日超過'].map((x) => `<button class="chip" data-act="q" data-v="${x}" type="button">${x}</button>`).join('')}</div>`;
+  const xs = T.filter((t) => t.title.includes(q) || String(t.seq).includes(q) || t.tags.some((g) => g.includes(q)));
+  return `<p class="count">${xs.length}件</p><div class="list cards">${xs.map((t) => card(t, { noswipe: true })).join('') || '<div class="empty" style="height:200px"><div><b>見つかりません</b>別の言葉で探してみてください</div></div>'}</div>`;
+}
+SCREENS.search = () => ({
+  body: `<div class="sticky-top"><label class="field">${ic('search', 20)}<input id="q" type="search" placeholder="タイトル・本文・番号で探す" value="${esc(S.q)}" autocomplete="off"></label>
+    <div class="chips"><button class="chip" aria-pressed="false" type="button">状態</button><button class="chip" aria-pressed="false" type="button">担当</button><button class="chip" aria-pressed="false" type="button">タグ</button><button class="chip" aria-pressed="false" type="button">期日</button><button class="chip" aria-pressed="false" type="button">スプリント</button></div></div>
+    <div id="results">${searchResults()}</div>`,
+});
+
+SCREENS.notifications = () => {
+  const days = [...new Set(NOTIFS.map((n) => n.day))];
+  return {
+    actions: `<button class="ib" data-act="readall" type="button">すべて既読</button>`,
+    body: days.map((d) => `<div class="gh"><span>${d}</span></div><div class="group">${NOTIFS.filter((n) => n.day === d).map((n) => `<button class="nt${S.read.has(n.id) ? ' read' : ''}" data-act="notif" data-id="${n.id}" type="button"><span class="dot"></span>${n.agent ? `<span class="av" style="background:var(--pb-ai-bg);color:var(--pb-ai-text)">${ic('agent', 14)}</span>` : ''}<span class="tx">${esc(n.text)}<time>${n.at}</time></span></button>`).join('')}</div>`).join(''),
+  };
+};
+
+const MENU = [
+  ['プロジェクト', [['gantt', 'gantt', 'ガント'], ['timeline', 'clock', 'タイムライン'], ['docs', 'doc', 'Docs'], ['insights', 'chart', '進捗分析'], ['settings', 'sliders', 'プロジェクト設定'], ['agents', 'plug', 'エージェント連携']]],
+  ['管理', [['admin-users', 'users', 'アカウント / 権限'], ['audit', 'shield', '監査ログ'], ['app-settings', 'gear', 'アプリケーション設定']]],
+  ['自分', [['me', 'user', '自分の設定'], ['projects', 'folder', 'プロジェクト一覧']]],
+];
+SCREENS.more = () => {
+  const p = PROJECTS.find((x) => x.key === S.project);
+  return {
+    body: `
+      <button class="group gi" style="border:1px solid var(--pb-line);min-height:68px" data-sheet="project" type="button"><span class="proj-chip" style="margin:0;border:0;background:none;padding:0"><span class="pk" style="width:40px;height:40px;border-radius:12px;font-size:14px">${p.key.toUpperCase()}</span></span><span class="lab"><b>${p.name}</b><small>プロジェクトを切り替える</small></span>${ic('down', 18)}</button>
+      ${MENU.map(([h, items]) => `<div class="gh"><span>${h}</span></div><div class="group">${items.map(([k, i, l]) => `<button class="gi" data-push="${k}" type="button">${ic(i)}<span class="lab">${l}</span>${ic('chev', 18)}</button>`).join('')}</div>`).join('')}
+      <div class="gh"><span>表示</span></div>
+      <div class="group">
+        <button class="gi" data-act="pcmode" type="button">${ic('pc')}<span class="lab">PC版で表示<small>この端末で一時的にPCの画面へ切り替える</small></span></button>
+        ${S.bare ? `<button class="gi" data-act="unbare" type="button">${ic('x')}<span class="lab">モックの台紙に戻る</span></button>` : ''}
+        <button class="gi" data-act="logout" type="button">${ic('logout')}<span class="lab">ログアウト</span></button>
+      </div>
+      <p class="foot">権限の無い項目は出しません（GuiDesign 4.3 と同じ）。</p>`,
+  };
+};
+
+SCREENS.projects = () => ({
+  body: `<div class="list">${PROJECTS.map((p) => `<button class="card" data-act="project" data-v="${p.key}" type="button" style="display:flex;gap:12px;align-items:center"><span class="pk" style="display:grid;place-items:center;width:44px;height:44px;border-radius:13px;background:${p.key === S.project ? 'var(--pb-accent)' : 'var(--pb-active)'};color:${p.key === S.project ? 'var(--pb-on-accent)' : 'var(--pb-text)'};font-weight:800;font-size:13px;flex:none">${p.key.toUpperCase()}</span><span style="flex:1;min-width:0"><b style="display:block">${p.name}</b><small style="color:var(--pb-text-muted)">自分の未完了 ${p.mine}件 ・ 全体 ${p.open}件</small></span>${ic('chev', 18)}</button>`).join('')}</div>`,
+  fab: true,
+});
+
+const PALS = {
+  pc: { name: '現行', note: 'PC 版のタイムラインの色（5.15）。比べるための基準' },
+  soda: { name: 'ソーダ', note: '空色・アプリコット・ミント。補色に近い青と橙を明度でそろえ、緑を淡く添える。いちばん軽い' },
+  citrus: { name: 'シトラス', note: 'ティール・マリーゴールド・ライム。黄みに寄せて明るく元気。押しがいちばん目に入る' },
+  lagoon: { name: 'ラグーン', note: 'ターコイズ・タンジェリン・アクア。進行と完了を同じ寒色の系統に置き、押しの暖色だけを浮かせる' },
+  sakura: { name: 'さくら', note: 'ブルー・サーモン・セージ。いちばん彩度が低く落ち着く。長く眺める会場の大画面向き' },
+};
+const SYM = { todo: '○', in_progress: '●', review: '◐', done: '✓' };
+const phoneLand = () => (S.bare ? window.innerWidth > window.innerHeight && mode() === 'phone' : !!DEV[S.device].land);
+const longVertical = () => mode() === 'phone' && !phoneLand();
+
+function gbar(t, pos, vert) {
+  const st = S.gstyle;
+  const style = (vert ? `top:${pos.a}px;height:${pos.b}px` : `left:${pos.a}px;width:${pos.b}px`) + (t.epic !== null ? `;--epic:var(--pb-epic-${t.epic})` : '');
+  const gl = st === 'b' ? `pb-${t.seq}` : st === 'c' ? `${SYM[t.st]} ${esc(t.title)}` : '';
+  return `<button class="gb st-${t.st}${overdue(t) ? ' over' : ''}" style="${style}" data-sheet="gantt" data-seq="${t.seq}" type="button" aria-label="pb-${t.seq} ${dl(t.s)}から${dl(t.e)}"><span class="sl"></span><span class="gl">${gl}</span><span class="gx"><b>pb-${t.seq}</b>${dl(t.s)}–${dl(t.e)}${overdue(t) ? ' <span class="dg">⚠</span>' : ''}</span></button>`;
+}
+function ganttH(rows, N) {
+  const W = { day: 36, week: 15, month: 7 }[S.zoom];
+  let labels = '', ticks = '', we = '';
+  for (let i = 0; i < N; i++) {
+    const d = new Date(GSTART); d.setDate(d.getDate() + i);
+    const dow = d.getDay();
+    const show = S.zoom === 'day' ? true : S.zoom === 'week' ? dow === 1 : i % 14 === 0;
+    if (show) labels += `<span class="glab" style="left:${i * W + 3}px">${S.zoom === 'day' ? d.getDate() : dl(i)}</span>`;
+    ticks += `<span class="gtk${dow === 1 ? ' maj' : ''}" style="left:${i * W}px"></span>`;
+    if (dow === 6 || dow === 0) we += `<div class="we ${dow === 6 ? 'sat' : 'sun'}" style="left:${118 + i * W}px;top:30px;bottom:0;width:${W}px"></div>`;
+  }
+  const grid = `background-image:repeating-linear-gradient(to right, var(--g-grid) 0 1px, transparent 1px ${7 * W}px)`;
+  return `<div class="gantt g-h gs-${S.gstyle}${S.gedit ? ' editing' : ''}"><div class="gscroll"><div class="gin" style="width:${118 + N * W + 170}px">
+    ${we}
+    <div class="grow ghead"><div class="gname" style="justify-content:center">チケット</div><div class="gtrack">${labels}${ticks}</div></div>
+    ${rows.map((t) => `<div class="grow"><button class="gname" data-push="ticket:${t.seq}" type="button" aria-label="pb-${t.seq} の詳細を開く"><code>pb-${t.seq}</code><span>${esc(t.title)}</span></button><div class="gtrack" style="${grid}">${gbar(t, { a: t.s * W, b: (t.e - t.s + 1) * W }, false)}</div></div>`).join('')}
+    <div class="today" style="left:${118 + TODAY * W + W / 2}px"></div>
+  </div></div></div>`;
+}
+function ganttV(rows, N) {
+  const H = { day: 26, week: 12, month: 6 }[S.zoom];
+  let dates = '', we = '';
+  for (let i = 0; i < N; i++) {
+    const d = new Date(GSTART); d.setDate(d.getDate() + i);
+    const dow = d.getDay();
+    const show = S.zoom === 'day' ? true : S.zoom === 'week' ? dow === 1 : i % 14 === 0;
+    if (show) dates += `<span class="${dow === 0 || dow === 6 ? 'we-t' : ''}" style="top:${i * H}px">${dl(i)}</span>`;
+    if (dow === 6 || dow === 0) we += `<div class="we ${dow === 6 ? 'sat' : 'sun'}" style="left:0;right:0;top:${i * H}px;height:${H}px"></div>`;
+  }
+  const grid = `background-image:repeating-linear-gradient(to bottom, var(--g-grid) 0 1px, transparent 1px ${7 * H}px)`;
+  return `<div class="gantt g-v gs-${S.gstyle}${S.gedit ? ' editing' : ''}"><div class="gscroll v"><div class="gin" style="width:${46 + rows.length * 56}px">
+    <div class="gvh"><div class="gcorner">日付</div>${rows.map((t) => `<div class="gch"><code>${t.seq}</code><span>${esc(t.title)}</span></div>`).join('')}</div>
+    <div class="gvb" style="height:${N * H + 8}px">
+      <div class="gdates" style="height:${N * H + 8}px">${dates}</div>
+      <div class="gcols" style="${grid}">${we}${rows.map((t) => `<div class="gcol">${gbar(t, { a: t.s * H, b: (t.e - t.s + 1) * H }, true)}</div>`).join('')}<div class="today-h" style="top:${TODAY * H + H / 2}px"></div></div>
+    </div>
+  </div></div></div>`;
+}
+SCREENS.gantt = () => {
+  const N = 42;
+  const rows = T.filter((t) => t.stage || t.st !== 'done').slice(0, 10);
+  const vert = false;
+  return {
+    actions: `<button class="ib" data-act="gedit" type="button">${S.gedit ? '完了' : '編集'}</button>`,
+    large: !phoneLand(),
+    body: `
+      <div class="toolbar"><div class="mseg">${[['day', '日'], ['week', '週'], ['month', '月']].map(([v, l]) => `<button data-seg="zoom|${v}" aria-pressed="${S.zoom === v}" type="button">${l}</button>`).join('')}</div></div>
+      <p class="foot" style="margin:0 4px 10px">${vert ? '画面の長い方向（縦）に日付が流れます。横に倒すと横に流れます。' : ''}${S.gedit ? '帯の両端の掴みしろをドラッグで動かします。' : 'チケット名を押すと詳細、帯を押すと日付を直せます。'}</p>
+      ${vert ? ganttV(rows, N) : ganttH(rows, N)}`,
+  };
+};
+
+const TL_LANES = [
+  { name: '受付', items: [
+    { a: [9, 0], b: [10, 0], t: '開場準備', st: 'done', main: true, note: '9:58 終了' },
+    { a: [10, 0], b: [12, 30], t: '受付対応', st: 'prog', main: true, note: '残り 80分' },
+    { a: [13, 0], b: [14, 0], t: '午後の受付', st: 'todo', main: true, note: '13:00 開始' },
+    { a: [9, 30], b: [10, 30], t: '案内表示の設置', st: 'done', note: '10:24 終了' },
+    { a: [10, 15], b: [11, 30], t: '名札の補充', st: 'prog', note: '残り 20分' },
+  ] },
+  { name: '会場A', items: [
+    { a: [9, 30], b: [10, 30], t: 'リハーサル', st: 'done', main: true, note: '10:30 終了' },
+    { a: [10, 30], b: [11, 0], t: '基調講演', st: 'late', main: true, note: '+10分' },
+    { a: [11, 10], b: [12, 0], t: 'パネル討論', st: 'todo', main: true, note: '11:10 開始' },
+    { a: [12, 0], b: [13, 0], t: '昼休憩', st: 'todo', main: true, note: '12:00 開始' },
+    { a: [13, 10], b: [14, 30], t: 'セッション1', st: 'todo', main: true, note: '13:10 開始' },
+    { a: [14, 40], b: [15, 40], t: 'セッション2', st: 'todo', main: true, note: '14:40 開始' },
+    { a: [10, 0], b: [11, 0], t: '配布資料の準備', st: 'done', note: '10:52 終了' },
+    { a: [10, 50], b: [11, 20], t: 'マイクの電池交換', st: 'prog', note: '残り 10分' },
+    { a: [11, 0], b: [11, 30], t: '登壇者の案内', st: 'wait', note: '+10分' },
+  ] },
+  { name: '配信', items: [
+    { a: [9, 0], b: [10, 20], t: '機材確認', st: 'done', main: true, note: '10:12 終了' },
+    { a: [10, 30], b: [15, 40], t: '本番配信', st: 'prog', main: true, note: '残り 270分' },
+    { a: [10, 30], b: [12, 0], t: '回線の監視', st: 'prog', note: '残り 50分' },
+    { a: [10, 45], b: [11, 45], t: '字幕の確認', st: 'prog', note: '残り 35分' },
+  ] },
+];
+const fmtT = (p) => `${p[0]}:${String(p[1]).padStart(2, '0')}`;
+const TL_ST = { done: '完了', prog: '進行中', late: '押している', todo: '未着手', wait: '開始待ち' };
+const TLT = [];
+(() => {
+  const map = { done: 'done', prog: 'in_progress', late: 'in_progress', todo: 'todo', wait: 'todo' };
+  let n = 501;
+  TL_LANES.forEach((l) => l.items.forEach((x) => {
+    x.seq = n++;
+    TLT.push({ seq: x.seq, title: x.t, st: map[x.st], who: null, prio: 'mid', epic: null, stage: true, s: TODAY, e: TODAY, tags: [l.name, x.main ? 'メイン' : 'サブ'], tl: `${fmtT(x.a)}–${fmtT(x.b)}` });
+  }));
+})();
+const mins = (p) => p[0] * 60 + p[1];
+function packLanes(items) {
+  const lanes = [items.filter((x) => x.main)];
+  items.filter((x) => !x.main).sort((p, q) => mins(p.a) - mins(q.a)).forEach((x) => {
+    let i = 1;
+    while (lanes[i] && lanes[i].some((y) => mins(y.a) < mins(x.b) && mins(x.a) < mins(y.b))) i++;
+    (lanes[i] = lanes[i] || []).push(x);
+  });
+  return lanes;
+}
+function tbar(x, style, sub) {
+  const dg = x.st === 'late' || x.st === 'wait';
+  return `<button class="tb ${x.st}${sub ? ' sub' : ''}" style="${style}" data-push="ticket:${x.seq}" type="button" aria-label="${x.t} の詳細を開く"><b>${x.t}</b><small><span class="tg">${TL_ST[x.st]}</span><span class="${dg ? 'dg' : ''}">${x.note}</span></small></button>`;
+}
+const laneTags = (n) => `<span class="lt">メイン</span>${n > 1 ? `<span class="lt">サブ×${n - 1}</span>` : ''}`;
+SCREENS.timeline = () => {
+  const start = 9, end = 16;
+  const vert = longVertical();
+  const packed = TL_LANES.map((l) => ({ name: l.name, lanes: packLanes(l.items) }));
+  const tools = `<div class="toolbar"><div class="mseg"><button aria-pressed="true" type="button">当日</button><button aria-pressed="false" data-toast="当初計画の版を重ねて振り返る表示（モックでは省略）" type="button">当初計画と比べる</button></div></div>
+      <p class="foot" style="margin:0 4px 10px">${vert ? '画面の長い方向（縦）に時刻が流れます。横に倒すと横に流れます。' : ''}重なる準備・片付けはサブのレーンに積みます。枠を押すと詳細が開きます。</p>
+      <div class="tl-legend"><span><i style="background:var(--tl-prog-bg);border-color:var(--tl-prog-line)"></i>進行中</span><span><i style="background:var(--tl-late-bg);border-color:var(--tl-late-line)"></i>押している</span><span><i style="background:var(--tl-done-bg);border-color:var(--tl-done-line)"></i>完了</span><span><i style="background:var(--pb-1);border-color:var(--pb-8)"></i>未着手</span><span><i style="background:var(--pb-1);border-color:var(--pb-danger)"></i>開始待ち</span></div>`;
+  if (!vert) {
+    const HW = mode() === 'phone' ? 110 : 150;
+    const x = (p) => ((p[0] - start) + p[1] / 60) * HW;
+    let hours = '', ticks = '';
+    for (let h = start; h <= end; h++) {
+      hours += `<span style="left:${x([h, 0])}px">${h}:00</span>`;
+      for (let q = 0; q < 4; q++) if (h < end || q === 0) ticks += `<span class="gtk${q === 0 ? ' maj' : ''}" style="left:${x([h, q * 15])}px"></span>`;
+    }
+    const vl = `background-image:repeating-linear-gradient(to right, var(--g-grid) 0 1px, transparent 1px ${HW}px)`;
+    return {
+      large: !phoneLand(),
+      body: `${tools}
+      <div class="tlx gs-${S.gstyle}"><div class="tlx-in" style="width:${88 + (end - start) * HW + 24}px">
+        <div class="tlrow head"><div class="ln"></div><div class="tr">${hours}${ticks}</div></div>
+        ${packed.map((l) => `<div class="tlrow" style="height:${10 + l.lanes.length * 46}px"><div class="ln"><b>${l.name}</b>${laneTags(l.lanes.length)}</div><div class="tr" style="${vl}">${l.lanes.map((ln, i) => (i ? `<div class="sb" style="top:${5 + i * 46}px;height:46px"></div>` : '') + ln.map((it) => tbar(it, `top:${10 + i * 46}px;left:${x(it.a) + 1}px;width:${x(it.b) - x(it.a) - 2}px`, i > 0)).join('')).join('')}</div></div>`).join('')}
+        <div class="tlnow-v" style="left:${88 + x([11, 10])}px"></div>
+      </div></div>`,
+    };
+  }
+  const H = 84, MW = 104, SW = 76;
+  const y = (p) => 8 + ((p[0] - start) + p[1] / 60) * H;
+  let times = '';
+  for (let h = start; h <= end; h++) times += `<span style="top:${y([h, 0])}px">${h}:00</span>`;
+  const hl = `background-image:repeating-linear-gradient(to bottom, transparent 0 8px, var(--g-grid) 8px 9px, transparent 9px ${H + 8}px);background-size:100% ${H}px;background-position:0 0`;
+  const lw = (l) => MW + (l.lanes.length - 1) * SW;
+  return {
+    body: `${tools}
+      <div class="tlv gs-${S.gstyle}"><div class="tlv-in" style="width:${40 + packed.reduce((s, l) => s + lw(l), 0)}px">
+        <div class="tlv-head"><div class="tlv-corner"></div>${packed.map((l) => `<div class="tlv-lh" style="width:${lw(l)}px"><b>${l.name}</b><span>${laneTags(l.lanes.length)}</span></div>`).join('')}</div>
+        <div class="tlv-body" style="height:${y([end, 0]) + 12}px">
+          <div class="tlv-times">${times}</div>
+          ${packed.map((l) => `<div class="tlv-lane">${l.lanes.map((ln, i) => `<div class="tlv-col${i ? ' sub' : ''}" style="width:${i ? SW : MW}px;${hl}">${ln.map((it) => tbar(it, `top:${y(it.a) + 1}px;height:${y(it.b) - y(it.a) - 2}px`, i > 0)).join('')}</div>`).join('')}</div>`).join('')}
+          <div class="tlnow-h" style="top:${y([11, 10])}px"></div>
+        </div>
+      </div></div>`,
+  };
+};
+
+SCREENS.insights = () => {
+  const wk = [['10/26', 5, 3], ['11/2', 4, 6], ['11/9', 6, 7], ['11/16', 3, 9], ['11/23', 2, 5]];
+  const max = 16, bw = 36, gap = 24, h = 140;
+  const bars = wk.map(([l, hu, ag], i) => {
+    const x = 24 + i * (bw + gap);
+    const hh = (hu / max) * h, ah = (ag / max) * h;
+    return `<rect x="${x}" y="${h - hh}" width="${bw}" height="${hh}" rx="3" fill="var(--pb-accent)"/><rect x="${x}" y="${h - hh - ah - 2}" width="${bw}" height="${ah}" rx="3" fill="var(--pb-ai)" opacity=".75"/><text x="${x + bw / 2}" y="${h + 16}" text-anchor="middle" font-size="11" fill="var(--pb-text-muted)">${l}</text><text x="${x + bw / 2}" y="${h - hh - ah - 7}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--pb-text)">${hu + ag}</text>`;
+  }).join('');
+  return {
+    body: `
+      <div class="kpis"><div class="kpi"><span class="l">完了（4週）</span><span class="n">50</span></div><div class="kpi"><span class="l">うちエージェント</span><span class="n">60%</span></div><div class="kpi"><span class="l">平均リードタイム</span><span class="n">2.4日</span></div><div class="kpi"><span class="l">差し戻し</span><span class="n">3</span></div></div>
+      <div class="gh"><span>週ごとの完了</span></div>
+      <div class="group" style="padding:12px 8px">
+        <svg viewBox="0 0 330 ${h + 24}" width="100%" aria-label="週ごとの完了件数。人とエージェントの内訳">${bars}<line x1="12" x2="320" y1="${h}" y2="${h}" stroke="var(--pb-line)"/></svg>
+        <div class="chart-legend"><span><i style="background:var(--pb-accent)"></i>人</span><span><i style="background:var(--pb-ai)"></i>エージェント</span></div>
+      </div>
+      <p class="foot">グラフは1画面に1つずつ縦に積みます。表はカードに畳みます。</p>`,
+  };
+};
+
+SCREENS.docs = () => ({
+  body: `<div class="group">${DOCS.map((d) => `<button class="gi" data-push="doc:${d.path}" type="button">${ic('doc')}<span class="lab">${d.title}<small>${d.note}</small></span><span class="v">v${d.v}</span>${ic('chev', 18)}</button>`).join('')}</div>`,
+});
+SCREENS.doc = () => ({
+  large: false,
+  actions: `<button class="ib" data-sheet="toc" type="button">${ic('toc')}</button><button class="ib" data-toast="Markdown の全画面エディタを開く（モックでは省略）" type="button">${ic('edit')}</button>`,
+  body: `<div class="md" style="font-size:16px;padding-top:10px">
+    <p style="color:var(--pb-text-muted);font-size:13px">v13 ・ 11/22 更新</p>
+    <h4 style="font-size:22px;margin-top:6px">規約</h4>
+    <p>誰が作業しても同じであるべきことを書く。個人の好み・端末固有の設定・作業習慣は書かない。</p>
+    <h4>実装の前に</h4>
+    <ul><li><b>推測で実装しない。</b>不明点は設計文書を読むか、質問する。</li><li><b>計画を出し、承認を得てからコードを書く。</b></li></ul>
+    <h4>作業の単位</h4>
+    <ul><li><b>チケット1件を単位にする。</b>スコープ外のファイルを変えない。</li><li><b>範囲外で気づいた問題は、直さずに起票する。</b></li></ul>
+    <h4>ブランチとバージョン</h4>
+    <p>正本は Design.md 11.0〜11.1。表はスマホでは横にスクロールする。</p>
+    <div style="overflow-x:auto;margin:0 -16px;padding:0 16px"><table style="border-collapse:collapse;font-size:13.5px;min-width:460px"><tr style="text-align:left;color:var(--pb-text-muted)"><th style="padding:6px 10px 6px 0">種別</th><th style="padding:6px 10px">ブランチ</th><th style="padding:6px 0">マージ前</th></tr><tr style="border-top:1px solid var(--pb-line)"><td style="padding:6px 10px 6px 0">機能実装</td><td style="padding:6px 10px"><code>feature/pb-…</code></td><td><code>make bump-minor</code></td></tr><tr style="border-top:1px solid var(--pb-line)"><td style="padding:6px 10px 6px 0">修正</td><td style="padding:6px 10px"><code>fix/pb-…</code></td><td><code>make bump-build</code></td></tr></table></div>
+  </div>`,
+});
+
+SCREENS.settings = () => ({
+  body: `<div class="group">${[['sliders', '一般', 'キー・名前・メニューの表示'], ['users', 'メンバー', '4人', 'members'], ['doc', 'タグ', '12件'], ['gantt', 'スプリント', '進行中 1件'], ['clock', 'カレンダー', '土日祝・稼働日'], ['shield', 'ロールと権限', '5ロール']].map(([i, l, s, k]) => `<button class="gi" ${k ? `data-push="${k}"` : `data-toast="「${l}」は同じ型（グループ化したリスト→項目の画面）で作る"`} type="button">${ic(i)}<span class="lab">${l}<small>${s}</small></span>${ic('chev', 18)}</button>`).join('')}</div>
+    <p class="foot">選んだ項目は1画面ずつ開きます。iPad 横では右側に開きます。</p>`,
+});
+SCREENS.members = () => ({
+  body: `<div class="group">${USERS.map((u) => `<div class="gi"><span class="av lg">${u.name[0]}</span><span class="lab">${u.name}<small>${u.mail}</small></span><select aria-label="${u.name}の役割"><option${u.role === 'オーナー' ? ' selected' : ''}>オーナー</option><option${u.role === 'PM' ? ' selected' : ''}>PM</option><option${u.role === 'メンバー' ? ' selected' : ''}>メンバー</option><option>閲覧のみ</option></select></div>`).join('')}</div>
+    <p class="foot">役割は端末の標準ピッカーで選びます（iOS はホイール、Android はダイアログ）。</p>`,
+  fab: true,
+});
+SCREENS['admin-users'] = () => ({
+  body: `<label class="field">${ic('search', 20)}<input type="search" placeholder="名前・メールで探す"></label>
+    <div class="group">${USERS.map((u) => `<button class="gi" data-toast="ユーザー詳細（役割・第2要素のリセット・無効化）を開く" type="button"><span class="av lg">${u.name[0]}</span><span class="lab">${u.name}<small>${u.mail}</small></span><span class="v">${u.st === '招待中' ? '<span class="tag">招待中</span>' : u.role}</span>${ic('chev', 18)}</button>`).join('')}</div>`,
+  fab: true,
+});
+SCREENS.audit = () => ({
+  body: `<div class="chips"><button class="chip" aria-pressed="true" type="button">すべて</button><button class="chip" aria-pressed="false" type="button">チケット</button><button class="chip" aria-pressed="false" type="button">認証</button><button class="chip" aria-pressed="false" type="button">設定</button></div>
+    <div class="group">${AUDIT.map(([at, a, act, tg]) => `<div class="gi" style="align-items:flex-start;padding:10px 14px"><span class="lab"><small style="font-variant-numeric:tabular-nums">${at}　${esc(a)}</small><code style="font-size:13px">${act}</code><small>${esc(tg)}</small></span></div>`).join('')}</div>`,
+});
+SCREENS['app-settings'] = () => {
+  const tabs = [['general', '一般'], ['tls', 'TLS 証明書'], ['db', 'DB'], ['work', '作業記録']];
+  const rows = {
+    general: [['サイト名', 'Project Backyard'], ['既定の言語', '日本語'], ['セッションの期限', '14日']],
+    tls: [['証明書', 'pb.example.com'], ['期限', '2027/03/01'], ['差し替え', 'PEM を選ぶ']],
+    db: [['接続先', 'db:5432'], ['バックアップ', '書き出す']],
+    work: [['計時の方針', '報告優先'], ['登録を必須にする', 'しない']],
+  }[S.settingsTab];
+  return {
+    body: `<div class="toolbar"><div class="mseg scroll">${tabs.map(([k, l]) => `<button data-seg="settingsTab|${k}" aria-pressed="${S.settingsTab === k}" type="button">${l}</button>`).join('')}</div></div>
+      <div class="group">${rows.map(([l, v]) => `<button class="gi" type="button"><span class="lab">${l}</span><span class="v">${v}</span>${ic('chev', 18)}</button>`).join('')}</div>
+      ${S.settingsTab === 'tls' ? '<p class="foot">⟳ 再起動すると反映されます</p>' : ''}`,
+  };
+};
+SCREENS.agents = () => ({
+  body: `<div class="group"><div class="gi">${ic('agent')}<span class="lab">Claude Code 4<small>最終接続 11/25 19:18</small></span><span class="v"><span class="ai">接続中</span></span></div><div class="gi">${ic('agent')}<span class="lab">Claude Code 2<small>最終接続 11/25 18:02</small></span><span class="v">待機</span></div></div>
+    <p class="foot">リポジトリの初回接続（MCP の設定ファイルの書き出し）は PC 版で行います。スマホでは状態の確認と停止だけ。</p>`,
+});
+SCREENS.me = () => ({
+  body: `<div class="group"><div class="gi" style="min-height:72px"><span class="av lg">田</span><span class="lab"><b>田中</b><small>tanaka@example.com</small></span></div></div>
+    <div class="gh"><span>表示</span></div>
+    <div class="group" style="padding:12px 14px;display:flex;flex-direction:column;gap:12px">
+      <div><div class="flab" style="margin-top:0">表示モード</div><div class="mseg">${[['auto', '自動'], ['mobile', 'モバイル'], ['pc', 'PC']].map(([v, l]) => `<button data-seg="viewMode|${v}" aria-pressed="${S.viewMode === v}" type="button">${l}</button>`).join('')}</div><p class="foot" style="margin:6px 2px 0">自動は、タッチ操作で短辺が 1024px 未満の端末をモバイルにします。この端末にだけ保存します。</p></div>
+      <div><div class="flab" style="margin-top:0">テーマ</div><div class="mseg">${[['light', 'ライト'], ['dark', 'ダーク']].map(([v, l]) => `<button data-act="theme" data-v="${v}" aria-pressed="${S.theme === v}" type="button">${l}</button>`).join('')}</div></div>
+      <div><div class="flab" style="margin-top:0">色相</div><div class="mseg">${[['blue', 'ブルー'], ['green', 'グリーン']].map(([v, l]) => `<button data-act="hue" data-v="${v}" aria-pressed="${S.hue === v}" type="button">${l}</button>`).join('')}</div></div>
+    </div>
+    <div class="gh"><span>アカウント</span></div>
+    <div class="group">${[['key', 'パスキー', '2台'], ['shield', '第2要素', '認証アプリ'], ['key', 'アクセストークン', '3件'], ['agent', 'エージェント', '2件']].map(([i, l, v]) => `<button class="gi" type="button">${ic(i)}<span class="lab">${l}</span><span class="v">${v}</span>${ic('chev', 18)}</button>`).join('')}</div>
+    <div class="group" style="margin-top:20px"><button class="gi danger" data-act="logout" type="button">ログアウト</button></div>`,
+});
+
+/* ── シート ── */
+function sheetHTML() {
+  const sh = S.sheet;
+  if (!sh) return '';
+  const pop = mode() !== 'phone' ? ' pop' : '';
+  const head = (t) => `<div class="grab"></div><div class="sh-h"><h3>${t}</h3><button class="ib" data-close type="button" aria-label="閉じる">${ic('x')}</button></div>`;
+  let body = '';
+  if (sh.type === 'status') {
+    const t = tk(sh.seq);
+    body = head(`pb-${t.seq} の状態`) + ST_ORDER.map((s) => `<button class="opt" role="menuitemradio" aria-checked="${t.st === s}" data-act="setst" data-seq="${t.seq}" data-v="${s}" type="button">${badge(s)}${t.st === s ? '<span class="chk">✓</span>' : ''}</button>`).join('') + '<p class="foot">進められない状態は出しません（遷移の規則はサーバが正本）。</p>';
+  } else if (sh.type === 'assignee') {
+    const t = tk(sh.seq);
+    body = head('担当を選ぶ') + [...PEOPLE, null].map((p) => `<button class="opt" aria-checked="${t.who === p}" data-act="setwho" data-seq="${t.seq}" data-v="${p || ''}" type="button"><span class="av">${p ? p[0] : '–'}</span>${p || '未割当にする'}${t.who === p ? '<span class="chk">✓</span>' : ''}</button>`).join('');
+  } else if (sh.type === 'filter') {
+    body = head('フィルタ') + `<div class="flab">担当</div><div class="mseg">${[['all', '全員'], ['me', '自分'], ['none', '未割当']].map(([v, l]) => `<button data-seg="who|${v}" aria-pressed="${S.who === v}" type="button">${l}</button>`).join('')}</div>
+      <div class="flab">グループ</div><div class="mseg">${[['none', 'なし'], ['epic', 'エピック'], ['tag', 'タグ']].map(([v, l]) => `<button data-seg="group|${v}" aria-pressed="${S.group === v}" type="button">${l}</button>`).join('')}</div>
+      <button class="big" data-close type="button">${backlogItems().length}件を表示</button>`;
+  } else if (sh.type === 'project') {
+    body = head('プロジェクト') + PROJECTS.map((p) => `<button class="opt" aria-checked="${S.project === p.key}" data-act="project" data-v="${p.key}" type="button"><span class="pk" style="display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--pb-active);font-weight:800;font-size:11px">${p.key.toUpperCase()}</span>${p.name}${S.project === p.key ? '<span class="chk">✓</span>' : ''}</button>`).join('');
+  } else if (sh.type === 'new') {
+    body = head('新しいチケット') + `<textarea id="newTitle" class="inp" rows="2" placeholder="何をするか（タイトル）">${esc(S.newTitle)}</textarea>${S.newErr ? `<p class="foot" style="color:var(--pb-danger-text);margin-top:6px">${S.newErr}</p>` : ''}
+      <div class="flab">種別</div><div class="mseg">${[['task', 'タスク'], ['bug', 'バグ'], ['epic', 'エピック']].map(([v, l]) => `<button data-seg="newType|${v}" aria-pressed="${S.newType === v}" type="button">${l}</button>`).join('')}</div>
+      <div class="gi" style="padding:14px 2px 0;border:0"><span class="lab">オンステージに置く<small>すぐ取りかかるもの</small></span><button class="switch" role="switch" aria-checked="${S.newStage}" data-act="newstage" aria-label="オンステージに置く" type="button"></button></div>
+      <button class="big" data-act="create" type="button">作成する</button><button class="big sub" data-toast="詳細を入れて作る全画面のフォーム（モックでは省略）" type="button">詳細を入れて作る</button>`;
+  } else if (sh.type === 'gantt') {
+    const t = tk(sh.seq);
+    if (!S.gsheet || S.gsheet.seq !== t.seq) S.gsheet = { seq: t.seq, s: t.s, e: t.e };
+    const g = S.gsheet;
+    body = head(`pb-${t.seq} の予定`) + `<p style="font-size:14px;color:var(--pb-text-muted);margin-bottom:8px">${esc(t.title)}</p>
+      <div class="group" style="padding:6px 14px">
+        <div class="gi" style="border:0;padding:6px 0"><span class="lab">開始</span><span class="stepper"><button data-act="gstep" data-f="s" data-d="-1" type="button" aria-label="1日前へ">−</button><output>${dl(g.s)}</output><button data-act="gstep" data-f="s" data-d="1" type="button" aria-label="1日後へ">＋</button></span></div>
+        <div class="gi" style="padding:6px 0"><span class="lab">期日</span><span class="stepper"><button data-act="gstep" data-f="e" data-d="-1" type="button" aria-label="1日前へ">−</button><output>${dl(g.e)}</output><button data-act="gstep" data-f="e" data-d="1" type="button" aria-label="1日後へ">＋</button></span></div>
+      </div>
+      <p class="foot">期間 ${g.e - g.s + 1}日。後ろに依存するチケットがあれば、保存の前にずれる先を見せる。</p>
+      <button class="big" data-act="gsave" type="button">保存する</button><button class="big sub" data-push="ticket:${t.seq}" type="button">チケットを開く</button>`;
+  } else if (sh.type === 'toc') {
+    body = head('目次') + ['規約', '実装の前に', '作業の単位', 'ブランチとバージョン', '人の承認が要ること'].map((h, i) => `<button class="opt" data-close type="button" style="padding-left:${i ? 24 : 12}px">${h}</button>`).join('');
+  }
+  return `<div class="scrim" data-close></div><div class="sheet${pop}" role="dialog" aria-modal="true">${body}</div>`;
+}
+
+/* ── 描画 ── */
+function pane(k, opt = {}) {
+  const b = base(k);
+  const fn = SCREENS[b];
+  const sc = fn ? fn(k) : { body: `<div class="empty">${k}</div>` };
+  const st = opt.stack || stack();
+  const idx = st.lastIndexOf(k);
+  const prev = idx > 0 ? st[idx - 1] : null;
+  const m = mode();
+  const showBack = prev && !opt.noBack && !(m === 'tablet-l' && TAB_ROOTS.includes(prev) && prev === 'more');
+  const large = sc.large !== false && !phoneLand();
+  const isRoot = TAB_ROOTS.includes(k) || (m === 'tablet-l' && !showBack);
+  const left = showBack
+    ? `<button class="ib back" data-back type="button">${ic('back')}<span>${titleOf(prev)}</span></button>`
+    : (isRoot && m !== 'tablet-l' ? `<button class="proj-chip" data-sheet="project" type="button"><span class="pk">${S.project.toUpperCase()}</span><span style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${PROJECTS.find((p) => p.key === S.project).name}</span>${ic('down', 14)}</button>` : '');
+  return `<section class="pane${large ? '' : ' nolarge'}${opt.cls ? ' ' + opt.cls : ''}" data-pane="${k}">
+    <div class="topbar"><div class="tb-l">${left}</div><div class="t">${titleOf(k)}</div><div class="tb-r">${sc.actions || ''}</div></div>
+    <div class="content" data-key="${k}">${large ? `<h1 class="large">${titleOf(k)}</h1>` : ''}${sc.body}</div>
+    ${sc.footer || ''}
+    ${sc.fab ? `<button class="fab" data-sheet="new" aria-label="新しいチケット" type="button">${ic('plus', 26)}</button>` : ''}
+  </section>`;
+}
+
+function rail() {
+  const cur = top();
+  const curBase = base(cur) === 'ticket' ? stack()[stack().length - 2] : (base(cur) === 'doc' ? 'docs' : cur);
+  const item = (k, i, l, extra = '') => `<button class="ri" data-nav="${k}" aria-current="${curBase === k ? 'page' : 'false'}" type="button">${ic(i, 20)}<span>${l}</span>${extra}</button>`;
+  const p = PROJECTS.find((x) => x.key === S.project);
+  const n = unread();
+  return `<nav class="rail" aria-label="メインメニュー">
+    <button class="proj-chip" data-sheet="project" type="button"><span class="pk">${p.key.toUpperCase()}</span><span>${p.name}</span><span class="chev">${ic('down', 14)}</span></button>
+    ${item('notifications', 'bell', '通知', n ? `<span class="cnt">${n}</span>` : '')}
+    ${item('dashboard', 'dash', 'ダッシュボード')}
+    ${item('backlog', 'backlog', 'バックログ', `<span class="n">${T.filter((t) => t.who === '田中' && t.st !== 'done').length}</span>`)}
+    ${item('search', 'search', 'チケット検索')}
+    ${MENU[0][1].map(([k, i, l]) => item(k, i, l)).join('')}
+    <div class="rail-sec">管理</div>
+    ${MENU[1][1].map(([k, i, l]) => item(k, i, l)).join('')}
+    <div class="grow"></div>
+    ${item('projects', 'folder', 'プロジェクト一覧')}
+    ${item('me', 'user', '田中')}
+  </nav>`;
+}
+
+function tabbar() {
+  const tabs = [['dashboard', 'dash', 'ホーム'], ['backlog', 'backlog', 'バックログ'], ['search', 'search', '検索'], ['notifications', 'bell', '通知'], ['more', 'more', 'その他']];
+  const n = unread();
+  return `<nav class="tabbar" aria-label="メインメニュー">${tabs.map(([k, i, l]) => `<button class="tab" data-tab="${k}" aria-current="${S.tab === k ? 'page' : 'false'}" type="button">${ic(i, 24)}${l}${k === 'notifications' && n ? `<span class="cnt">${n > 99 ? '99+' : n}</span>` : ''}</button>`).join('')}</nav>`;
+}
+
+function appHTML() {
+  if (S.loggedOut) {
+    return `<div class="login"><div class="brand"><span class="pk">PB</span><div><b>Project Backyard</b><small>人とエージェントのプロジェクト管理</small></div></div>
+      <button class="big" data-act="login" type="button">${ic('key', 20)}パスキーでログイン</button>
+      <div class="or">またはメールアドレスで</div>
+      <div class="flab">メールアドレス</div><input class="inp" type="email" placeholder="you@example.com" autocomplete="username">
+      <div class="flab">パスワード</div><input class="inp" type="password" autocomplete="current-password">
+      <button class="big sub" data-act="login" type="button">ログイン</button></div>`;
+  }
+  const m = mode();
+  const k = top();
+  let main;
+  if (m === 'tablet-l') {
+    const st = stack();
+    const isTicket = k.startsWith('ticket:');
+    const below = st.length > 1 ? st[st.length - 2] : null;
+    if (isTicket && below && ['backlog', 'search', 'dashboard', 'notifications'].includes(below)) {
+      main = pane(below, { cls: 'list-pane' }) + pane(k, { noBack: true, cls: 'in-split' });
+    } else if (['backlog', 'search'].includes(k)) {
+      main = pane(k, { cls: 'list-pane' }) + '<section class="pane"><div class="empty"><div><b>チケットを選んでください</b>左の一覧から選ぶと、ここに詳細が開きます</div></div></section>';
+    } else {
+      main = pane(k);
+    }
+  } else {
+    main = pane(k);
+  }
+  const hideTabs = m !== 'tablet-l' && (k.startsWith('ticket:') || (phoneLand() && ['gantt', 'timeline'].includes(k)));
+  return `<div class="app ${m === 'tablet-l' ? 'tl' : ''} ${m}">${m === 'tablet-l' ? rail() : ''}<div class="main">${main}</div>${m !== 'tablet-l' && !hideTabs ? tabbar() : ''}${sheetHTML()}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}</div>`;
+}
+
+const screenEl = document.getElementById('screen');
+const frameEl = document.getElementById('frame');
+const fbox = document.getElementById('fbox');
+const stage = document.getElementById('stage');
+
+function render() {
+  screenEl.querySelectorAll('.content[data-key]').forEach((c) => { S.scroll[c.dataset.key] = c.scrollTop; });
+  const d = DEV[S.device];
+  const br = S.chrome === 'browser' && !S.bare;
+  const lock = '<svg width="11" height="13" viewBox="0 0 11 13" aria-hidden="true"><rect x="1" y="5.5" width="9" height="7" rx="1.5" fill="currentColor"/><path d="M3 5.5V4a2.5 2.5 0 0 1 5 0v1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
+  let topC = '', botC = '', appBottom = d.bottom;
+  if (br) {
+    if (S.device === 'iphone') { botC = `<div class="bc bc-safari-b" aria-hidden="true"><span class="bi">‹</span><div class="url">${lock}pb.example.com</div><span class="bi">⋯</span></div>`; appBottom = 0; }
+    else if (S.device === 'iphonel') topC = `<div class="bc bc-land" aria-hidden="true"><span class="bi">‹</span><div class="url">${lock}pb.example.com</div><span class="bi">⋯</span></div>`;
+    else if (S.device === 'pixel') topC = `<div class="bc bc-chrome-t" aria-hidden="true"><div class="url">${lock}pb.example.com/p/pb/backlog</div><span class="tabs">2</span><span class="bi" style="color:var(--pb-text)">⋮</span></div>`;
+    else topC = `<div class="bc bc-ipad" aria-hidden="true"><span class="bi">‹</span><span class="bi" style="opacity:.4">›</span><div class="url">${lock}pb.example.com</div><span class="bi">⇧</span><span class="bi">＋</span></div>`;
+  }
+  screenEl.className = `screen pb-${S.theme} ${S.device}${d.land ? ' land' : ''}${S.pal !== 'pc' ? ' tlp-' + S.pal : ''}`;
+  screenEl.style.cssText = `--pb-hue:${S.hue === 'green' ? 135 : 245};--pb-c:${S.hue === 'green' ? 1.12 : 1};--top:${S.bare ? 'env(safe-area-inset-top, 0px)' : d.top + 'px'};--bottom:${S.bare ? 'env(safe-area-inset-bottom, 0px)' : appBottom + 'px'};--left:${d.left || 0}px;--right:${d.right || 0}px;width:${d.w}px;height:${d.h}px;border-radius:${d.r - 12}px`;
+  frameEl.style.borderRadius = d.r + 'px';
+  const cam = d.cam === 'island' ? '<div class="cam-island"></div>' : d.cam === 'hole' ? '<div class="cam-hole"></div>' : '';
+  const camL = d.cam === 'island-l' ? '<div class="cam-island-l"></div>' : '';
+  screenEl.innerHTML = `${camL}${d.top ? `<div class="sbar">${cam}<span>9:41</span><span class="icons"><svg width="18" height="11" viewBox="0 0 18 11" fill="currentColor" aria-hidden="true"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="6" rx="1"/><rect x="10" y="2.5" width="3" height="8.5" rx="1"/><rect x="15" y="0" width="3" height="11" rx="1"/></svg><svg width="26" height="12" viewBox="0 0 26 12" aria-hidden="true"><rect x=".5" y=".5" width="22" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".5"/><rect x="2.2" y="2.2" width="16" height="7.6" rx="1.8" fill="currentColor"/><rect x="23.5" y="4" width="1.8" height="4" rx=".9" fill="currentColor" opacity=".5"/></svg></span></div>` : ''}${topC}${appHTML()}${botC}${d.mode === 'phone' || S.device.startsWith('ipad') ? '<div class="homebar"></div>' : ''}`;
+  screenEl.querySelectorAll('.content[data-key]').forEach((c) => {
+    const v = S.scroll[c.dataset.key];
+    if (v) c.scrollTop = v;
+    const p = c.closest('.pane');
+    const upd = () => p.classList.toggle('scrolled', c.scrollTop > 28);
+    upd();
+    c.addEventListener('scroll', upd, { passive: true });
+  });
+  renderOuter();
+  fit();
+}
+
+function fit() {
+  if (S.bare) return;
+  const d = DEV[S.device];
+  const fw = d.w + 24, fh = d.h + 24;
+  const avail = stage.clientWidth;
+  const maxH = Math.max(520, window.innerHeight - 120);
+  const s = Math.min(1, avail / fw, maxH / fh);
+  frameEl.style.width = fw + 'px';
+  frameEl.style.height = fh + 'px';
+  frameEl.style.transform = `scale(${s})`;
+  fbox.style.width = fw * s + 'px';
+  fbox.style.height = fh * s + 'px';
+}
+
+/* ── 外側（操作バー・設計メモ） ── */
+const GLOBAL = [
+  '<b>切り替え：</b>タッチ操作（<code>pointer: coarse</code>）で短辺が 1024px 未満の端末をモバイル系にする。短辺 600px 未満がスマホ、それ以上がタブレット',
+  '<b>手動の切替：</b>自分の設定の「表示モード」で 自動／モバイル／PC を選べる。その端末のブラウザにだけ保存する',
+  '<b>URL は PC と共有：</b>ルーティング表はそのまま。共有された URL はどちらの端末でも同じチケットを開く',
+  '<b>差し替えるのはシェルと画面の部品だけ：</b>API・ストア・権限判定は共有。<code>AppShell</code> の隣に <code>MobileShell</code> を置く。1サーバ・1バイナリのまま',
+  '<b>配色はトークンのまま：</b>単一色相と有彩色3つの規則を守る。モバイルらしさは形で出す（角丸 14px、大見出し、すりガラスのバー、ボトムシート）',
+  '<b>押せる所は 44px 以上：</b>本文は 15px、入力欄は 16px（iOS が勝手に拡大しないため）',
+  '<b>ホバーに頼らない：</b>ホバーで出す名前やメニューは、長押しかボタンに置き換える',
+  '<b>ドラッグで編集する画面は「編集」に入ってから：</b>並べ替え・ガントでスクロールと取り合わない',
+  '<b>セーフエリア：</b>ノッチ・ホームバーを <code>env(safe-area-inset-*)</code> で避ける',
+  '<b>ホーム画面から全画面で開く：</b>Web アプリの宣言ファイル（manifest）とアイコンを配り、アドレスバーの無い全画面で使う。全画面では端末の「戻る」が無い iOS に備え、戻る操作を画面の左上に必ず置く。参考：ブラウザで開くとアドレスバーが残る（iPhone の Safari は下、Android の Chrome と iPad は上）。「ホーム画面に追加」で開くとアドレスバーの無い全画面になる（Web アプリの宣言ファイルを1つ配るだけで、サーバの構成は変わらない）。どちらでも崩れないように作る',
+  '<b>時間の向き：</b>ガントは画面の向きによらず、時間を横に流す。タイムラインはスマホでは画面の長い方向に流す（縦持ちは縦、横に倒すと横。切り替えのボタンは置かない）。iPad のタイムラインは横',
+];
+const NOTES = {
+  dashboard: ['状態別の件数を 2×2 のタイルにする。押すとバックログをその状態で絞り込んで開く', '要対応はチケット名を出さず件数だけ（PC と同じ規則）', '自分の担当をその下に並べる', 'タブの名前は「ホーム」。メニューの「ダッシュボード」と同じ画面'],
+  backlog: ['オンステージとバックログは二段にせず、切り替えにする（縦が足りない）', '「自分の担当」チップで1タップで自分のものに絞る。入力欄は打つたびにこの一覧を絞り込む（チケット検索とは別。今の一覧の中だけ）', 'iPad 縦は 1列／2列 を切り替えて比べられる。1列は1行にまとめ、状態と担当を右に寄せる','行を左へスワイプすると「状態」「担当」。PC の「一覧で状態を変える・担当を選ぶ」の置き換え', '並べ替えは「並べ替え」を押してから、右端の ≡ で。スクロールと取り合わない', 'よく使う絞り込みはチップ1列、残りはフィルタのシート', '新規は右下の ＋。最小の入力（タイトルと種別）で作れる', 'iPad 横では左に一覧、右に詳細が並ぶ'],
+  ticket: ['状態は先頭の大きなボタン。押すとシート、隣の「◯◯へ」で1タップで進める', 'メタ情報は1列のリスト。押せる行はシートで選ぶ', '下部タブを隠し、コメント欄を親指の位置に固定する', 'エージェントは破線の紫で人と区別する（PC と同じ）', 'タイトル・説明の編集は全画面のエディタ（モックでは省略）'],
+  search: ['入力欄を上に固定する。開いたらすぐ打てる', '条件はチップで横にスクロール', '結果から詳細を開いて戻ると、条件とスクロール位置が残る'],
+  notifications: ['未読は点で示す。押すと既読にしてチケットを開く', '未読数はタブに重ね、99+ で止める', '「すべて既読」は右上'],
+  more: ['タブに入らない画面の入口。権限の無い項目は出さない', '先頭にプロジェクトの切替', '「PC版で表示」でこの端末だけ一時的に PC の画面にする'],
+  projects: ['1枚のカードが1プロジェクト。自分の未完了数を出す', '新規作成は右下の ＋'],
+  gantt: ['画面の向きによらず、時間は横に流す（PC と同じ）', 'チケット名の列を押すと詳細が開く。名前の列は横にスクロールしても残す', '帯は案A 製図（PC の帯をそのまま縮める。12px・四隅の鉤括弧・未着手は斜線・帯の右に番号と期間）', '期間は 日／週／月 で切り替える（ピンチでも）', '帯を押すとシートで開始・期日を ±1日 ずつ動かせる。ドラッグの代わり', '「編集」の間だけ帯の両端に大きな掴みしろを出し、ドラッグで動かせる', 'スマホを横に倒すと下部タブを隠して高さを空ける'],
+  timeline: ['スマホの縦持ちでは時刻が縦に流れ、エピックが列になる。横に倒すと横に流れ、下部タブを隠して高さを空ける', '枠を押すとチケットの詳細が開く（ガントと同じ）。終わりを延ばす・縮める操作は詳細の「予定」から', '<b>重なりの例</b>：時間重複チェック付きの予定はメインの1本に並ぶ。準備・片付けなど重なってよい予定は、重なる分だけサブのレーンを足して積む（PC の 5.15 と同じ規則）。会場A・配信が「サブ×2」', '横向きではサブは行を下に足し、縦向きでは列を右に足す。サブは斜線と細い左罫で沈める', '<b>配色はさくら</b>（ブルー・サーモン・セージ。明るめで、彩度を原色より一段抑える）。比べた案：ソーダ・シトラス・ラグーン', '配色の決め方：進行・押し・完了の3色を色相環の上で離し、地の明度をそろえる（0.93 前後）。彩度は原色より一段抑える。押しは危険の赤（h=25）と警告の黄（h=92）のあいだに置く。AI の紫（h=300）の近くは使わない'],
+  insights: ['グラフは1画面に1つずつ縦に積む', '表はカードに畳む', 'エージェントの分は紫（AI の色）'],
+  docs: ['文書の一覧から本文へ'],
+  doc: ['本文は読むことに寄せ、16px にする', '目次はシートで出す', '表は横にスクロール（ページ全体は横に動かさない）', '編集は Markdown の全画面エディタ'],
+  settings: ['設定はグループ化したリストから、項目ごとの画面へ', '再起動が要る設定は「再起動すると反映されます」をその場に出す（規約の設定の扱い）'],
+  members: ['役割は端末の標準ピッカーで選ぶ', '追加は右下の ＋'],
+  'admin-users': ['検索を上に、ユーザーをリストに', '詳細で役割・第2要素のリセット・無効化'],
+  audit: ['1件を3行に畳む（日時と人／操作／対象）', '種類はチップで絞る'],
+  'app-settings': ['4つのタブは横にスクロールする切替にする', 'TLS 証明書は再起動で反映、と出す'],
+  agents: ['接続の状態と停止だけをスマホで行う', '初回の接続（設定ファイルの書き出し）は PC 版に任せる'],
+  me: ['「表示モード」（自動／モバイル／PC）をここに置く', 'テーマと色相は PC と共通の設定'],
+  login: ['パスキーを主ボタンにする（スマホの生体認証がそのまま使える）', 'メールとパスワードはその下'],
+};
+const TABLET_NOTES = {
+  'tablet-p': ['iPad 縦：スマホと同じ下部タブ。一覧は 1列（1行にまとめる）と 2列（カード）を比べられる','シートは画面の中央に浮かぶダイアログになる'],
+  'tablet-l': ['iPad 横：左にレール（PC のメニューと同じ並び）。一覧と詳細を並べる', 'シートは画面の中央に浮かぶダイアログになる', '下部タブは出さない'],
+};
+const INDEX = [
+  ['login', 'ログイン'], ['dashboard', 'ホーム'], ['backlog', 'バックログ'], ['ticket:376', 'チケット詳細'], ['search', '検索'], ['notifications', '通知'], ['more', 'その他'],
+  ['projects', 'プロジェクト一覧'], ['gantt', 'ガント'], ['timeline', 'タイムライン'], ['insights', '進捗分析'], ['docs', 'Docs'], ['doc:rules', '文書の本文'],
+  ['settings', 'プロジェクト設定'], ['members', 'メンバー'], ['agents', 'エージェント連携'], ['admin-users', 'アカウント'], ['audit', '監査ログ'], ['app-settings', 'アプリ設定'], ['me', '自分の設定'],
+];
+
+function renderOuter() {
+  const segHTML = (opts, cur, attr) => opts.map(([v, l]) => `<button type="button" data-${attr}="${v}" aria-pressed="${cur === v}">${l}</button>`).join('');
+  document.getElementById('c-dev').innerHTML = segHTML(Object.entries(DEV).map(([k, d]) => [k, d.label]), S.device, 'dev');
+  document.getElementById('c-theme').innerHTML = segHTML([['light', 'ライト'], ['dark', 'ダーク']], S.theme, 'theme');
+  document.getElementById('c-hue').innerHTML = segHTML([['blue', 'ブルー'], ['green', 'グリーン']], S.hue, 'hue');
+  document.getElementById('c-chrome').innerHTML = segHTML([['app', 'ホーム画面から（既定）'], ['browser', 'ブラウザで開いた']], S.chrome, 'chrome');
+  const k = S.loggedOut ? 'login' : top();
+  const b = base(k);
+  const m = mode();
+  const notes = (NOTES[b] || []).concat(m !== 'phone' ? TABLET_NOTES[m] : []);
+  document.getElementById('n-screen').innerHTML = `<h2>この画面の設計</h2><h3>${S.loggedOut ? 'ログイン' : titleOf(k)} <span class="sample">／ ${DEV[S.device].label}</span></h3><ul>${notes.map((n) => `<li>${n}</li>`).join('')}</ul>`;
+  document.getElementById('idx').innerHTML = INDEX.map(([kk, l]) => `<button type="button" data-jump="${kk}" aria-current="${kk === k || (kk === 'ticket:376' && b === 'ticket') || (kk === 'doc:rules' && b === 'doc')}">${l}</button>`).join('');
+  document.getElementById('n-global').innerHTML = `<details open><summary>共通の方針</summary><ul style="margin-top:8px">${GLOBAL.map((g) => `<li>${g}</li>`).join('')}</ul></details>`;
+}
+
+/* ── 操作 ── */
+let toastTimer = null;
+function toast(msg) {
+  S.toast = 'モック：' + msg;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { S.toast = null; render(); }, 2600);
+}
+function tabFor(k) {
+  if (TAB_ROOTS.includes(k)) return k;
+  if (k.startsWith('ticket:')) return 'backlog';
+  return 'more';
+}
+function navTo(k) {
+  S.sheet = null; S.loggedOut = false;
+  const t = tabFor(k);
+  S.tab = t;
+  if (TAB_ROOTS.includes(k)) S.stacks[t] = [k];
+  else if (k.startsWith('ticket:')) S.stacks[t] = ['backlog', k];
+  else if (k.startsWith('doc:')) S.stacks[t] = ['more', 'docs', k];
+  else if (k === 'members') S.stacks[t] = ['more', 'settings', k];
+  else S.stacks[t] = ['more', k];
+}
+function push(k) {
+  const st = stack();
+  const cur = st[st.length - 1];
+  if (cur === k) return;
+  if (mode() === 'tablet-l' && k.startsWith('ticket:') && cur.startsWith('ticket:')) st[st.length - 1] = k;
+  else st.push(k);
+  S.sheet = null;
+}
+
+screenEl.addEventListener('click', (e) => {
+  if (suppress) return;
+  const el = e.target.closest('[data-tab],[data-push],[data-back],[data-nav],[data-sheet],[data-close],[data-act],[data-seg],[data-toast]');
+  if (!el) return;
+  const c = el.closest('.card');
+  if (c && c.classList.contains('open')) { closeSwipes(); return; }
+  const ds = el.dataset;
+  if (ds.tab !== undefined) {
+    if (S.tab === ds.tab) S.stacks[ds.tab] = [ds.tab];
+    S.tab = ds.tab; S.sheet = null;
+  } else if (ds.push) { push(ds.push); }
+  else if (ds.back !== undefined) { if (stack().length > 1) stack().pop(); }
+  else if (ds.nav) { navTo(ds.nav); }
+  else if (ds.close !== undefined) { S.sheet = null; S.gsheet = null; }
+  else if (ds.sheet) { S.sheet = { type: ds.sheet, seq: Number(ds.seq) }; S.gsheet = null; }
+  else if (ds.seg) { const [key, v] = ds.seg.split('|'); S[key] = v; }
+  else if (ds.toast) { toast(ds.toast); }
+  else if (ds.act) { act(ds.act, ds); }
+  render();
+});
+
+function act(a, ds) {
+  const t = ds.seq ? tk(ds.seq) : null;
+  switch (a) {
+    case 'setst': t.st = ds.v; S.sheet = null; break;
+    case 'next': { const n = ST_ORDER[ST_ORDER.indexOf(t.st) + 1]; t.st = n; break; }
+    case 'setwho': t.who = ds.v || null; S.sheet = null; break;
+    case 'edit': S.edit = !S.edit; break;
+    case 'mine': S.who = S.who === 'me' ? 'all' : 'me'; break;
+    case 'bqclear': S.bq = ''; break;
+    case 'gedit': S.gedit = !S.gedit; break;
+    case 'dod': { const list = DOD[t.seq] || (DOD[t.seq] = [['受け入れの条件を満たす', false], ['回帰テストを足す', false]]); list[ds.i][1] = !list[ds.i][1]; break; }
+    case 'send': {
+      const v = S.draft.trim();
+      if (!v) break;
+      (COMMENTS[t.seq] = COMMENTS[t.seq] || []).push({ who: '田中', at: '11/25 20:05', body: v });
+      S.draft = '';
+      S.scroll['ticket:' + t.seq] = 99999;
+      break;
+    }
+    case 'readall': NOTIFS.forEach((n) => S.read.add(n.id)); break;
+    case 'notif': { const n = NOTIFS.find((x) => x.id === Number(ds.id)); S.read.add(n.id); push('ticket:' + n.seq); break; }
+    case 'kpi':
+      S.tab = 'backlog'; S.stacks.backlog = ['backlog']; S.seg = 'stage'; S.stf = ds.v; S.sheet = null; break;
+    case 'project': S.project = ds.v; S.sheet = null; break;
+    case 'create': {
+      const v = S.newTitle.trim();
+      if (!v) { S.newErr = 'タイトルを入れてください'; break; }
+      const seq = Math.max(...T.map((x) => x.seq)) + 1;
+      T.unshift({ seq, title: v, st: 'todo', who: '田中', prio: 'mid', epic: null, stage: S.newStage, s: TODAY, e: TODAY + 5, tags: [] });
+      S.newTitle = ''; S.newErr = ''; S.sheet = null; S.seg = S.newStage ? 'stage' : 'shelf'; S.stf = 'all';
+      S.tab = 'backlog'; S.stacks.backlog = ['backlog', 'ticket:' + seq];
+      break;
+    }
+    case 'newstage': S.newStage = !S.newStage; break;
+    case 'gstep': { const g = S.gsheet; g[ds.f] += Number(ds.d); if (g.s > g.e) { if (ds.f === 's') g.e = g.s; else g.s = g.e; } break; }
+    case 'gsave': { const g = S.gsheet; const x = tk(g.seq); x.s = g.s; x.e = g.e; S.sheet = null; S.gsheet = null; break; }
+    case 'q': S.q = ds.v; break;
+    case 'pcmode': toast('この端末だけ PC 版に切り替えます（モックでは切り替えません）'); break;
+    case 'logout': S.loggedOut = true; S.sheet = null; break;
+    case 'login': S.loggedOut = false; break;
+    case 'theme': S.theme = ds.v; break;
+    case 'hue': S.hue = ds.v; break;
+    case 'unbare': setBare(false); break;
+    default: break;
+  }
+}
+
+screenEl.addEventListener('input', (e) => {
+  if (e.target.id === 'q') { S.q = e.target.value; const r = screenEl.querySelector('#results'); if (r) r.innerHTML = searchResults(); }
+  if (e.target.id === 'bq') { S.bq = e.target.value; const r = screenEl.querySelector('#blist'); if (r) r.innerHTML = backlogList(); }
+  if (e.target.id === 'draft') S.draft = e.target.value;
+  if (e.target.id === 'newTitle') S.newTitle = e.target.value;
+});
+screenEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('card')) e.target.click();
+});
+
+/* スワイプ */
+let sw = null;
+let suppress = false;
+function closeSwipes(except) {
+  screenEl.querySelectorAll('.card.open').forEach((c) => { if (c !== except) { c.classList.remove('open'); c.style.transform = ''; } });
+}
+screenEl.addEventListener('pointerdown', (e) => {
+  const c = e.target.closest('.swipe .card');
+  if (!c || S.edit || !c.parentElement.querySelector('.swipe-actions')) return;
+  sw = { c, x: e.clientX, y: e.clientY, dx: 0, base: c.classList.contains('open') ? -144 : 0, on: false };
+});
+screenEl.addEventListener('pointermove', (e) => {
+  if (!sw) return;
+  const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+  if (!sw.on) {
+    if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { sw.on = true; sw.c.style.transition = 'none'; }
+    else if (Math.abs(dy) > 10) { sw = null; return; }
+    else return;
+  }
+  sw.dx = dx;
+  const x = Math.min(0, Math.max(-170, sw.base + dx));
+  sw.c.style.transform = `translateX(${x}px)`;
+});
+function endSwipe() {
+  if (!sw) return;
+  const c = sw.c;
+  if (sw.on) {
+    c.style.transition = '';
+    closeSwipes(c);
+    if (sw.base + sw.dx < -64) { c.classList.add('open'); c.style.transform = 'translateX(-144px)'; }
+    else { c.classList.remove('open'); c.style.transform = ''; }
+    suppress = true; setTimeout(() => { suppress = false; }, 60);
+  }
+  sw = null;
+}
+screenEl.addEventListener('pointerup', endSwipe);
+screenEl.addEventListener('pointercancel', endSwipe);
+
+/* 外側の操作 */
+document.querySelector('.mock-head').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.dev) S.device = b.dataset.dev;
+  if (b.dataset.theme) S.theme = b.dataset.theme;
+  if (b.dataset.hue) S.hue = b.dataset.hue;
+  if (b.dataset.chrome) S.chrome = b.dataset.chrome;
+  if (b.dataset.pal) { S.pal = b.dataset.pal; if (!/timeline/.test(top())) navTo('timeline'); }
+  if (b.id === 'c-bare') { setBare(true); return; }
+  S.sheet = null;
+  render();
+});
+document.getElementById('idx').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-jump]');
+  if (!b) return;
+  const k = b.dataset.jump;
+  if (k === 'login') { S.loggedOut = true; S.sheet = null; }
+  else navTo(k);
+  render();
+});
+function setBare(on) {
+  S.bare = on;
+  document.body.classList.toggle('bare', on);
+  if (on) toast('「その他」→「モックの台紙に戻る」で戻れます');
+  render();
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.bare) setBare(false); });
+window.addEventListener('resize', () => { if (S.bare) render(); else fit(); });
+
+const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+if (mq && mq.matches) S.theme = 'dark';
+render();
+})();
+</script>
