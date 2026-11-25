@@ -13,6 +13,13 @@ import { uiNumber, uiText } from '../locales/ui'
  */
 import { computed, onMounted, ref } from 'vue'
 
+/**
+ * **`exportOnly` は `system.backup` だけを持つ人（オペレータ）の形**（5.12「書き出しだけを
+ * 持つ人には、書き出しだけを出す」）。状態の欄と取り込みを出さず、**状態の API も引かない**
+ * ——`GET /admin/database` は `system.settings` が要り、引けば `403` になる。
+ */
+const props = withDefaults(defineProps<{ exportOnly?: boolean }>(), { exportOnly: false })
+
 import RestoreBackupDialog from '../components/RestoreBackupDialog.vue'
 import { ApiError } from '../api/client'
 import * as settingsApi from '../api/settings'
@@ -42,7 +49,9 @@ async function load() {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  if (!props.exportOnly) void load()
+})
 
 /** 接続先。**Unix ソケットはディレクトリのパスなので、ポートを括弧で添える** */
 const endpoint = computed(() => {
@@ -183,7 +192,7 @@ function formatBytes(n: number): string {
 
 <template>
   <div class="tab">
-    <div class="toolbar">
+    <div v-if="!exportOnly" class="toolbar">
       <span v-if="status" class="muted fetched">{{ formatDateTime(status.fetched_at) }} {{ $ui('に取得') }}</span>
       <button type="button" class="secondary small" :disabled="loading" @click="load"> {{ $ui('再読み込み') }} </button>
     </div>
@@ -262,9 +271,11 @@ function formatBytes(n: number): string {
           </table>
         </div>
       </section>
+    </template>
 
-      <!-- ── バックアップと復元（5.12.2）──────────────── -->
-      <section class="block ops">
+    <!-- ── バックアップと復元（5.12.2）──────────────── -->
+    <template v-if="status || exportOnly">
+      <section class="block ops" :class="{ alone: exportOnly }">
         <h3>{{ $ui('バックアップ') }}</h3>
 
         <p class="lead"> {{ $ui('PB 全体を1つのファイルに書き出します。利用者・エージェント・暗号鍵も含まれます。') }} <strong>{{ $ui('ファイルそのものを秘密として扱ってください。') }}</strong>
@@ -276,6 +287,7 @@ function formatBytes(n: number): string {
           </a>
         </p>
 
+        <template v-if="!exportOnly">
         <hr class="sep" />
 
         <p class="lead"> {{ $ui('書き出したファイルから、PB 全体をその時点へ戻します。') }} <strong>{{ $ui('いまのデータはすべて置き換わります。') }}</strong>
@@ -324,6 +336,7 @@ function formatBytes(n: number): string {
             </table>
           </div>
         </div>
+        </template>
       </section>
     </template>
 
@@ -442,6 +455,11 @@ code {
 .ops {
   border-top: 2px solid var(--pb-border);
   padding-top: var(--pb-space-4);
+}
+/* 書き出しだけの形（exportOnly）には上に状態の欄が無いので、分ける区切りも要らない */
+.ops.alone {
+  border-top: none;
+  padding-top: 0;
 }
 .ops .lead {
   margin: 0 0 var(--pb-space-2);

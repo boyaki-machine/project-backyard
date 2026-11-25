@@ -196,10 +196,11 @@ const routeSources: RouteRecordRaw[] = [
   // 実画面（GuiDesign.md 5.12）。
   //
   // 必要権限は system.settings で、ユーザー管理を持たない役割に設定だけを配ることができる。
+  // **system.backup だけでも開ける。** そのときはバックアップの書き出しだけを出す（5.12）。
   {
     path: '/admin/settings',
     component: AppSettingsPage,
-    meta: { permission: 'system.settings' },
+    meta: { permission: ['system.settings', 'system.backup'] },
   },
 
   {

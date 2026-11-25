@@ -116,3 +116,57 @@ for (const width of [1440, 820]) {
     await admin.screenshot({ path: info.outputPath(`add-user-admin-${width}.png`), fullPage: true })
   })
 }
+
+// pb-391：オペレータ（system.backup だけ）はアプリケーション設定から書き出しだけができる（GuiDesign.md 5.12）
+for (const width of [1440, 820, 390]) {
+  test(`オペレータはアプリケーション設定でバックアップの書き出しだけが出る（${width}px）`, async ({ browser }, info) => {
+    test.skip(!hasPassword(), 'PB_E2E_PASSWORD が要る')
+    const ops = await pageAs(browser, 'ops', width)
+    const forbidden: string[] = []
+    ops.on('response', (r) => {
+      if (r.status() === 403) forbidden.push(r.url())
+    })
+
+    await ops.goto('/projects')
+    // メニューに入口がある（4.3）。768px 未満ではメニューがオーバーレイなので開いてから見る（2.4）
+    if (width < 768) await ops.locator('.floating').getByRole('button', { name: 'メインメニューの表示を切り替える' }).click()
+    await expect(ops.locator('nav.menu a[href="/admin/settings"]')).toBeVisible()
+    await ops.screenshot({ path: info.outputPath(`menu-ops-${width}.png`), fullPage: true })
+
+    await ops.goto('/admin/settings')
+    await expect(ops).toHaveURL(/\/admin\/settings$/)
+    const dump = ops.getByRole('link', { name: '書き出す' })
+    await expect(dump).toBeVisible()
+    // 一般・TLS・作業記録のタブ、DB の状態、取り込みは出さない
+    await expect(ops.getByRole('tablist')).toHaveCount(0)
+    await expect(ops.getByRole('tab')).toHaveCount(0)
+    await expect(ops.getByRole('button', { name: '再読み込み' })).toHaveCount(0)
+    await expect(ops.getByRole('heading', { name: '接続' })).toHaveCount(0)
+    await expect(ops.locator('input[type=file]')).toHaveCount(0)
+    await expect(ops.getByRole('button', { name: '取り込む…' })).toHaveCount(0)
+    await expect(ops.getByRole('button', { name: '変更を保存' })).toHaveCount(0)
+    await ops.screenshot({ path: info.outputPath(`settings-ops-${width}.png`), fullPage: true })
+
+    // リンクの先が書き出しの口で、オペレータの権限で 200 が返る（ApiDesign.md 11.11）
+    const href = await dump.getAttribute('href')
+    expect(href).toBe('/api/v1/admin/backup.tar.gz')
+    const res = await ops.request.get(href!)
+    expect(res.status()).toBe(200)
+    expect(res.headers()['content-disposition']).toMatch(/pb-backup-.*\.tar\.gz/)
+
+    // 出さないものの API を引いていない（引けば 403）
+    expect(forbidden).toEqual([])
+  })
+
+  test(`アドミニストレータのアプリケーション設定は4タブのまま（${width}px）`, async ({ browser }, info) => {
+    test.skip(!hasPassword(), 'PB_E2E_PASSWORD が要る')
+    const admin = await pageAs(browser, 'admin', width)
+    await admin.goto('/admin/settings')
+    await expect(admin.getByRole('tab')).toHaveText(['一般', 'TLS 証明書', 'DB', '作業記録'])
+    await admin.getByRole('tab', { name: 'DB' }).click()
+    await expect(admin.getByRole('heading', { name: '接続' })).toBeVisible()
+    await expect(admin.getByRole('link', { name: '書き出す' })).toBeVisible()
+    await expect(admin.getByRole('button', { name: '取り込む…' })).toBeVisible()
+    await admin.screenshot({ path: info.outputPath(`settings-db-admin-${width}.png`), fullPage: true })
+  })
+}
