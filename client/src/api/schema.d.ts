@@ -2559,13 +2559,17 @@ export interface paths {
          *     **「持たない人」が実在するチケット権限である**——持つのは `pb_administrator` と
          *     `project_owner` と `project_manager` だけである（migration 0010 / 0073 / 0074）。
          *
-         *     **子チケットは削除しない。** `ticket.parent_id` は `ON DELETE SET NULL` であり、
-         *     子は親を失って表示上のトップレベルへ上がる。**この挙動を確認ダイアログに明示する**
-         *     （GuiDesign.md 6.3。件数は 9.5.1 の `children` から数える）。
+         *     **部分木ごと削除する。** 指定したチケットと、その全子孫を1つのトランザクションで
+         *     物理削除する。確認は画面が受け持つ（GuiDesign.md 6.3。配下が1件以上なら
+         *     チケットの ID の入力を要求する）。配下の件数は 9.2.1 の `?parent=<seq>&retired=true`
+         *     の `total` から自分の1件を引いて数える。
+         *
+         *     `ticket.parent_id` の `ON DELETE SET NULL` は変えず、子孫は削除の前にアプリが引く。
          *
          *     コメント・DoD・リンク・タグ付けは `ON DELETE CASCADE` で消える。
          *
-         *     **`activity` は消さず、`action='delete'` を1行足す。** `entity_id` は多相参照で
+         *     **`activity` は消さず、消えたチケットごとに `action='delete'` を1行足す**
+         *     （部分木なら子孫の分も1件ずつ）。`entity_id` は多相参照で
          *     FK を持てず（DbDesign.md 6.8）、9.13.2 は「削除されたチケットの行は `entity_seq` /
          *     `entity_title` が `null` になる」と定めている——**残る前提の設計**であり、消すと
          *     「誰がどのチケットを消したか」が追えなくなる。
