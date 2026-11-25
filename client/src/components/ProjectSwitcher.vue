@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
+import { switchedProjectPath } from '../lib/projectSwitch'
 import { useAuthStore } from '../stores/auth'
 
 /**
@@ -55,11 +56,7 @@ function switchTo(key: string) {
   close()
   if (key === props.currentKey) return
 
-  const suffix = router.currentRoute.value.path.replace(`/p/${props.currentKey}`, '')
-  const permission = router.currentRoute.value.meta.permission
-  const anyOf = permission === undefined ? [] : Array.isArray(permission) ? permission : [permission]
-  const keepable = suffix !== '' && (anyOf.length === 0 || anyOf.some((p) => auth.canInProject(key, p)))
-  void router.push(`/p/${key}${keepable ? suffix : ''}`)
+  void router.push(switchedProjectPath(router.currentRoute.value, props.currentKey, key, auth.canInProject))
 }
 </script>
 

@@ -25,9 +25,19 @@ export type ThemePreference = 'system' | 'light' | 'dark'
 /** ベース色相。既定はブルー（GuiDesign.md 8.3） */
 export type Hue = 'blue' | 'green'
 
+/**
+ * 表示モード（GuiDesign.md 2.7.1）。既定は「自動」で、端末から決める。
+ * **その端末のブラウザにだけ保存する**——サーバへは送らない（同じ人がスマホと PC を使い分ける）。
+ */
+export type ViewMode = 'auto' | 'mobile' | 'pc'
+
+/** モバイル表示の構成（2.7.3）。スマホ／iPad 縦は下部タブ、iPad 横は左のレール */
+export type MobileLayout = 'phone' | 'tablet-portrait' | 'tablet-landscape'
+
 const THEME_KEY = 'pb.theme'
 const HUE_KEY = 'pb.hue'
 const MENU_KEY = 'pb.menu_collapsed'
+const VIEW_MODE_KEY = 'pb.view_mode'
 
 const DARK_QUERY = '(prefers-color-scheme: dark)'
 
@@ -40,6 +50,20 @@ const DARK_QUERY = '(prefers-color-scheme: dark)'
  */
 const WIDE_QUERY = '(min-width: 1280px)'
 const NARROW_QUERY = '(max-width: 767px)'
+
+/**
+ * モバイル表示の判定（GuiDesign.md 2.7.1）。**タッチの端末（`pointer: coarse`）で、
+ * 画面の短辺が 1024px 未満**ならモバイル表示、600px 未満ならスマホとする。
+ * 2.4 の幅の規則は、タッチでない端末で窓を狭めたときにだけ効く。
+ */
+const COARSE_QUERY = '(pointer: coarse)'
+const MOBILE_SHORT_SIDE = 1024
+const PHONE_SHORT_SIDE = 600
+
+function readViewMode(): ViewMode {
+  const v = localStorage.getItem(VIEW_MODE_KEY)
+  return v === 'mobile' || v === 'pc' || v === 'auto' ? v : 'auto'
+}
 
 function readTheme(): ThemePreference {
   const v = localStorage.getItem(THEME_KEY)
@@ -79,6 +103,45 @@ export const useUiStore = defineStore('ui', () => {
   const focusMode = ref(false)
   /** 集中モード中に、左端への接近でメニューを重ねて出しているか */
   const focusPeek = ref(false)
+
+  /** 表示モードの選択（2.7.1）。`pb.view_mode` */
+  const viewMode = ref<ViewMode>('auto')
+  /** タッチの端末か（`pointer: coarse`） */
+  const coarse = ref(false)
+  /** いまの画面の幅と高さ。開いたときと、向き・大きさが変わったときに測り直す */
+  const viewport = ref({ w: 1280, h: 800 })
+
+  const shortSide = computed(() => Math.min(viewport.value.w, viewport.value.h))
+
+  /** モバイル表示（`MobileShell`）で出すか */
+  const mobile = computed(() => {
+    if (viewMode.value === 'mobile') return true
+    if (viewMode.value === 'pc') return false
+    return coarse.value && shortSide.value < MOBILE_SHORT_SIDE
+  })
+
+  /**
+   * モバイル表示の構成。**手動で `モバイル` を選んだ PC でも同じ規則で決める**
+   * （短辺 600px 未満はスマホ、それ以上は向きで縦と横を分ける）。
+   */
+  const mobileLayout = computed<MobileLayout>(() => {
+    if (shortSide.value < PHONE_SHORT_SIDE) return 'phone'
+    return viewport.value.w > viewport.value.h ? 'tablet-landscape' : 'tablet-portrait'
+  })
+
+  /** 横に持っているか（スマホの横持ちでガント・タイムラインの下部タブを隠す。2.7.3） */
+  const landscape = computed(() => viewport.value.w > viewport.value.h)
+
+  function setViewMode(next: ViewMode) {
+    viewMode.value = next
+    localStorage.setItem(VIEW_MODE_KEY, next)
+    // モバイル表示に集中モードは無い（メニューを畳む操作がそもそも無い）
+    if (mobile.value) exitFocus()
+  }
+
+  function measureViewport() {
+    viewport.value = { w: window.innerWidth, h: window.innerHeight }
+  }
 
   let focusGeneration = 0
   // このモードが開始した全画面だけを解除する（要求中も所有を記録する）。
@@ -213,6 +276,16 @@ export const useUiStore = defineStore('ui', () => {
 
     menuChoice.value = readMenuCollapsed()
 
+    viewMode.value = readViewMode()
+    // **タッチかどうかは開いたときに1回だけ読む**（2.7.1）。途中でポインタが変わっても
+    // （タッチ画面つきの PC で指を使った、など）シェルを差し替えない——開いているダイアログや
+    // 書きかけの入力ごと画面が作り直されるため。向きの変化では、短辺と向きだけを測り直す
+    coarse.value = window.matchMedia(COARSE_QUERY).matches
+    measureViewport()
+    // 向きの変化は resize でも届くが、iOS は orientationchange の後に寸法が確定することがある
+    window.addEventListener('resize', measureViewport)
+    window.addEventListener('orientationchange', measureViewport)
+
     const wideMq = window.matchMedia(WIDE_QUERY)
     const narrowMq = window.matchMedia(NARROW_QUERY)
     wide.value = wideMq.matches
@@ -245,6 +318,11 @@ export const useUiStore = defineStore('ui', () => {
     enterFocus,
     exitFocus,
     toggleFocus,
+    viewMode,
+    setViewMode,
+    mobile,
+    mobileLayout,
+    landscape,
     init,
   }
 })

@@ -13,6 +13,7 @@ import PlaceholderPage from '../pages/PlaceholderPage.vue'
 import MySettingsPage from '../pages/MySettingsPage.vue'
 import MyAgentsPage from '../pages/MyAgentsPage.vue'
 import MyTokensPage from '../pages/MyTokensPage.vue'
+import MobileMorePage from '../pages/MobileMorePage.vue'
 import NotificationsPage from '../pages/NotificationsPage.vue'
 import ProjectSettingsPage from '../pages/ProjectSettingsPage.vue'
 import ProjectsPage from '../pages/ProjectsPage.vue'
@@ -244,6 +245,14 @@ const routeSources: RouteRecordRaw[] = [
   {
     path: '/notifications',
     component: NotificationsPage,
+  },
+
+  // 「その他」（GuiDesign.md 2.7.3）。**モバイル表示の下部タブの5つ目**で、タブに入らない画面への入口。
+  // ルートに載せるのは、Android の端末の「戻る」で閉じ、再読み込みしても残るようにするため。
+  // **meta.permission を持たない。** 項目ごとに権限で出し分ける（4.3）。PC 表示では /projects へ送る。
+  {
+    path: '/more',
+    component: MobileMorePage,
   },
 
   // ── チケットで駆動する視点（GuiDesign.md 3.2 / 10章）──────────

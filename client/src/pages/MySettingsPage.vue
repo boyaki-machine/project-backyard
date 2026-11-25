@@ -38,7 +38,7 @@ import { normalizeLocale } from '../locales'
 import type { SupportedLocale } from '../locales'
 import { ipAddressReason, openedByIPAddress, passkeySupported } from '../lib/passkey'
 import { useAuthStore } from '../stores/auth'
-import type { Hue, ThemePreference } from '../stores/ui'
+import type { Hue, ThemePreference, ViewMode } from '../stores/ui'
 import { useUiStore } from '../stores/ui'
 
 const auth = useAuthStore()
@@ -586,6 +586,24 @@ function asApiError(e: unknown): ApiError {
         <!-- ── デザイン（8.11）───────────────────────────── -->
         <section class="block">
           <h2 class="block-title">{{ $ui('デザイン') }}</h2>
+
+          <!-- 表示モード（2.7.1）。**この端末のブラウザにだけ保存する**（サーバへは送らない） -->
+          <fieldset class="field choices" data-testid="view-mode">
+            <legend class="label">{{ $ui('表示モード') }}</legend>
+            <div class="choices-row">
+              <label v-for="m in (['auto', 'mobile', 'pc'] as ViewMode[])" :key="m">
+                <input
+                  type="radio"
+                  name="view_mode"
+                  :value="m"
+                  :checked="ui.viewMode === m"
+                  @change="ui.setViewMode(m)"
+                />
+                <span>{{ { auto: $ui("自動"), mobile: $ui("モバイル"), pc: $ui("PC") }[m] }}</span>
+              </label>
+            </div>
+            <p class="hint">{{ $ui('この端末にだけ保存します。自動はタッチ操作のスマホ・タブレットでモバイル表示にします') }}</p>
+          </fieldset>
 
           <fieldset class="field choices">
             <legend class="label">{{ $ui('テーマ') }}</legend>
