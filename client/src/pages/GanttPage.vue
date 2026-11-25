@@ -50,6 +50,7 @@ import { uiNumber, uiText } from '../locales/ui'
 import { useAuthStore } from '../stores/auth'
 import { useProjectStore } from '../stores/project'
 import { useUiStore } from '../stores/ui'
+import { useMiddleDragPan } from '../composables/useMiddleDragPan'
 
 /**
  * ガント（`GuiDesign.md` 5.14）。
@@ -550,6 +551,8 @@ const editNotice = ref('')
 // ── 描画 ─────────────────────────────────────────────────────
 
 const chart = useTemplateRef<HTMLDivElement>('chart')
+/** 中ボタンのドラッグで横へ送る（5.14「拡大縮小」の操作表）。描き直しは scroll の通知が受け持つ */
+const middlePan = useMiddleDragPan(chart)
 const canvas = useTemplateRef<HTMLDivElement>('canvas')
 const svg = useTemplateRef<SVGSVGElement>('svg')
 
@@ -806,6 +809,8 @@ function edgeAt(p: { x: number; y: number }): EdgeHit | undefined {
 }
 
 function onChartMove(e: PointerEvent): void {
+  // 中ボタンで送っているあいだは、ホバーでカーソル（grabbing）を書き換えない
+  if (middlePan.active()) return
   const p = localPoint(e)
   cursor = p
   if (drag) {

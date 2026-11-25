@@ -742,6 +742,38 @@ async function scrollToEdge(page: Page, edge: 'start' | 'end') {
   await expect.poll(async () => Math.abs((await scrollState(page)).left - before.body * 3)).toBeLessThan(2)
 }
 
+test('中ボタンのドラッグで横へ送る。端で描き直しても途切れず、バーは動かさない（pb-380）', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await mockApi(page, { theme: 'light' })
+  const writes: string[] = []
+  page.on('request', (r) => {
+    if (r.method() !== 'GET') writes.push(`${r.method()} ${r.url()}`)
+  })
+  await page.goto('/p/fes/timeline?zoom=hour')
+  const bar = page.locator('.bar[data-seq="412"]')
+  await expect(bar).toBeVisible()
+  const st = await scrollState(page)
+  const scroller = page.locator('.tl-scroller')
+  const top0 = await scroller.evaluate((el) => el.scrollTop)
+  const b0 = (await bar.boundingBox())!
+  // バーの上で押し、右へ 2.5画面ぶんなぞる。見えている左端が最初の1画面に入るので、途中で描き直しが起きる
+  const dist = Math.round(st.body * 2.5)
+  const steps = Math.ceil(dist / 40)
+  const x0 = b0.x + 10
+  const y0 = b0.y + b0.height / 2
+  await page.mouse.move(x0, y0)
+  await page.mouse.down({ button: 'middle' })
+  for (let i = 1; i <= steps; i++) await page.mouse.move(x0 + (dist * i) / steps, y0 + (i % 2))
+  await page.mouse.up({ button: 'middle' })
+  // 途中で描き直した（描いた範囲が動き、スクロールの位置が戻った）ことを確かめる。描き直さなければ
+  // 左端は 0.5画面の位置に残る
+  await expect.poll(async () => (await scrollState(page)).left).toBeGreaterThan(st.body)
+  // バーは、なぞった分だけ画面の右へ動いて見える（中身ごと送った）。描き直しで送りが欠けていない
+  await expect.poll(async () => Math.abs((await bar.boundingBox())!.x - b0.x - dist)).toBeLessThan(2)
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBe(top0)
+  expect(writes).toEqual([])
+})
+
 for (const width of [1280, 1920]) {
   test(`初めて開いたときから、本体の幅の前後3画面ぶんを描く。空白を作らない（${width}px。pb-320）`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
