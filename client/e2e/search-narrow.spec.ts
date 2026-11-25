@@ -97,3 +97,47 @@ for (const { width, hidden } of cases) {
     expect(titleWidth).toBeGreaterThanOrEqual(112)
   })
 }
+
+/**
+ * 条件の領域も、狭い窓で潰れない（5.13「狭い窓」。pb-383）。
+ *
+ * 1行目の5欄（エピック・タグ・状態・種別・担当）は基準の幅を持って折り返す。
+ * 基準が 0 だと折り返さずに潰れ、390px でエピックの欄が幅0になり「タグ」のラベルと重なった。
+ */
+for (const width of [390, 600, 1280]) {
+  test(`幅 ${width}px で条件のラベルと選択中の値が重ならずに読める`, async ({ page }, info) => {
+    await mockApi(page)
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/p/demo/search')
+    await expect(page.locator('.search-ticket-row')).toHaveCount(tickets.length)
+    const boxes = await page.locator('.search-conditions .search-filter').evaluateAll((filters) =>
+      filters.flatMap((f, i) => {
+        const label = f.querySelector('.search-filter-label') as HTMLElement
+        const value = f.querySelector('.trigger-label, .multi-select-trigger-label, input') as HTMLElement
+        return [label, value].map((el, k) => {
+          const r = el.getBoundingClientRect()
+          return {
+            name: `${i}:${label.textContent?.trim()}:${k === 0 ? 'label' : 'value'}`,
+            left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+            // 値の文字が欄の中で切れていない（省略記号になっていない）か。入力欄は値が空なので見ない
+            clipped: el.tagName !== 'INPUT' && el.scrollWidth > el.clientWidth + 1,
+          }
+        })
+      }),
+    )
+    await page.locator('.search-conditions').screenshot({ path: info.outputPath(`conditions-${width}.png`) })
+    // 1行目の5欄と、2行目のキーワード・番号・着手日・完了日がそろって数えられている
+    expect(boxes.length).toBeGreaterThanOrEqual(18)
+    for (const b of boxes) {
+      expect(b.right - b.left, `${b.name} に幅がある`).toBeGreaterThan(20)
+      expect(b.clipped, `${b.name} の文字が切れない`).toBe(false)
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j]
+        const overlap = Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
+        expect(overlap, `${a.name} と ${b.name} が重ならない`).toBe(false)
+      }
+    }
+  })
+}
