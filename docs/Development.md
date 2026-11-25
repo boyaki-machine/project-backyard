@@ -853,6 +853,7 @@ make clean-webui  # 終わったら embed 対象を戻す（7.1）
 | 前提 | 理由 |
 |---|---|
 | **接続先は既定の `http://127.0.0.1:8080`。** 変えるなら `PB_E2E_BASE_URL` | spec は Playwright の `baseURL` を使う |
+| **WebKit が入っていること**（`npx playwright install webkit`。1回だけ） | 全件は PC（`desktop`）と6つの端末のプロジェクトを走らせ、iPhone・iPad は WebKit で動く（`Testing.md` 6.1）。PC だけなら `--project=desktop` |
 | **admin はワーカーごとに `e2e-admin-1`〜`4@example.com`、pm はデモの pm**（4.1。`PB_E2E_EMAIL` / `PB_E2E_PM_EMAIL` で差し替えられる） | プロジェクトを作る spec は admin、demo の参加者が要る spec（エージェントの接続案内・アイコン）は pm。**admin を分けるのは、アクターあたり 600回/分（`ApiDesign.md` 2.9）を分け合うため**——1人に集めると並列で 429 が出る。`PB_E2E_EMAIL` を渡すと全ワーカーがその1人を使うので、`--workers=1` と組む |
 | **ログインは `e2e/fixtures/session.ts` を通す** | アカウントごとに1回だけ画面からログインし、Cookie を使い回す。ログインは IP あたり 10回/分で、spec ごとに画面からログインすると 429 で落ちる |
 | **ワーカーは既定で4**（`playwright.config.ts`） | e2e 用の admin の人数と揃えてある。増やすと同じ admin を2ワーカーで分け合う。**admin の人数を変えるなら seed（`DbDesign.md` 7.6.5）と `E2E_ADMIN_COUNT`（`e2e/fixtures/session.ts`）を一緒に変える** |
