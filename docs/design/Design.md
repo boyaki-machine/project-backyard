@@ -150,6 +150,7 @@ Design.md         全体設計（本書）── システム構成・技術選�
 | フロント | Vue 3 + TypeScript + Vite | SPA。サーバから静的配信 |
 | 国際化 | **Vue I18n v11**（Composition API） | `client/src/locales/<locale>/` に言語別メッセージを置く。利用者の `app_user.locale` を正とし、未認証時と未対応値は `ja` へフォールバックする |
 | UIコンポーネント | 未確定（自前の軽量実装で開始） | `GuiDesign.md` 1.1 |
+| 画面のテスト | **単体は Node の `node --test`**（判定の純粋な関数。`client/tests/unit/`）、**画面は Playwright**（PC と6つの端末。`Testing.md` 6.1・6.2） | 単体のために依存を足さない（Vitest などを入れない）。`.vue` の部品は試験用の頁に載せて Playwright で確かめる |
 | Markdownエディタ | **CodeMirror 6**（`codemirror` ＋ `@codemirror/lang-markdown`） | `GuiDesign.md` 5.5 の説明欄。`Requirements.md` 7章が「フルスクラッチのリッチエディタは避ける」と定める |
 | Markdown描画 | `markdown-it` ＋ `dompurify` | 同じ欄のライブプレビュー側 |
 | 実行形態 | docker compose（既定）／ Kubernetes | `DbDesign.md` 3.2〜3.3 |
