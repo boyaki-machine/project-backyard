@@ -120,6 +120,7 @@ import {
   zoomOf,
 } from './time'
 import type { SpanKey, ZoomKey } from './time'
+import { useMiddleDragPan } from '../../composables/useMiddleDragPan'
 
 const route = useRoute()
 const router = useRouter()
@@ -742,6 +743,8 @@ const tickNow = ref(Date.now())
 const pps = ref(ZOOMS[zoomOf(route.query.zoom)])
 const withSec = computed(() => pps.value >= 1)
 const scroller = useTemplateRef<HTMLDivElement>('scroller')
+// 中ボタンのドラッグで横へ送る（5.15。ガントの 5.14「拡大縮小」に揃える）。描き直しは onScroll が受け持つ
+useMiddleDragPan(scroller)
 const scrollLeft = ref(0)
 const bodyW = ref(800)
 
