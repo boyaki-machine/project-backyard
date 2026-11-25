@@ -167,9 +167,12 @@ admin-mfa-reset:
 # 打つ人がいなければ発火しない。起票から4日間、誰も気づかないまま
 # 別のチケットが偶然直した、という経緯が根拠である。
 # **第三者のライセンス表示の鮮度も先に見る**（依存を足して再生成し忘れたまま進めない）。
+# **画面の単体テスト**（判定の純粋な関数。`client/tests/unit/`）は Node の `node --test` で走らせる。
+# 依存を足さない（Testing.md 6.2）。
 test: fmt-check licenses-check
 	@cd server && go test ./...
 	@go -C server/tools test ./notices/
+	@cd client && node --test 'tests/unit/**/*.test.ts'
 
 ## 整形されていない Go のファイルが無いことを見る
 # **パイプ越しに判定しない。** `gofmt -l . | ...` の $? は常にパイプの
