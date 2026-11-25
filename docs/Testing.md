@@ -151,6 +151,51 @@
   「掴めるか」だけを先に測っておくと、後で目印が出なかったときに線を1本外せる。
   **あわせて「起きないはずの側」を同じ道具で1回測る**と、検知そのものが効いている証拠になる
 
+### 6.1 モバイル表示（スマホ・タブレット）
+
+モバイル表示（`GuiDesign.md` 2.7）は、**Playwright の端末のプロジェクトで同じ spec を6つの端末に流す。**
+
+| プロジェクト | 端末の定義 | ブラウザ | 拾う spec |
+|---|---|---|---|
+| `desktop` | Desktop Chrome | 手元の Chrome | `e2e/*.spec.ts`（`e2e/mobile/` を除く） |
+| `iphone` / `iphone-landscape` | iPhone 17 | WebKit | `e2e/mobile/*.spec.ts` |
+| `pixel` / `pixel-landscape` | Pixel 10 | 手元の Chrome | 同上 |
+| `ipad` / `ipad-landscape` | iPad Pro 11 | WebKit | 同上 |
+
+- **WebKit は1回だけ入れる**：`cd client && npx playwright install webkit`（repo には入らない）
+- **置き場は `e2e/mobile/<画面>.spec.ts`。** 画面の子チケットはここへ足す。モックと端末ごとの期待値は
+  `e2e/mobile/fixtures.ts`（`mockSession`・`layoutOf`・`hasTabbar`・`rotate`）。**spec の中で端末の名前で分岐しない**——
+  期待値は画面の大きさから求める（2.7.1 の判定と同じ規則）。画面の口は `mockSession` の後で `page.route` を足して上書きする
+- **走らせ方**（API はモックなので、`make dev-client` の :5173 に向けてよい）：
+  `PB_E2E_BASE_URL=http://localhost:5173 npx playwright test e2e/mobile`。1端末だけなら `--project=iphone`
+- **PC 側の表示モード**（タッチでない端末で `モバイル` を選ぶ・途中でタッチになっても替えない）は `e2e/view-mode.spec.ts`（`desktop`）
+
+#### 複数の画面幅で撮って見る
+
+自動の検証が全部通っても、画面は崩れうる（学びと知見「画面を変更した」）。**画面を変えたら、6端末の絵を1回ずつ見る。**
+
+1. 確かめたい場面で `await shot(page, testInfo, '<名前>')` を呼ぶ（`e2e/mobile/fixtures.ts`。普段は何もしない）
+2. `PB_E2E_SHOTS=1 PB_E2E_BASE_URL=http://localhost:5173 npx playwright test e2e/mobile/<画面>.spec.ts`
+3. `client/test-results/shots/<端末>/<名前>.png` を端末ごとに開いて見る（HTML レポートにも添付される）。
+   **縦と横、ライトとダーク**で、はみ出し・二重の見出し・下部タブに隠れた末尾・押せる大きさ（44px）を見る
+
+#### WebKit で近づけたものと、実機で人が確かめるもの
+
+**WebKit は Safari の実機ではない。** 端末の定義は画面の大きさ・タッチ・`pointer: coarse`・端末の拡大率を
+与えるが、ブラウザの外側（アドレスバー・ホームバー・ノッチ）は無い。
+
+| 自動（6端末）で確かめる | 実機で人が確かめる |
+|---|---|
+| 端末の判定とシェルの構成（下部タブ／レール） | **セーフエリア**（ノッチ・ホームバー・横持ちのカメラ）に要素が隠れない |
+| 向きの変化で判定し直す（`setViewportSize` で幅と高さを入れ替える） | **ホーム画面に追加して全画面で開く**（2.7.2）。iOS は Safari とログインの状態が別 |
+| 戻る（画面の `‹`・ブラウザの履歴） | **Android の端末の「戻る」**（ジェスチャ・ボタン）で1画面ずつ戻る |
+| 権限による出し分け・表示モードの保存 | **入力欄に触れても画面が拡大しない**（iOS は 16px 未満で拡大する） |
+| タップ（`click`）で動く操作 | **スクロールと指の動きの取り合い**（行のスワイプ・編集モードのドラッグ・ピンチ） |
+| | **半透明とぼかし**（`backdrop-filter`）・アドレスバーが出入りしたときの高さ |
+| | **パスキーでログイン**（端末の生体認証） |
+
+**実機の確認は、チケットの完了レポートに「人の確認が要る項目」として書く。** 対象は iPhone・iPad・Pixel の直近2世代（2.7.1）。
+
 ## 7. 状態を変える検証とあとしまつ
 
 - **検査より先に「戻し方」を関数にして、冒頭で呼ぶ。**
