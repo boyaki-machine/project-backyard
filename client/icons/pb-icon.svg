@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!--
+    ホーム画面のアイコンの原本（GuiDesign.md 2.7.2）。PNG は client/scripts/render-icons.mjs で書き出す。
+    地は全面に塗る（角は端末が丸める）。文字は中央 80% の円（Android のマスクの安全域）に収める。
+    地の色は --pb-accent のライト（ブルー）。
+  -->
+  <rect width="512" height="512" fill="#2b77b0"/>
+  <text x="256" y="256" dy="0.35em" text-anchor="middle"
+        font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-weight="700"
+        font-size="200" letter-spacing="-6" fill="#fafcfe">PB</text>
+</svg>

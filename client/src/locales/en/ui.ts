@@ -1897,4 +1897,13 @@ export const uiMessages: Record<string, string> = {
   "モバイル": "Mobile",
   "PC": "Desktop",
   "この端末にだけ保存します。自動はタッチ操作のスマホ・タブレットでモバイル表示にします": "Saved on this device only. Automatic shows the mobile layout on touch phones and tablets",
+  "ホーム画面に追加": "Add to Home Screen",
+  "アドレスバーの無い全画面で開けます。": "Open PB full screen, without the address bar.",
+  "案内を閉じる": "Close this guide",
+  "共有ボタン（□↑）を押す": "Tap the Share button (□↑)",
+  "「ホーム画面に追加」を選ぶ": "Choose \"Add to Home Screen\"",
+  "追加したアイコンから開き、もう一度ログインする": "Open PB from the new icon and sign in again",
+  "右上の ⋮ を押す": "Tap ⋮ at the top right",
+  "追加したアイコンから開く": "Open PB from the new icon",
+  "ブラウザのメニューを開く": "Open the browser menu",
 }

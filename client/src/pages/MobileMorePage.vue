@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
 import MainMenuIcon from '../components/MainMenuIcon.vue'
+import InstallHint from '../components/mobile/InstallHint.vue'
 import MobileMenuIcon from '../components/mobile/MobileMenuIcon.vue'
 import MobileProjectChip from '../components/mobile/MobileProjectChip.vue'
 import { useMobileMenu, useMobileProject } from '../composables/useMobileMenu'
@@ -14,7 +15,7 @@ import { APP_VERSION } from '../version'
 /**
  * 「その他」（`GuiDesign.md` 2.7.3）。下部タブに入らない画面への入口。
  *
- * 並び：プロジェクトの切替 → `プロジェクト`（ガント・タイムライン・Docs・進捗分析・プロジェクト設定・
+ * 並び：（ブラウザで開いているときだけ）ホーム画面に追加する手順（2.7.2）→ プロジェクトの切替 → `プロジェクト`（ガント・タイムライン・Docs・進捗分析・プロジェクト設定・
  * エージェント連携）→ `管理` → `自分` → `表示`（`PC版で表示`・ログアウト）。
  * **権限の無い項目は出さない**（4.3）。まとまりの項目が1つも無ければ見出しごと出さない。
  *
@@ -58,6 +59,7 @@ async function logout() {
 
 <template>
   <div class="more" data-testid="mobile-more">
+    <InstallHint />
     <MobileProjectChip block class="chip" />
 
     <section v-if="projectRows.length > 0" class="sec">
