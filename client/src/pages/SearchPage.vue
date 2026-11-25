@@ -1100,9 +1100,11 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
   min-width: 0;
 }
 
-/* 1行目の5つは等分に伸ばす。選んだ件数で幅が変わらない（`EpicFilter` と同じ） */
+/* 1行目の5つは等分に伸ばす。選んだ件数で幅が変わらない（`EpicFilter` と同じ）。
+   **基準の幅を 160px 持たせ、入らなければ折り返す**（5.13「狭い窓」）。基準が 0 だと
+   折り返さずに潰れ、390px の窓でエピックの欄が幅0になって「タグ」のラベルと重なった */
 .search-conditions-select .search-filter {
-  flex: 1 1 0;
+  flex: 1 1 160px;
 }
 
 .search-conditions-select :deep(.trigger),
