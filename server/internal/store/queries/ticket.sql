@@ -766,14 +766,30 @@ SELECT (count(t.id) > 0)::boolean AS is_descendant
 -- name: DetachTicketTags :exec
 DELETE FROM ticket_tag WHERE ticket_id = @ticket_id;
 
--- DeleteTicket は 9.5.3 の物理削除。
+-- ListTicketSubtreeIDs は 9.5.3 で消える範囲（そのチケットと全子孫）の id を返す。
 --
--- **子は消えない**（ticket.parent_id が ON DELETE SET NULL）。親を失って
--- トップレベルへ上がる。コメント・DoD・リンク・タグ付けは CASCADE で消える。
+-- **削除の前に引く。** activity は消えたチケットごとに1行書くので、消える行の
+-- id が要る。並びは id 順（根を先頭に置くのは呼ぶ側。sqlc が CTE の ORDER BY に
+-- 式を書くと解釈できない）。
+-- UNION ALL ではなく UNION を使うのは ListTickets の subtree と同じ理由で、
+-- 万一の循環でも止まるようにするためである（循環の検出はアプリ層。DbDesign.md 6.6）。
+-- name: ListTicketSubtreeIDs :many
+WITH RECURSIVE subtree AS (
+  SELECT root.id FROM ticket root WHERE root.id = @root_id
+  UNION
+  SELECT c.id FROM ticket c JOIN subtree s ON c.parent_id = s.id
+)
+SELECT id FROM subtree ORDER BY id;
+
+-- DeleteTickets は 9.5.3 の物理削除。**部分木ごと消す**（ListTicketSubtreeIDs の id）。
+--
+-- ticket.parent_id は ON DELETE SET NULL のままで、子孫を消すのはこの文である。
+-- 1文で消すので、親が先に消えて子が一瞬トップレベルへ上がる状態は外から見えない。
+-- コメント・DoD・リンク・タグ付けは CASCADE で消える。
 -- **activity は残る**——entity_id は多相参照で FK を持てず、9.13.2 が
 -- 「削除されたチケットの行」を表示する前提で組まれている（9.5.3）。
--- name: DeleteTicket :execrows
-DELETE FROM ticket WHERE project_id = @project_id AND seq = @seq;
+-- name: DeleteTickets :execrows
+DELETE FROM ticket WHERE project_id = @project_id AND id = ANY(@ids::pg_catalog.bpchar[]);
 
 -- SetTicketStatus は 9.6 の遷移。**closed_at を同じ文で決める。**
 --
