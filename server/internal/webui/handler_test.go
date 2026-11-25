@@ -17,6 +17,8 @@ func fakeDist() fstest.MapFS {
 		"index.html":               {Data: []byte("<!doctype html><title>PB</title>")},
 		"assets/index-DdMrV5xD.js": {Data: []byte("console.log(1)")},
 		"favicon.ico":              {Data: []byte("icon")},
+		"manifest.webmanifest":     {Data: []byte(`{"display":"standalone"}`)},
+		"icon-192.png":             {Data: []byte("\x89PNG\r\n\x1a\n")},
 	}
 }
 
@@ -51,6 +53,28 @@ func TestCacheControl(t *testing.T) {
 	} {
 		if got := get(t, h, tc.path).Header().Get("Cache-Control"); got != tc.want {
 			t.Errorf("%s: Cache-Control = %q, want %q", tc.path, got, tc.want)
+		}
+	}
+}
+
+// ホーム画面に追加するための宣言ファイルとアイコンを、種類つきで返す（GuiDesign.md 2.7.2）。
+// .webmanifest は Go の既定の対応表に無く、登録しないと text/plain で返る。
+func TestServesWebAppManifest(t *testing.T) {
+	h := newHandler(fakeDist())
+
+	for _, tc := range []struct{ path, want string }{
+		{"/manifest.webmanifest", "application/manifest+json"},
+		{"/icon-192.png", "image/png"},
+	} {
+		rec := get(t, h, tc.path)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200", tc.path, rec.Code)
+		}
+		if got := rec.Header().Get("Content-Type"); got != tc.want {
+			t.Errorf("%s: Content-Type = %q, want %q", tc.path, got, tc.want)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != revalidateCacheControl {
+			t.Errorf("%s: Cache-Control = %q, want %q", tc.path, got, revalidateCacheControl)
 		}
 	}
 }

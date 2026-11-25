@@ -3,6 +3,7 @@ package webui
 import (
 	"bytes"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"strings"
@@ -32,6 +33,14 @@ const (
 	// 保持は許すが、必ず再検証させる。
 	revalidateCacheControl = "no-cache"
 )
+
+// .webmanifest（ホーム画面に追加するための宣言。GuiDesign.md 2.7.2）は Go の既定の対応表に無く、
+// 登録しないと中身から推測されて text/plain で返る。種類は W3C Web App Manifest の定め。
+func init() {
+	if err := mime.AddExtensionType(".webmanifest", "application/manifest+json"); err != nil {
+		panic("webui: " + err.Error())
+	}
+}
 
 // Handler は埋め込んだ SPA を配信するハンドラを返す。
 //

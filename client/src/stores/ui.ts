@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
+import { syncThemeColor } from '../lib/homeScreen'
+
 /**
  * 画面の見た目に関する設定（GuiDesign.md 7.1 の ui ストア）。
  *
@@ -221,6 +223,8 @@ export const useUiStore = defineStore('ui', () => {
     const root = document.documentElement
     root.dataset.theme = resolvedTheme()
     root.dataset.hue = hue.value
+    // 端末のステータスバーやアドレスバーの色を、画面の背景にそろえる（2.7.2）
+    syncThemeColor()
   }
 
   /**

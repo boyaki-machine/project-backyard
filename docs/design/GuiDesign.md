@@ -318,12 +318,13 @@ Vue 3 を使うことは確定。**自前の軽量実装で通している**。*
 
 | 項目 | 仕様 |
 |---|---|
-| 配るもの | **Web アプリの宣言ファイル（`manifest.webmanifest`。`display: standalone`）とアイコン（192px・512px・`apple-touch-icon`）。** 他の静的ファイルと同じく embed して配る（`Design.md` 4章）。オフラインでは使わないので、Service Worker は置かない |
-| テーマの色 | `theme-color` を `--pb-bg` に合わせ、ライトとダークで切り替える |
+| 配るもの | **Web アプリの宣言ファイル（`manifest.webmanifest`。`display: standalone`）とアイコン（192px・512px・`apple-touch-icon`）。** 他の静的ファイルと同じく embed して配る（`Design.md` 4章）。置き場は `client/public/`。オフラインでは使わないので、Service Worker は置かない |
+| アイコン | アクセントの青（`--pb-accent` のライト）の地に白で `PB`。原本は `client/icons/pb-icon.svg` で、PNG は `client/scripts/render-icons.mjs` で書き出してコミットする |
+| テーマの色 | `theme-color` を `--pb-bg` に合わせ、ライトとダークで切り替える。起動するまでは OS の設定で、起動した後は利用者が選んだテーマで決める |
 | 戻る | **全画面では iOS に「戻る」が無い。各画面の左上に、前の画面の名前つきで `‹ 戻る` を必ず置く。** Android の端末の「戻る」は、ルーターの履歴を1つ戻す |
 | セーフエリア | ノッチ・ホームバー・横持ちのカメラを `env(safe-area-inset-*)` で避ける |
 | ログイン | **iOS は全画面のアプリと Safari でログインの状態を分けて持つ。** ホーム画面から初めて開いたときは、もう一度ログインが要る（パスキーでログインできる） |
-| 追加の案内 | 初めてブラウザで開いたとき、ホーム画面に追加する手順を「その他」の先頭に出す。追加した後（全画面で開いたとき）は出さない |
+| 追加の案内 | ブラウザで開いたとき、ホーム画面に追加する手順を「その他」の先頭に出す。手順は iOS と Android で分ける。**閉じるまで出し、閉じたらその端末では出さない**（`localStorage` の `pb.install_hint_dismissed`）。追加した後（全画面で開いたとき）は出さない |
 
 ### 2.7.3 シェル
 

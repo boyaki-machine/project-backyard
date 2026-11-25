@@ -44,6 +44,8 @@ export interface MockOptions {
   admin?: boolean
   /** 未読の通知の数 */
   unread?: number
+  /** 自分の設定のテーマ（既定はライト） */
+  theme?: 'light' | 'dark'
 }
 
 /**
@@ -59,7 +61,7 @@ export async function mockSession(page: Page, opts: MockOptions = {}): Promise<v
         actor: {
           id: '01K00000000000000000000000', kind: 'user', display_name: '検証 花子', email: 'e2e@example.com',
           system_role: opts.admin ? 'pb_administrator' : 'operator', locale: 'ja', timezone: 'Asia/Tokyo',
-          theme: 'light', hue: 'blue', must_change_password: false,
+          theme: opts.theme ?? 'light', hue: 'blue', must_change_password: false,
         },
         permissions: opts.admin ? ['user.manage', 'auditlog.view', 'system.settings'] : [],
         projects: [
