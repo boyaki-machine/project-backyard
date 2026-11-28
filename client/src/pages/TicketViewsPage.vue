@@ -38,13 +38,17 @@ const MobileSearchPage = defineAsyncComponent(() => import('./MobileSearchPage.v
 const pluginPages = new Map<string, Component>(
   viewPlugins.map((p) => [`plugin:${p.id}`, defineAsyncComponent(p.route.page)]),
 )
+// プラグインのモバイル表示（`GuiDesign.md` 2.7。タイムラインは 2.7.7）。持たないプラグインは PC のページを出す
+const mobilePluginPages = new Map<string, Component>(
+  viewPlugins.flatMap((p) => (p.route.mobilePage ? [[`plugin:${p.id}`, defineAsyncComponent(p.route.mobilePage)] as const] : [])),
+)
 
 const route = useRoute()
 const ui = useUiStore()
 
 /** どの一覧を出すか（判定の正本は `lib/ticketViews.ts`）。ガント・プラグインの詳細は `from` で本体の上に浮かせて開く */
 const view = computed(() => ticketViewOf(route.path, route.query.from))
-const pluginPage = computed(() => pluginPages.get(view.value) ?? null)
+const pluginPage = computed(() => (ui.mobile ? mobilePluginPages.get(view.value) : undefined) ?? pluginPages.get(view.value) ?? null)
 </script>
 
 <template>
