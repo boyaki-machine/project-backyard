@@ -48,6 +48,8 @@ export interface MockOptions {
   theme?: 'light' | 'dark'
   /** プロジェクトの権限に足すもの（既定は閲覧だけ。例：`ticket.create`） */
   projectPermissions?: string[]
+  /** プロジェクトの権限から外すもの（例：`analytics.view`。権限の無い項目が出ないことを確かめる） */
+  withoutProjectPermissions?: string[]
 }
 
 /**
@@ -56,19 +58,25 @@ export interface MockOptions {
  * これを呼んだ後で自分の口を `page.route` で上書きする（後から登録した route が先に当たる）。
  */
 export async function mockSession(page: Page, opts: MockOptions = {}): Promise<void> {
+  const perms = [...PROJECT_PERMS, ...(opts.projectPermissions ?? [])].filter(
+    (p) => !(opts.withoutProjectPermissions ?? []).includes(p),
+  )
+  // 自分の設定の変更（`PATCH /me`）は覚えて次の応答に載せる。実サーバと同じく、変えた値が返る
+  const design: Record<string, unknown> = { theme: opts.theme ?? 'light', hue: 'blue' }
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname
     if (path === '/api/v1/me') {
+      if (route.request().method() === 'PATCH') Object.assign(design, route.request().postDataJSON())
       return reply(route, {
         actor: {
           id: '01K00000000000000000000000', kind: 'user', display_name: '検証 花子', email: 'e2e@example.com',
           system_role: opts.admin ? 'pb_administrator' : 'operator', locale: 'ja', timezone: 'Asia/Tokyo',
-          theme: opts.theme ?? 'light', hue: 'blue', must_change_password: false,
+          ...design, must_change_password: false,
         },
         permissions: opts.admin ? ['user.manage', 'auditlog.view', 'system.settings'] : [],
         projects: [
-          { key: 'demo', name: 'デモの計画', roles: ['project_member'], permissions: [...PROJECT_PERMS, ...(opts.projectPermissions ?? [])] },
-          { key: 'beta', name: '別の計画', roles: ['project_member'], permissions: [...PROJECT_PERMS, ...(opts.projectPermissions ?? [])] },
+          { key: 'demo', name: 'デモの計画', roles: ['project_member'], permissions: perms },
+          { key: 'beta', name: '別の計画', roles: ['project_member'], permissions: perms },
         ],
         expires_at: 4070908800000,
       })

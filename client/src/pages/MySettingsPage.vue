@@ -488,13 +488,18 @@ function asApiError(e: unknown): ApiError {
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="$ui('自分の設定')" />
+  <div class="page" :class="{ mobile: ui.mobile }">
+    <!-- モバイル表示では上部バーが画面名を出す（2.7.3）ので、二重に出さない -->
+    <PageHeader v-if="!ui.mobile" :title="$ui('自分の設定')" />
 
     <div class="page-body">
       <MeTabs current="general" />
 
       <div class="blocks">
+        <!-- モバイル表示では「デザイン」（表示モード・テーマ・色相）を先頭に置く（`GuiDesign.md` 2.7.5）。
+             下の塊をここへ移す（Teleport）。CSS の order で並べ替えないのは、読み上げとフォーカスの順を
+             見た目と揃えるため -->
+        <div id="me-design-top" class="design-top" />
         <!-- ── 基本情報 ──────────────────────────────────── -->
         <form class="block" @submit.prevent="saveProfile">
           <h2 class="block-title">{{ $ui('基本情報') }}</h2>
@@ -584,7 +589,8 @@ function asApiError(e: unknown): ApiError {
         </form>
 
         <!-- ── デザイン（8.11）───────────────────────────── -->
-        <section class="block">
+        <Teleport defer to="#me-design-top" :disabled="!ui.mobile">
+        <section class="block" data-testid="design-block">
           <h2 class="block-title">{{ $ui('デザイン') }}</h2>
 
           <!-- 表示モード（2.7.1）。**この端末のブラウザにだけ保存する**（サーバへは送らない） -->
@@ -640,6 +646,7 @@ function asApiError(e: unknown): ApiError {
           <!-- 成功時は何も出さない。見た目が変わることが結果の表示である -->
           <p v-if="designError" class="alert" role="alert">{{ designError.message }}</p>
         </section>
+        </Teleport>
 
         <!-- ── セキュリティ ──────────────────────────────── -->
         <form class="block" @submit.prevent="changePassword">
@@ -1139,5 +1146,33 @@ select:disabled {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+/* ── モバイル表示（`GuiDesign.md` 2.7.4・2.7.8）──────────────────
+   余白 16px・カードの角丸 14px・押せる大きさ 44px・入力欄 16px（iOS は 16px 未満の欄で画面を拡大する） */
+.design-top:empty {
+  display: none;
+}
+
+.mobile .page-body {
+  padding: var(--pb-space-4);
+}
+
+.mobile .block {
+  border-radius: 14px;
+}
+
+.mobile input[type='text'],
+.mobile input[type='password'],
+.mobile select {
+  height: 44px;
+  font-size: 16px;
+}
+
+.mobile .choices label {
+  min-height: 44px;
+}
+
+.mobile button {
+  min-height: 44px;
 }
 </style>

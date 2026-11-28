@@ -339,7 +339,8 @@ const routeSources: RouteRecordRaw[] = [
   // 権限は機能と一緒に作る（Design.md 6.4.2）ので、作るときにルート・メニュー・権限を起こす。
   {
     path: '/p/:key/insights',
-    component: InsightsPage,
+    // モバイル表示はグラフを縦に積み、表をカードに畳む（`GuiDesign.md` 2.7.5）
+    component: byView(InsightsPage, () => import('../pages/MobileInsightsPage.vue')),
     meta: { permission: 'analytics.view' },
   },
 
