@@ -24,6 +24,13 @@ import { viewPlugins } from '../plugins/registry'
 import { byView } from './byView'
 
 /**
+ * Docs（5.10）は PC とモバイル表示（`GuiDesign.md` 2.7.5）を出し分ける。**一覧と本文の2本のルートで
+ * 同じ部品を共有する**——別々に `byView` を作ると、文書を切り替えるたびに作り直され、木の取得結果と
+ * 折りたたみが残らない（下のルートの説明）
+ */
+const DocsView = byView(DocsPage, () => import('../pages/MobileDocsPage.vue'))
+
+/**
  * プレースホルダページに渡す内容（GuiDesign.md 6.5）。
  *
  * 予定内容は設計文書からの転記に限る。ここで内容を創作しない。
@@ -160,13 +167,13 @@ const routeSources: RouteRecordRaw[] = [
   // 配列になり、`rules/naming` を毎回つなぎ直すことになる。
   {
     path: '/p/:key/docs',
-    component: DocsPage,
+    component: DocsView,
     props: (to) => ({ projectKey: String(to.params.key) }),
     meta: { permission: 'doc.view' },
   },
   {
     path: '/p/:key/docs/:path(.*)',
-    component: DocsPage,
+    component: DocsView,
     props: (to) => ({ projectKey: String(to.params.key) }),
     meta: { permission: 'doc.view' },
   },
