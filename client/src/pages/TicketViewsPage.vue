@@ -31,6 +31,8 @@ const BacklogPage = defineAsyncComponent(() => import('./BacklogPage.vue'))
 const MobileBacklogPage = defineAsyncComponent(() => import('./MobileBacklogPage.vue'))
 const GanttPage = defineAsyncComponent(() => import('./GanttPage.vue'))
 const SearchPage = defineAsyncComponent(() => import('./SearchPage.vue'))
+// モバイル表示のチケット検索（`GuiDesign.md` 2.7.5）。URL・API は PC と同じ
+const MobileSearchPage = defineAsyncComponent(() => import('./MobileSearchPage.vue'))
 const pluginPages = new Map<string, Component>(
   viewPlugins.map((p) => [`plugin:${p.id}`, defineAsyncComponent(p.route.page)]),
 )
@@ -44,7 +46,8 @@ const pluginPage = computed(() => pluginPages.get(view.value) ?? null)
 </script>
 
 <template>
-  <SearchPage v-if="view === 'search'" />
+  <MobileSearchPage v-if="view === 'search' && ui.mobile" />
+  <SearchPage v-else-if="view === 'search'" />
   <GanttPage v-else-if="view === 'gantt'" />
   <component :is="pluginPage" v-else-if="pluginPage" :key="view" />
   <MobileBacklogPage v-else-if="ui.mobile" />

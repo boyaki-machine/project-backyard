@@ -21,6 +21,7 @@ import TicketViewsPage from '../pages/TicketViewsPage.vue'
 import UserDetailPage from '../pages/UserDetailPage.vue'
 import UsersPage from '../pages/UsersPage.vue'
 import { viewPlugins } from '../plugins/registry'
+import { byView } from './byView'
 
 /**
  * プレースホルダページに渡す内容（GuiDesign.md 6.5）。
@@ -82,7 +83,7 @@ const routeSources: RouteRecordRaw[] = [
   // 見える範囲はサーバが所属で絞る。
   {
     path: '/projects',
-    component: ProjectsPage,
+    component: byView(ProjectsPage, () => import('../pages/MobileProjectsPage.vue')),
   },
 
   // 実画面（GuiDesign.md 5.3）。手順19b でプレースホルダから差し替えた。
@@ -96,7 +97,7 @@ const routeSources: RouteRecordRaw[] = [
   // 書く場所が増える。ここで1回変換する。
   {
     path: '/p/:key',
-    component: DashboardPage,
+    component: byView(DashboardPage, () => import('../pages/MobileDashboardPage.vue')),
     props: (to) => ({ projectKey: String(to.params.key) }),
     meta: { permission: 'project.view' },
   },
@@ -244,7 +245,7 @@ const routeSources: RouteRecordRaw[] = [
   // **meta.permission を持たない。** 必要権限は「本人」である（3.2、ApiDesign.md 4.8）。
   {
     path: '/notifications',
-    component: NotificationsPage,
+    component: byView(NotificationsPage, () => import('../pages/MobileNotificationsPage.vue')),
   },
 
   // 「その他」（GuiDesign.md 2.7.3）。**モバイル表示の下部タブの5つ目**で、タブに入らない画面への入口。
