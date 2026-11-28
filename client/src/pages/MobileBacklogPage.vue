@@ -2,14 +2,15 @@
 import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import TicketDetailPane from '../components/TicketDetailPane.vue'
-import Avatar from '../components/Avatar.vue'
+import MobileTicketDetail from '../components/mobile/MobileTicketDetail.vue'
 import BottomSheet from '../components/mobile/BottomSheet.vue'
 import ChipRow from '../components/mobile/ChipRow.vue'
 import DragHandle from '../components/mobile/DragHandle.vue'
 import EditModeButton from '../components/mobile/EditModeButton.vue'
 import MobileTicketCard from '../components/mobile/MobileTicketCard.vue'
 import SegmentedControl from '../components/mobile/SegmentedControl.vue'
+import StatusSheet from '../components/mobile/StatusSheet.vue'
+import AssigneeSheet from '../components/mobile/AssigneeSheet.vue'
 import SwipeRow from '../components/mobile/SwipeRow.vue'
 import { ApiError } from '../api/client'
 import * as tagsApi from '../api/tags'
@@ -18,7 +19,6 @@ import * as ticketsApi from '../api/tickets'
 import { backlogTicketTypes, statusCategoryLabels, statusMarks, ticketTypeLabels } from '../api/tickets'
 import type { Ticket, TicketDetail, TicketTransitionOption, TicketType } from '../api/tickets'
 import { useEditMode } from '../composables/useEditMode'
-import { statusLabel } from '../lib/catalogLabels'
 import { listAllEpics, sleeveMap, useEpicOfTicket } from '../lib/epicSleeve'
 import { dropIndex, edgeScrollStep, isOnStage, matchesText, moveBody, orderRows, STATE_CHIPS } from '../lib/mobileBacklog'
 import type { MobileGroup, OrderedRow, StateChip } from '../lib/mobileBacklog'
@@ -303,22 +303,12 @@ function openTicket(t: Ticket): void {
   else void router.push(to)
 }
 
-function closeDetail(): void {
-  void router.replace({ path: `/p/${projectKey.value}/backlog`, query: route.query })
-}
-
 function replaceRow(next: Pick<Ticket, 'seq'> & Partial<Ticket>): void {
   tickets.value = tickets.value.map((t) => (t.seq === next.seq ? { ...t, ...next } : t))
 }
 
 function onDetailUpdated(next: TicketDetail): void {
   replaceRow(next)
-}
-
-function onDetailDeleted(seq: number): void {
-  tickets.value = tickets.value.filter((t) => t.seq !== seq)
-  closeDetail()
-  void loadTickets()
 }
 
 // ── シート（状態・担当・フィルタ・新規）─────────────────────────
@@ -602,7 +592,7 @@ const emptyText = computed(() =>
 </script>
 
 <template>
-  <div class="mb" :class="[layout, { side: sideBySide }]" data-testid="mobile-backlog" :data-stage="stage">
+  <div class="mb" :class="[layout, { side: sideBySide, 'has-detail': !sideBySide && detailSeq !== null }]" data-testid="mobile-backlog" :data-stage="stage">
     <EditModeButton v-if="canReorder" v-model="edit.editing.value" kind="reorder" />
 
     <section v-show="listShown" class="list-pane">
@@ -739,101 +729,50 @@ const emptyText = computed(() =>
     </section>
 
     <section v-if="sideBySide" class="detail-pane" data-testid="backlog-detail-pane">
-      <TicketDetailPane
+      <MobileTicketDetail
         v-if="detailSeq !== null"
         :key="detailSeq"
         :project-key="projectKey"
         :seq="detailSeq"
         :members="members"
         :tags="tags"
-        :workflow="projectStore.current?.workflow ?? null"
-        :candidates="tickets"
         :epics="epics"
-        @close="closeDetail"
         @updated="onDetailUpdated"
-        @created="loadTickets"
-        @deleted="onDetailDeleted"
       />
       <p v-else class="detail-empty">{{ $ui('チケットを選ぶと、ここに詳細が出ます') }}</p>
     </section>
     <section v-else-if="detailSeq !== null" class="detail-full">
-      <TicketDetailPane
+      <MobileTicketDetail
         :key="detailSeq"
         :project-key="projectKey"
         :seq="detailSeq"
         :members="members"
         :tags="tags"
-        :workflow="projectStore.current?.workflow ?? null"
-        :candidates="tickets"
         :epics="epics"
-        @close="closeDetail"
         @updated="onDetailUpdated"
-        @created="loadTickets"
-        @deleted="onDetailDeleted"
       />
     </section>
 
-    <BottomSheet
+    <StatusSheet
       v-if="sheet?.kind === 'status'"
       :title="$ui('{value0}-{value1} の状態', { value0: projectKey, value1: sheet.ticket.seq })"
+      :current="sheet.ticket.status"
+      :transitions="transitions"
+      :busy="sheetBusy"
+      :error="sheetError"
+      @pick="transition(sheet.ticket, $event)"
       @close="closeSheet"
-    >
-      <div class="opts" data-testid="status-sheet">
-        <div class="opt current" data-testid="status-current">
-          <span class="opt-label">{{ statusMarks[sheet.ticket.status.category] }} {{ statusLabel(sheet.ticket.status.key, sheet.ticket.status.name) }}</span>
-          <span class="chk" :aria-label="$ui('いまの状態')">✓</span>
-        </div>
-        <p v-if="transitions === null && !sheetError" class="muted">{{ $ui('読み込み中…') }}</p>
-        <button
-          v-for="o in transitions ?? []"
-          :key="o.key"
-          type="button"
-          class="opt"
-          role="menuitemradio"
-          aria-checked="false"
-          :disabled="!o.allowed || sheetBusy"
-          :data-status="o.key"
-          @click="transition(sheet.ticket, o)"
-        >
-          <span class="opt-label">{{ statusMarks[o.category] }} {{ statusLabel(o.key, o.name) }}</span>
-          <small v-if="!o.allowed && o.reason" class="reason">{{ o.reason }}</small>
-        </button>
-        <p v-if="sheetError" class="error" role="alert">{{ sheetError }}</p>
-      </div>
-    </BottomSheet>
+    />
 
-    <BottomSheet v-else-if="sheet?.kind === 'assignee'" :title="$ui('担当を選ぶ')" @close="closeSheet">
-      <div class="opts" data-testid="assignee-sheet">
-        <button
-          v-for="m in members"
-          :key="m.actor_id"
-          type="button"
-          class="opt"
-          role="menuitemradio"
-          :aria-checked="sheet.ticket.assignee?.id === m.actor_id"
-          :disabled="sheetBusy"
-          :data-actor="m.actor_id"
-          @click="assign(sheet.ticket, m.actor_id)"
-        >
-          <Avatar :name="m.display_name" :kind="m.kind" :id="m.actor_id" :size="28" />
-          <span class="opt-label">{{ m.display_name }}</span>
-          <span v-if="sheet.ticket.assignee?.id === m.actor_id" class="chk" aria-hidden="true">✓</span>
-        </button>
-        <button
-          type="button"
-          class="opt"
-          role="menuitemradio"
-          :aria-checked="sheet.ticket.assignee === null"
-          :disabled="sheetBusy"
-          data-actor="none"
-          @click="assign(sheet.ticket, null)"
-        >
-          <span class="opt-label">{{ $ui('未割当にする') }}</span>
-          <span v-if="sheet.ticket.assignee === null" class="chk" aria-hidden="true">✓</span>
-        </button>
-        <p v-if="sheetError" class="error" role="alert">{{ sheetError }}</p>
-      </div>
-    </BottomSheet>
+    <AssigneeSheet
+      v-else-if="sheet?.kind === 'assignee'"
+      :members="members"
+      :current-id="sheet.ticket.assignee?.id ?? null"
+      :busy="sheetBusy"
+      :error="sheetError"
+      @pick="assign(sheet.ticket, $event)"
+      @close="closeSheet"
+    />
 
     <BottomSheet v-else-if="sheet?.kind === 'filter'" :title="$ui('フィルタ')" @close="closeSheet">
       <div class="form" data-testid="filter-sheet">
@@ -1091,9 +1030,15 @@ const emptyText = computed(() =>
   padding-bottom: 24px;
 }
 
+/* 詳細は自分の中でスクロールし、投稿欄を枠の下に留める */
 .detail-pane {
-  overflow-y: auto;
+  overflow: hidden;
   min-height: 0;
+}
+
+/* 詳細はコメント欄を下に固定するので、画面の高さを渡す（2.7.5） */
+.mb.has-detail {
+  height: 100%;
 }
 
 .detail-full {
@@ -1109,55 +1054,6 @@ const emptyText = computed(() =>
 }
 
 /* シートの中身 */
-.opts {
-  display: flex;
-  flex-direction: column;
-}
-
-.opt {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 6px 4px;
-  border: 0;
-  border-bottom: 1px solid var(--pb-line);
-  background: none;
-  color: var(--pb-text);
-  font: inherit;
-  text-align: left;
-}
-
-.opt:disabled {
-  opacity: 1;
-}
-
-.opt:disabled .opt-label {
-  color: var(--pb-text-muted);
-}
-
-.opt-label {
-  flex: 1;
-  min-width: 0;
-}
-
-.chk {
-  color: var(--pb-accent);
-  font-weight: 700;
-}
-
-.reason {
-  flex-basis: 100%;
-  color: var(--pb-text-muted);
-  font-size: 12.5px;
-}
-
-.muted {
-  color: var(--pb-text-muted);
-  font-size: 13.5px;
-}
-
 .form {
   display: flex;
   flex-direction: column;
