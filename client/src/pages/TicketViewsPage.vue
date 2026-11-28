@@ -30,6 +30,8 @@ const BacklogPage = defineAsyncComponent(() => import('./BacklogPage.vue'))
 // モバイル表示のバックログ（`GuiDesign.md` 2.7.5）。URL・API は PC と同じで、出し方だけを変える
 const MobileBacklogPage = defineAsyncComponent(() => import('./MobileBacklogPage.vue'))
 const GanttPage = defineAsyncComponent(() => import('./GanttPage.vue'))
+// モバイル表示のガント（`GuiDesign.md` 2.7.6）。URL・API は PC と同じ
+const MobileGanttPage = defineAsyncComponent(() => import('./MobileGanttPage.vue'))
 const SearchPage = defineAsyncComponent(() => import('./SearchPage.vue'))
 // モバイル表示のチケット検索（`GuiDesign.md` 2.7.5）。URL・API は PC と同じ
 const MobileSearchPage = defineAsyncComponent(() => import('./MobileSearchPage.vue'))
@@ -48,6 +50,7 @@ const pluginPage = computed(() => pluginPages.get(view.value) ?? null)
 <template>
   <MobileSearchPage v-if="view === 'search' && ui.mobile" />
   <SearchPage v-else-if="view === 'search'" />
+  <MobileGanttPage v-else-if="view === 'gantt' && ui.mobile" />
   <GanttPage v-else-if="view === 'gantt'" />
   <component :is="pluginPage" v-else-if="pluginPage" :key="view" />
   <MobileBacklogPage v-else-if="ui.mobile" />
