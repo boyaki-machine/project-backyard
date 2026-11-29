@@ -198,14 +198,21 @@ test('バーを押すと詳細を開き、戻るとタイムラインの位置�
   expect((await box(page, 411)).y).toBeCloseTo(before.y, 0)
 })
 
-test('状態の色の凡例をツールバーの下に出し、スマホを横にしたら下部タブを隠す', async ({ page }) => {
+test('状態の色の凡例を `いま` の左に並べ、スマホを横にしたら下部タブを隠す', async ({ page }) => {
   await open(page)
   const legend = page.getByTestId('tl-legend')
   await expect(legend).toBeVisible()
   await expect(legend.locator('li')).toHaveText(['進行中', '押している', '完了', '未着手', '開始待ち'])
-  const toolbar = (await page.getByTestId('tl-now').boundingBox())!
+  // 凡例は `いま` と同じ帯に並べ（左右に置き、上下に積まない）、説明の文は置かない
+  const now = (await page.getByTestId('tl-now').boundingBox())!
   const lg = (await legend.boundingBox())!
-  expect(lg.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height - 1)
+  expect(lg.x + lg.width).toBeLessThanOrEqual(now.x + 1)
+  expect(lg.y).toBeLessThan(now.y + now.height)
+  expect(lg.y + lg.height).toBeGreaterThan(now.y)
+  // 凡例は折り返しても2行までで、`いま` の高さに収まる
+  const rows = new Set(await legend.locator('li').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top))))
+  expect(rows.size).toBeLessThanOrEqual(2)
+  await expect(page.getByText('バーを押すと詳細が開きます')).toHaveCount(0)
   const hidden = layoutOf(page) === 'tablet-landscape' || (layoutOf(page) === 'phone' && isLandscape(page))
   await expect(page.getByTestId('mobile-tabbar')).toHaveCount(hidden ? 0 : 1)
   // 状態の札：押している（クイズ大会は 11:05 に終わるはずだった）・開始だけ（テント撤収）
