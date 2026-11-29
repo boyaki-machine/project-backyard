@@ -1997,4 +1997,5 @@ export const uiMessages: Record<string, string> = {
   "作業の区切り": "Work iterations",
   "基準タイムゾーン・稼働日": "Time zone and working days",
   "監視と管理するエージェント": "Monitoring and managed agents",
+  "再起動すると反映されます": "Takes effect after a restart",
 }

@@ -22,6 +22,7 @@ import { ApiError } from '../api/client'
 import * as settingsApi from '../api/settings'
 import { usePendingStore } from '../stores/pending'
 import { useAuthStore } from '../stores/auth'
+import { useUiStore } from '../stores/ui'
 import type { Setting, SettingSource } from '../api/settings'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Avatar from '../components/Avatar.vue'
@@ -41,6 +42,8 @@ import WorkSweepTab from './WorkSweepTab.vue'
  */
 type Tab = 'general' | 'tls' | 'database' | 'work'
 const tab = ref<Tab>('general')
+/** モバイル表示（`GuiDesign.md` 2.7.5）。タブは横に送り、再起動が要る設定は行ごとに案内する */
+const ui = useUiStore()
 
 const items = ref<Setting[]>([])
 const configFilePath = ref<string | null>(null)
@@ -290,8 +293,9 @@ function asApiError(e: unknown): ApiError {
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="$ui('アプリケーション設定')" />
+  <div class="page" :class="{ mobile: ui.mobile }">
+    <!-- モバイル表示では上部バーが画面名を出す（2.7.3） -->
+    <PageHeader v-if="!ui.mobile" :title="$ui('アプリケーション設定')" />
 
     <div v-if="!exportOnly" class="tabs" role="tablist">
       <button
@@ -401,6 +405,11 @@ function asApiError(e: unknown): ApiError {
           </template>
 
           <p class="desc">{{ settingDescription(s) }}</p>
+
+          <!-- モバイル表示では節の見出しから離れて読むので、その場に出す（2.7.5、`Design.md` 10.3） -->
+          <p v-if="ui.mobile && s.restart_required" class="restart" data-testid="restart-note">
+            <span aria-hidden="true">⟳</span> {{ $ui('再起動すると反映されます') }}
+          </p>
 
           <p v-if="s.key === 'cookie_secure' && s.editable" class="warn"> {{ $ui('⚠ http で提供している場合、有効にするとログインできなくなります') }} </p>
 
@@ -633,5 +642,42 @@ function asApiError(e: unknown): ApiError {
   align-items: center;
   gap: var(--pb-space-3);
   margin-top: var(--pb-space-4);
+}
+
+/* ── モバイル表示（`GuiDesign.md` 2.7.4・2.7.5・2.7.8）──────────────
+   タブは折り返さず横に送る。押せる大きさ 44px・入力欄 16px */
+.mobile .tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mobile .tabs button {
+  flex: none;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.mobile .page-inner {
+  max-width: none;
+}
+.mobile :deep(input[type='text']),
+.mobile :deep(input[type='url']),
+.mobile :deep(input[type='number']),
+.mobile :deep(input[type='file']),
+.mobile :deep(select),
+.mobile :deep(textarea) {
+  font-size: 16px;
+}
+.mobile :deep(input[type='text']),
+.mobile :deep(input[type='url']),
+.mobile :deep(input[type='number']),
+.mobile :deep(select) {
+  height: 44px;
+}
+.mobile :deep(button) {
+  min-height: 44px;
+}
+.restart {
+  margin: var(--pb-space-1) 0 0;
+  color: var(--pb-text-muted);
+  font-size: 13px;
 }
 </style>
