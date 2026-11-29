@@ -166,3 +166,18 @@ test('向きを変えると構成を判定し直す', async ({ page }, testInfo)
   else await expect(rail(page)).toBeVisible()
   await shot(page, testInfo, 'gantt-rotated')
 })
+
+test('iOS Safari の文字の自動拡大を止めている', async ({ page }) => {
+  // 自動拡大は横に長い塊（折り返さない表など）の文字を勝手に大きくし、Docs の表で列ごとに
+  // 文字の大きさがばらついた。WebKit のエミュレーションは拡大そのものを再現しないので、指定を見る
+  await mockSession(page)
+  await page.goto('/more')
+  await expect(shell(page)).toBeVisible()
+  const adjust = await page.evaluate(() => {
+    const cs = getComputedStyle(document.documentElement) as CSSStyleDeclaration & { webkitTextSizeAdjust?: string }
+    return cs.webkitTextSizeAdjust || cs.getPropertyValue('text-size-adjust')
+  })
+  // Playwright の WebKit（デスクトップ版）はこの指定を持たず、空で返す。Chromium（Pixel）で見る
+  test.skip(adjust === '', 'この WebKit は text-size-adjust を持たない（iOS の実機の WebKit だけが持つ）')
+  expect(adjust).toBe('100%')
+})

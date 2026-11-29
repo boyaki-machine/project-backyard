@@ -9,8 +9,10 @@ import { dismissInstallHint, installHintDismissed, installPlatform, isStandalone
  * **ブラウザで開いている間、閉じるまで出す。** 全画面（ホーム画面から開いた）では出さない。
  * 閉じたかどうかはその端末のブラウザに保存する（`pb.install_hint_dismissed`）。
  *
- * 手順は端末で分ける。iOS は全画面と Safari でログインの状態を分けて持つので、
- * 開いた後にもう一度ログインが要ることを添える。
+ * **操作の場所（共有ボタン・⋮ など）は書かない。** ブラウザと版で変わる（iOS 26 の Safari は
+ * 共有ボタンを「…」の中へ移した）。案内は「メニューまたは共有メニューから」の一文にとどめる。
+ * 端末の判定は、iOS の注意を出すかどうかだけに使う——iOS は全画面と Safari でログインの状態を
+ * 分けて持つので、開いた後にもう一度ログインが要る。
  */
 const platform = installPlatform()
 const open = ref(!isStandalone() && !installHintDismissed())
@@ -27,27 +29,13 @@ function close() {
       <img class="icon" src="/apple-touch-icon.png" alt="" width="40" height="40" />
       <div class="title">
         <h2>{{ $ui('ホーム画面に追加') }}</h2>
-        <p>{{ $ui('アドレスバーの無い全画面で開けます。') }}</p>
+        <p data-testid="install-hint-body">{{ $ui('ブラウザのメニューまたは共有メニューから「ホーム画面に追加」を選ぶと、アドレスバーの無い全画面で開けます。') }}</p>
       </div>
       <button type="button" class="close" data-testid="install-hint-close" :aria-label="$ui('案内を閉じる')" @click="close">×</button>
     </div>
-    <ol class="steps">
-      <template v-if="platform === 'ios'">
-        <li>{{ $ui('共有ボタン（□↑）を押す') }}</li>
-        <li>{{ $ui('「ホーム画面に追加」を選ぶ') }}</li>
-        <li>{{ $ui('追加したアイコンから開き、もう一度ログインする') }}</li>
-      </template>
-      <template v-else-if="platform === 'android'">
-        <li>{{ $ui('右上の ⋮ を押す') }}</li>
-        <li>{{ $ui('「ホーム画面に追加」を選ぶ') }}</li>
-        <li>{{ $ui('追加したアイコンから開く') }}</li>
-      </template>
-      <template v-else>
-        <li>{{ $ui('ブラウザのメニューを開く') }}</li>
-        <li>{{ $ui('「ホーム画面に追加」を選ぶ') }}</li>
-        <li>{{ $ui('追加したアイコンから開く') }}</li>
-      </template>
-    </ol>
+    <p v-if="platform === 'ios'" class="note" data-testid="install-hint-ios-note">
+      {{ $ui('※ 追加したアイコンから開いたら、もう一度ログインしてください。') }}
+    </p>
   </section>
 </template>
 
@@ -106,10 +94,10 @@ function close() {
   font-size: 22px;
 }
 
-.steps {
-  margin: 10px 0 0;
-  padding-left: 22px;
-  font-size: 14px;
-  line-height: 1.6;
+/* 注意は本文の下、アイコンの幅だけ字下げして見出しと左端をそろえる */
+.note {
+  margin: 8px 0 0 52px;
+  font-size: 13px;
+  line-height: 1.5;
 }
 </style>
