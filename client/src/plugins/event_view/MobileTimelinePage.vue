@@ -460,14 +460,11 @@ onUnmounted(() => {
   >
     <section v-show="shown" class="tl-pane">
       <div class="toolbar">
-        <p class="hint">
-          {{ vertical ? $ui('時刻は縦に流れます。横に倒すと横に流れます。') : '' }}{{ $ui('バーを押すと詳細が開きます') }}
-        </p>
+        <ul class="legend" data-testid="tl-legend" :aria-label="$ui('状態の色')">
+          <li v-for="l in legend" :key="l.state" :class="`st-${l.state}`"><i aria-hidden="true"></i>{{ l.label }}</li>
+        </ul>
         <button type="button" class="now-btn" data-testid="tl-now" @click="toNow">{{ $ui('いま') }}</button>
       </div>
-      <ul class="legend" data-testid="tl-legend" :aria-label="$ui('状態の色')">
-        <li v-for="l in legend" :key="l.state" :class="`st-${l.state}`"><i aria-hidden="true"></i>{{ l.label }}</li>
-      </ul>
       <p v-if="error" class="error" role="alert" data-testid="tl-error">{{ error }}</p>
       <p v-if="loaded && total > tickets.length" class="notice" role="status">
         {{ $ui('5,000件を超えています。行を絞り込むと残りを表示できます') }}
@@ -632,14 +629,6 @@ onUnmounted(() => {
   padding: 0 16px 6px;
 }
 
-.hint {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  color: var(--pb-text-muted);
-  font-size: 12.5px;
-}
-
 .now-btn {
   flex: none;
   min-height: 44px;
@@ -651,19 +640,21 @@ onUnmounted(() => {
   font: inherit;
 }
 
-/* 状態の色の凡例（2.7.7）。ツールバーの下に1行。入りきらなければ横に送る */
+/* 状態の色の凡例（2.7.7）。`いま` の左に並べ、入りきらなければ折り返す（スマホの縦持ちで2行） */
 .legend {
   display: flex;
-  flex: none;
-  gap: 12px;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
   margin: 0;
-  padding: 0 16px 8px;
-  overflow-x: auto;
+  padding: 0;
   color: var(--pb-text-muted);
   font-size: 12px;
+  /* 2行でも `いま`（44px）に収め、高さに端数を出さない（下の格子の位置がずれない） */
+  line-height: 18px;
   white-space: nowrap;
   list-style: none;
-  scrollbar-width: none;
 }
 
 .legend li {
@@ -699,15 +690,6 @@ onUnmounted(() => {
 
 .legend .st-wait i {
   border-left-color: var(--tl-wait-line);
-}
-
-/* スマホの横持ちは高さが無いので、説明の行を畳む（凡例は残す） */
-.phone-land .hint {
-  display: none;
-}
-
-.phone-land .toolbar {
-  justify-content: flex-end;
 }
 
 .error,
