@@ -20,8 +20,8 @@ import { backlogTicketTypes, statusCategoryLabels, statusMarks, ticketTypeLabels
 import type { Ticket, TicketDetail, TicketTransitionOption, TicketType } from '../api/tickets'
 import { useEditMode } from '../composables/useEditMode'
 import { listAllEpics, sleeveMap, useEpicOfTicket } from '../lib/epicSleeve'
-import { dropIndex, edgeScrollStep, isOnStage, matchesText, moveBody, orderRows, STATE_CHIPS } from '../lib/mobileBacklog'
-import type { MobileGroup, OrderedRow, StateChip } from '../lib/mobileBacklog'
+import { dropIndex, edgeScrollStep, isOnStage, matchesText, moveBody, orderRows, STATE_CHIPS, traySlices } from '../lib/mobileBacklog'
+import type { MobileGroup, OrderedRow, StateChip, TraySlice } from '../lib/mobileBacklog'
 import { uiText } from '../locales/ui'
 import { useAuthStore } from '../stores/auth'
 import { useProjectStore } from '../stores/project'
@@ -240,6 +240,13 @@ const sections = computed<Section[]>(() => {
   const rank = (k: string) => (k === 'none' ? Infinity : order.indexOf(k) === -1 ? order.length : order.indexOf(k))
   return [...buckets.values()].sort((a, b) => rank(a.key) - rank(b.key))
 })
+
+/**
+ * 子孫をまとめる面の切れ端（2.7.5）。区分ごとに求める——エピック・タグでまとめた表示は
+ * 段を 0 にしているので、面は出ない
+ */
+const slices = computed(() => new Map(sections.value.map((sec) => [sec.key, traySlices(sec.rows)])))
+const sliceOf = (secKey: string, i: number): TraySlice => slices.value.get(secKey)?.[i] ?? { opens: false, closes: 0 }
 
 /** iPad 縦の列の数（2.7.5）。その端末のブラウザに保存する */
 const COLUMNS_KEY = 'pb.backlog_columns'
@@ -627,7 +634,7 @@ const emptyText = computed(() =>
       <p v-if="edit.editing.value" class="hint">{{ $ui('右端の掴みしろを上下に動かします。終わったら「完了」') }}</p>
       <p v-if="error" class="error" role="alert" data-testid="backlog-error">{{ error }}</p>
 
-      <div ref="list" class="lists" :class="{ editing: edit.editing.value }">
+      <div ref="list" class="lists" :class="{ editing: edit.editing.value, dragging: drag !== null }">
         <p v-if="loaded" class="count" data-testid="backlog-count">
           {{ $ui('{value0}件', { value0: visible.length }) }}
           <template v-if="total > tickets.length">{{ $ui('（上限の{value0}件まで出しています）', { value0: tickets.length }) }}</template>
@@ -644,16 +651,28 @@ const emptyText = computed(() =>
           </h2>
           <div class="cards" :class="{ two: twoColumns }">
             <div
-              v-for="row in sec.rows"
+              v-for="(row, i) in sec.rows"
               :key="`${sec.key}:${row.ticket.seq}`"
               class="row"
               :class="{ dragging: drag?.seq === row.ticket.seq }"
               :style="{
                 '--depth': row.depth,
+                '--closes': sliceOf(sec.key, i).closes,
                 transform: drag ? `translateY(${shiftOf(row.ticket.seq)}px)` : undefined,
               }"
               :data-row-seq="row.ticket.seq"
+              :data-depth="row.depth"
             >
+              <!-- 子孫をまとめる面の切れ端（段ごとに1枚）。並べると段ごとの1枚の面に見える -->
+              <span
+                v-for="k in row.depth"
+                :key="k"
+                class="lane"
+                :class="[`l${Math.min(k, 3)}`, { open: sliceOf(sec.key, i).opens && k === row.depth, close: k > row.depth - sliceOf(sec.key, i).closes }]"
+                :style="{ '--k': k }"
+                :data-lane="k"
+                aria-hidden="true"
+              ></span>
               <SwipeRow v-if="!edit.editing.value && (canTransition || canAssign)">
                 <template #actions="{ close }">
                   <button
@@ -943,15 +962,60 @@ const emptyText = computed(() =>
   gap: 10px;
 }
 
-/* 子は字下げする（3段まで。orderRows） */
+/*
+ * 子孫は、親のカードの下に敷いた面でまとめる（2.7.5。3段まで。orderRows）。
+ * 行の並びは平らなまま、各行に段の数だけ面の切れ端（.lane）を敷き、並べて1枚の面に見せる。
+ * カードは段ごとに左右 6px 内側へ寄せる（面の内側の余白が字下げの代わり）。
+ * 面を閉じる行は、閉じる段の数だけ下に 6px ずつ余白を足す（下端が階段状に重なる）
+ */
 .row {
   position: relative;
-  margin-left: calc(var(--depth, 0) * 14px);
+  padding: 0 calc(var(--depth, 0) * 6px) calc(var(--closes, 0) * 6px);
   transition: transform 0.15s;
 }
 
+/* カードを面の切れ端より上に置く。前の行のカードも、次の行の切れ端（.open が上へ伸びる）より上に来る */
+.row > :not(.lane) {
+  position: relative;
+  z-index: 1;
+}
+
+/* 切れ端は、行と、上の行との間（8px）を覆う。段 k は左右を (k-1)×6px 内側に寄せる */
+.lane {
+  position: absolute;
+  top: -8px;
+  right: calc((var(--k) - 1) * 6px);
+  bottom: 0;
+  left: calc((var(--k) - 1) * 6px);
+  z-index: 0;
+  pointer-events: none;
+}
+
+.lane.l1 { background: var(--pb-4); }
+.lane.l2 { background: var(--pb-5); }
+.lane.l3 { background: var(--pb-6); }
+
+/* その段の最初の子：面の上端を親のカードの裏へ 40px 差し込み、上の角丸を見せない
+   （カードの下の角丸 14px と面の角丸 16px を合わせた 30px より深く入れる） */
+.lane.open {
+  top: -48px;
+}
+
+/* 面を閉じる行：段 k の面はカードの下 (depth-k+1)×6px で、角を 16px で丸めて終わる */
+.lane.close {
+  bottom: calc((var(--closes) - var(--depth) + var(--k) - 1) * 6px);
+  border-radius: 0 0 16px 16px;
+}
+
+/* ドラッグの最中は面を隠す（行が上下にずれると切れ端に切れ目が出る）。行の余白は変えない——
+   ドラッグを始めたときに測った行の高さ（ずらす量）が狂う。2列は面も字下げも出さない */
+.lists.dragging .lane,
+.cards.two .lane {
+  display: none;
+}
+
 .cards.two .row {
-  margin-left: 0;
+  padding: 0;
 }
 
 /* スワイプの下地をカードと同じ角丸で切る（角の外に下地が見えないように） */

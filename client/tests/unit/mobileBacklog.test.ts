@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import type { Ticket } from '../../src/api/tickets.ts'
-import { dropIndex, EDGE_MAX_STEP_PX, EDGE_ZONE_PX, edgeScrollStep, isOnStage, matchesText, moveBody, orderRows } from '../../src/lib/mobileBacklog.ts'
+import { dropIndex, EDGE_MAX_STEP_PX, EDGE_ZONE_PX, edgeScrollStep, isOnStage, matchesText, moveBody, orderRows, traySlices } from '../../src/lib/mobileBacklog.ts'
 
 function ticket(seq: number, over: Partial<Ticket> = {}): Ticket {
   return {
@@ -133,4 +133,55 @@ describe('edgeScrollStep（ドラッグ中に端へ寄せたら一覧を送る�
     assert.equal(edgeScrollStep(900, 100, 500), EDGE_MAX_STEP_PX)
   })
   it('上の端に寄せると上へ送る', () => assert.ok(edgeScrollStep(110, 100, 500) < 0))
+})
+
+describe('traySlices（子孫をまとめる面の切れ端。GuiDesign.md 2.7.5）', () => {
+  const d = (...depths: number[]) => traySlices(depths.map((depth) => ({ depth })))
+
+  it('親子の無い並びには面を出さない', () => {
+    assert.deepEqual(d(0, 0, 0), [
+      { opens: false, closes: 0 },
+      { opens: false, closes: 0 },
+      { opens: false, closes: 0 },
+    ])
+  })
+
+  it('最初の子で面が開き、最後の子の下で閉じる。次の根の行は面を持たない', () => {
+    assert.deepEqual(d(0, 1, 1, 0), [
+      { opens: false, closes: 0 },
+      { opens: true, closes: 0 },
+      { opens: false, closes: 1 },
+      { opens: false, closes: 0 },
+    ])
+  })
+
+  it('最後の子が孫を持つと、最後の孫の下で2段が同時に閉じる（下端が階段状に重なる）', () => {
+    // 親 → 子 → 子 → 孫 → 孫 → 次の根
+    assert.deepEqual(d(0, 1, 1, 2, 2, 0).map((s) => s.closes), [0, 0, 0, 0, 2, 0])
+    assert.deepEqual(d(0, 1, 1, 2, 2, 0).map((s) => s.opens), [false, true, false, true, false, false])
+  })
+
+  it('孫の面が閉じたあと子の面に戻る行は、新たに面を開かない', () => {
+    // 親 → 子 → 孫 → 子
+    assert.deepEqual(d(0, 1, 2, 1), [
+      { opens: false, closes: 0 },
+      { opens: true, closes: 0 },
+      { opens: true, closes: 1 },
+      { opens: false, closes: 1 },
+    ])
+  })
+
+  it('並びの最後の行は、開いている段をすべて閉じる', () => {
+    assert.deepEqual(d(0, 1, 2, 3).map((s) => s.closes), [0, 0, 0, 3])
+  })
+
+  it('3段で打ち切った行（orderRows の MAX_DEPTH）は、同じ段の続きとして扱う', () => {
+    // ひ孫の子も depth 3 に丸められて並ぶ。新たに面を開かない
+    const rows = orderRows([
+      ticket(1), ticket(2, { parent_seq: 1 }), ticket(3, { parent_seq: 2 }), ticket(4, { parent_seq: 3 }), ticket(5, { parent_seq: 4 }),
+    ])
+    assert.deepEqual(rows.map((r) => r.depth), [0, 1, 2, 3, 3])
+    assert.deepEqual(traySlices(rows).map((s) => s.opens), [false, true, true, true, false])
+    assert.deepEqual(traySlices(rows).map((s) => s.closes), [0, 0, 0, 0, 3])
+  })
 })
