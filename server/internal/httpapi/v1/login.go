@@ -268,7 +268,7 @@ func (h *handler) finishLogin(
 	}
 
 	// 手順7。本文より先に Set-Cookie を積む。
-	h.setSessionCookies(w, session)
+	h.setSessionCookies(w, r, session)
 	WriteJSON(w, http.StatusOK, view)
 }
 

@@ -87,8 +87,9 @@ func (h *handler) issueSession(ctx context.Context, actorID, clientInfo string) 
 // （ApiDesign.md 2.4 の double-submit）。**両者の Max-Age を揃える。**
 // pb_csrf だけをセッションCookieにすると、ブラウザを閉じた後も 14日残る
 // pb_session に対して CSRF トークンだけが消え、状態変更系が必ず失敗する。
-func (h *handler) setSessionCookies(w http.ResponseWriter, s issuedSession) {
+func (h *handler) setSessionCookies(w http.ResponseWriter, r *http.Request, s issuedSession) {
 	maxAge := int(SessionMaxAge / time.Second)
+	secure := h.cookieSecure(r)
 
 	http.SetCookie(w, &http.Cookie{
 		Name:     auth.SessionCookieName,
@@ -96,7 +97,7 @@ func (h *handler) setSessionCookies(w http.ResponseWriter, s issuedSession) {
 		Path:     sessionCookiePath,
 		MaxAge:   maxAge,
 		HttpOnly: true,
-		Secure:   h.settings.CookieSecure(),
+		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 	})
 	http.SetCookie(w, &http.Cookie{
@@ -105,16 +106,27 @@ func (h *handler) setSessionCookies(w http.ResponseWriter, s issuedSession) {
 		Path:     sessionCookiePath,
 		MaxAge:   maxAge,
 		HttpOnly: false,
-		Secure:   h.settings.CookieSecure(),
+		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 	})
+}
+
+// cookieSecure は Cookie に Secure を付けるかを決める（Design.md 6.6.1）。
+//
+// **PB 自身が TLS を終端している要求（r.TLS != nil）では、設定によらず付ける。**
+// 待受は1つで、TLS を有効にすると同じポートで平文を受けないので、付けても
+// 締め出しは起きない。前段のプロキシで TLS を終端する構成ではアプリに平文で
+// 届くため、従来どおり cookie_secure に従う。
+func (h *handler) cookieSecure(r *http.Request) bool {
+	return r.TLS != nil || h.settings.CookieSecure()
 }
 
 // clearSessionCookies は 2つの Cookie を削除する（ApiDesign.md 3.2）。
 //
 // 属性は発行時と揃える。Path や Secure が違うと同名の別Cookieとして扱われ、
 // 元のCookieがブラウザに残る。
-func (h *handler) clearSessionCookies(w http.ResponseWriter) {
+func (h *handler) clearSessionCookies(w http.ResponseWriter, r *http.Request) {
+	secure := h.cookieSecure(r)
 	for _, name := range []string{auth.SessionCookieName, auth.CSRFCookieName} {
 		http.SetCookie(w, &http.Cookie{
 			Name:     name,
@@ -122,7 +134,7 @@ func (h *handler) clearSessionCookies(w http.ResponseWriter) {
 			Path:     sessionCookiePath,
 			MaxAge:   -1, // 即時削除
 			HttpOnly: name == auth.SessionCookieName,
-			Secure:   h.settings.CookieSecure(),
+			Secure:   secure,
 			SameSite: http.SameSiteLaxMode,
 		})
 	}
