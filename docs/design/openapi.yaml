@@ -804,6 +804,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PasskeyOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '409':
           description: |
             IP アドレスで開いている（`conflict`）。IP アドレスは RP ID になれない
@@ -1744,6 +1746,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentConnect'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
@@ -2494,6 +2498,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentSetup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -2562,6 +2568,8 @@ paths:
               schema:
                 type: string
                 format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':

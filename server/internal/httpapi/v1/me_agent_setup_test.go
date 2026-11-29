@@ -722,3 +722,40 @@ func TestGetMyAgentSetupZipBundlesPbWait(t *testing.T) {
 		})
 	}
 }
+
+// TestGetMyAgentSetupRejectsBadHost は、Codex のフック（シェルコマンド）に入る URL を
+// 記号を含む Host から組まないことを見る（ApiDesign.md 5.7.1）。
+func TestGetMyAgentSetupRejectsBadHost(t *testing.T) {
+	h := &handler{q: connectFake("codex", "MY_LAPTOP")}
+	for _, tc := range []struct {
+		name, host string
+		wantStatus int
+	}{
+		{"ホスト名", "localhost:8081", http.StatusOK},
+		{"セミコロン", "evil;reboot", http.StatusBadRequest},
+		{"コマンド置換", "$(id):8081", http.StatusBadRequest},
+		{"引用符", "a'b", http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := connectReq()
+			req.Host = tc.host
+			q := req.URL.Query()
+			q.Set("transport", "direct")
+			q.Set("os", "windows")
+			q.Set("arch", "amd64")
+			req.URL.RawQuery = q.Encode()
+			rec := httptest.NewRecorder()
+			h.getMyAgentSetup(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status: got %d, want %d (%s)", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			if tc.wantStatus != http.StatusOK {
+				return
+			}
+			want := "pb-wait hook --hold-url http://" + tc.host + "/api/v1/projects/demo/work-hold"
+			if v := decodeConnect(t, rec); !strings.Contains(v.Files[0].Content, want) {
+				t.Errorf("接続設定に %q がない", want)
+			}
+		})
+	}
+}
