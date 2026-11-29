@@ -95,6 +95,26 @@ export function orderRows(items: Ticket[]): OrderedRow[] {
   return out
 }
 
+/** 行に敷く面の切れ端（GuiDesign.md 2.7.5「バックログ」）。行ごとに求め、並べると段ごとの1枚の面に見える */
+export interface TraySlice {
+  /** この行で、いちばん深い段（`depth`）の面が始まる（親の直後の行）。面の上端を親のカードの裏へ伸ばす */
+  opens: boolean
+  /** この行の下で閉じる段の数。次の行の段が浅いほど多い。閉じる段ごとに行の下へ余白を足し、角を丸める */
+  closes: number
+}
+
+/**
+ * 1列に並べた行（`orderRows` の結果）から、行ごとの面の切れ端を求める。
+ * 子は親の直後に並ぶので、段は1つずつしか深くならない。並びの最後の行は、開いている段をすべて閉じる。
+ */
+export function traySlices(rows: readonly Pick<OrderedRow, 'depth'>[]): TraySlice[] {
+  return rows.map((row, i) => {
+    const prev = i > 0 ? rows[i - 1]!.depth : 0
+    const next = i + 1 < rows.length ? rows[i + 1]!.depth : 0
+    return { opens: row.depth > 0 && prev < row.depth, closes: Math.max(0, row.depth - next) }
+  })
+}
+
 /**
  * 兄弟の並び（`siblings`）の `from` 番目を `to` 番目へ動かすときの `move` の本文（9.4）。
  * 動かない（同じ位置）なら `null`。**動かした先の直前の兄弟の後ろ**、先頭なら直後の兄弟の前に置く。

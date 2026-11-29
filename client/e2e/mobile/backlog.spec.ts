@@ -189,6 +189,62 @@ test('既定はオンステージ。切替でバックログに替わり、URL �
   await expect(card(page, 20)).toBeVisible()
 })
 
+test('子孫は親のカードの裏から出る面でまとめ、最後の行の下で段ごとに 6px ずつ閉じる', async ({ page }, testInfo) => {
+  // 11 → 13 → 14 → 15（子・孫・ひ孫）、13 の次に 11 の子 16。2列（iPad 縦の切替）は別の試験で見る
+  await mockSession(page, { projectPermissions: EDITOR })
+  const backend = await mockBacklog(page)
+  const base = { assignee: null, staged_at: null, on_stage: true, tags: [], version: 1, type: 'task' as const, due_at: null, status: STATUSES[0] }
+  backend.tickets.push(
+    { ...base, seq: 14, title: '孫のチケット', parent_seq: 13, sort_key: '0|a:' },
+    { ...base, seq: 15, title: 'ひ孫のチケット', parent_seq: 14, sort_key: '0|a:' },
+    { ...base, seq: 16, title: '二つ目の子のチケット', parent_seq: 11, sort_key: '0|b:' },
+  )
+  await page.goto(`/p/${KEY}/backlog`)
+  await expect(page.getByTestId('backlog-count')).toBeVisible()
+  expect(await seqs(page)).toEqual([10, 11, 13, 14, 15, 16, 12])
+
+  const row = (seq: number) => list(page).locator(`[data-row-seq="${seq}"]`)
+  const box = async (l: ReturnType<typeof row>) => (await l.boundingBox())!
+  const lane = (seq: number, k: number) => row(seq).locator(`.lane[data-lane="${k}"]`)
+
+  // 段の数だけ切れ端を敷き、段ごとに面を濃くする（子・孫・ひ孫で色が違う）
+  await expect(row(11).locator('.lane')).toHaveCount(0)
+  await expect(row(15).locator('.lane')).toHaveCount(3)
+  const colors = await row(15).locator('.lane').evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor))
+  expect(new Set(colors).size).toBe(3)
+
+  // 上端：最初の子の面は親のカードの裏から出る。カードの下の角丸（14px）と面の角丸（16px）より深く差し込み、
+  // 親のカードより上には出ない。カードは面より上に重なる
+  const parent = await box(card(page, 11))
+  const open = await box(lane(13, 1))
+  expect(open.y).toBeLessThanOrEqual(parent.y + parent.height - 30)
+  expect(open.y).toBeGreaterThan(parent.y)
+  const z = async (l: ReturnType<typeof row>) => Number(await l.evaluate((e) => getComputedStyle(e).zIndex))
+  expect(await z(lane(13, 1))).toBeLessThan(await z(row(11).locator(':scope > :not(.lane)')))
+  // 孫の面も、子（13）のカードの裏から出る
+  const child = await box(card(page, 13))
+  expect((await box(lane(14, 2))).y).toBeLessThanOrEqual(child.y + child.height - 30)
+
+  // 字下げは面の内側 6px。段が1つ深くなるごとにカードの左端が 6px 右へ寄る
+  const left = async (seq: number) => (await box(card(page, seq))).x
+  expect(Math.round((await left(13)) - (await left(11)))).toBe(6)
+  expect(Math.round((await left(15)) - (await left(11)))).toBe(18)
+
+  // 下端：ひ孫 15 の下で、ひ孫の面（6px）と孫の面（12px）が階段状に閉じ、子の面は続く
+  const last = await box(card(page, 15))
+  const bottom = async (seq: number, k: number) => { const b = await box(lane(seq, k)); return Math.round(b.y + b.height - (last.y + last.height)) }
+  expect(await bottom(15, 3)).toBe(6)
+  expect(await bottom(15, 2)).toBe(12)
+  expect(await lane(15, 3).evaluate((e) => getComputedStyle(e).borderBottomLeftRadius)).toBe('16px')
+  expect(await lane(15, 1).evaluate((e) => getComputedStyle(e).borderBottomLeftRadius)).toBe('0px')
+  // 子の面は最後の子 16 の下 6px で閉じ、次の根（12）とは 8px 空く
+  const c16 = await box(card(page, 16))
+  const end = await box(lane(16, 1))
+  expect(Math.round(end.y + end.height - (c16.y + c16.height))).toBe(6)
+  expect(Math.round((await box(card(page, 12))).y - (end.y + end.height))).toBe(8)
+  await shot(page, testInfo, 'backlog-tray')
+})
+
 test('入力欄は今の一覧を、題名・番号・タグ・担当で絞る', async ({ page }) => {
   const backend = await open(page)
   const before = backend.requests.length
@@ -397,6 +453,9 @@ test('iPad 縦は 1列 / 2列 を切り替えられ、端末に保存する。�
 
   await sw.getByRole('radio', { name: '2列' }).click()
   await expect.poll(columns).toBe(2)
+  // 2列では子孫の面を出さない（13 は 11 の子だが、面の切れ端は見えない）
+  await expect(list(page).locator('[data-row-seq="13"] .lane')).toHaveCount(1)
+  await expect(list(page).locator('.lane:visible')).toHaveCount(0)
   await shot(page, testInfo, 'backlog-2col')
   await page.reload()
   await expect(page.getByTestId('columns-switch').getByRole('radio', { name: '2列' })).toBeChecked()
