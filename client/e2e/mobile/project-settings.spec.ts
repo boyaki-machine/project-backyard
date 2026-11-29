@@ -73,6 +73,12 @@ async function setup(page: Page, without: string[] = []): Promise<Sent> {
       }
       return reply(route, { items: tags })
     }
+    // 表を出すために1件置く（空だと表が無く、見出しの `.sr-only` が頁を横に溢れさせる崩れを拾えない）
+    if (path === `/api/v1/projects/${KEY}/sprints`) {
+      return reply(route, {
+        items: [{ id: 's1', name: 'Sprint 3', goal: 'チケットを扱えるようにする', start_at: 1787065200000, end_at: 1788274800000, all_day: true, status: 'planned', ticket_count: 4, closed_count: 0 }],
+      })
+    }
     if (path === '/api/v1/roles') {
       const keys = ['project_owner', 'project_manager', 'project_member', 'project_viewer']
       const names = ['プロジェクトオーナー', 'プロジェクトマネージャ', 'メンバー', '閲覧者']
@@ -139,6 +145,7 @@ test('入口は項目のリストで、押すと項目の画面へ進み、戻�
 
   for (const label of ['一般', 'メンバー', 'ロールと権限', 'タグ', 'スプリント', 'カレンダー']) {
     await openItem(page, label)
+    if (label === 'スプリント') await expect(panel(page).locator('table.sprints tbody tr')).toHaveCount(1)
     await noPageOverflow(page)
     await shot(page, testInfo, `project-settings-${label}`)
     await backToList(page)

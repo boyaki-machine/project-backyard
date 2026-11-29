@@ -222,6 +222,15 @@ test('進捗分析は、グラフを1つずつ縦に積み、表をカードに�
 
   // 期間の入力欄は 16px
   expect(await root.locator('input[type="date"]').first().evaluate((e) => getComputedStyle(e).fontSize)).toBe('16px')
+  // 期間の入力欄はカードの内側に収まる。iOS Safari は既定の見た目のままだと欄に固有の幅を持たせて
+  // 枠の外へ溢れる（WebKit のエミュレーションでは再現しないため、既定の見た目が外れていることも見る）
+  const period = (await root.locator('form.period').boundingBox())!
+  for (const input of await root.locator('input[type="date"]').all()) {
+    const box = (await input.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(period.x)
+    expect(box.x + box.width).toBeLessThanOrEqual(period.x + period.width - 1)
+    expect(await input.evaluate((e) => getComputedStyle(e).appearance)).toBe('none')
+  }
   await noPageOverflow(page)
   await shot(page, testInfo, 'insights')
   await root.getByTestId('insights-chart').scrollIntoViewIfNeeded()
@@ -268,4 +277,20 @@ test('analytics.view があれば「その他」から進捗分析を開ける',
   await page.locator('[data-item="insights"]').click()
   await expect(page.getByTestId('mobile-insights')).toBeVisible()
   await expect(page.getByTestId('mobile-topbar').locator('.title')).toHaveText('進捗分析')
+})
+
+// ── アクセストークン ────────────────────────────────────
+
+test('アクセストークンの表は表の中だけで横に送り、頁を横に溢れさせない', async ({ page }, testInfo) => {
+  await mockSession(page)
+  await page.route('**/api/v1/me/tokens', (route) =>
+    reply(route, {
+      items: [{ id: 'tk1', name: 'CLI (MacBook)', token_prefix: 'pb_api_O', scopes: [], issued_at: 1795957783614, last_used_at: null, expires_at: 1796044183667, status: 'active' }],
+    }),
+  )
+  await page.goto('/me/tokens')
+  await expect(page.locator('table.tokens tbody tr')).toHaveCount(1)
+  // 見出しの `.sr-only`（position: absolute）が表を基準に置かれず、頁を 318px 横に送ったことがある
+  await noPageOverflow(page)
+  await shot(page, testInfo, 'me-tokens')
 })

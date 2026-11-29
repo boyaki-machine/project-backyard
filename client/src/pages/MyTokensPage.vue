@@ -353,6 +353,8 @@ function asApiError(e: unknown): ApiError {
 }
 
 .tokens {
+  /* 見出しの `.sr-only` の位置の基準にする。付けないと `.table-scroll` で切られず、頁を横に溢れさせる */
+  position: relative;
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
