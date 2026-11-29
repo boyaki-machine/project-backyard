@@ -673,14 +673,14 @@ window.set = window.set || function (el, v) {
   本体の左右の端 32px は自動で横へ送るので、**掴む帯が端に寄らない窓の幅で試す**
   （`client/e2e/gantt-edit.spec.ts` は 1800px）
 - **「とどまったら出る」のような時間で決まる判定を `waitForTimeout` で測らない。**
-  並列で走ると待ちが伸び、200ms の境目を試験の側が越えて偽の FAIL になる
-  （集中モードの左端で踏んだ）。**ページの中で入った時刻・出た時刻・結果が出た時刻を
+  並列で走ると待ちが伸び、200ms の境目を試験の側が越えて偽の FAIL になる。
+  **ページの中で入った時刻・出た時刻・結果が出た時刻を
   `performance.now()` で残し、差で判定する**（`client/e2e/focus-mode.spec.ts` の `recordEdge`）。
 - **動的 `import()` で分けたモジュールの効き目は、`vite build` の出力の一覧で測る。** 分けた側が
   画面と共有するモジュール（`vue-i18n` を引く `locales/ui` など）を静的に import すると、ビルドが
   共有物（Vue の本体）を別のファイルへ切り出し、**最初の読み込みのファイルがかえって増える**。
   変える前の一覧を控えておき、`index-*.js` 以外のファイルが最初の読み込みに増えていないかを比べる
-  （pb-223。分けた側へは関数を引数で渡した）
+  （分けた側が要るものは、関数の引数で渡す）
 - **毎フレーム描き直す SVG の要素を `locator(...).boundingBox()` で掴まない。** 掴んだ直後に
   DOM から外れて位置が取れないことがある。`page.evaluate` で `getBoundingClientRect()` を
   数値で読む
@@ -928,7 +928,7 @@ go ディレクティブがどちらも `1.26.0` のままか確認する。**
 **`server/go.mod` にツールを足さないこと**（indirect が80件超に膨らみ、
 go ディレクティブも 1.25 へ上がる）。
 
-**`go get -tool` は実行順で結果が変わる。** `tools/go.mod` に sqlc → goose の順で
+**`go get -tool` は実行順で結果が変わる。** `server/tools/go.mod` に sqlc → goose の順で
 入れると go ディレクティブが 1.24 のまま保たれるが、goose → sqlc の順だと `x/*` が
 最新へ上がって `1.25.0` に書き換えられる。**ツールを足したら必ず
 `head -3 server/tools/go.mod` を見る。**
@@ -1439,7 +1439,7 @@ openssl req -x509 -newkey rsa:2048 -sha256 -days 365 -nodes \
 | `-addext "subjectAltName=DNS:…"` | **ブラウザが見るのはこちらである。** `CN` だけでは最近のブラウザが受けない。**アクセスに使うホスト名を必ず入れる** |
 | `IP:` | **IP アドレスで繋ぐなら `DNS:` ではなく `IP:` で入れる**（`subjectAltName=DNS:localhost,IP:127.0.0.1`）。`DNS:127.0.0.1` は一致しない（14.5） |
 | `-addext "basicConstraints=critical,CA:FALSE"` | **CA にしない。** OpenSSL 3 の `req -x509` は既定で `CA:TRUE` を付けるので、明示して上書きする。LibreSSL と OpenSSL 3 のどちらでも同じ証明書になる |
-| （`keyUsage` は付けない） | **付けると Claude Code などから繋がらなくなる。** 自己署名の証明書を直接信頼させると、証明書は自分の発行元として扱われる。OpenSSL 1.0 系（Claude Code が動く Bun の BoringSSL、LibreSSL）は、そのとき `keyCertSign` が無いと発行元と認めず `UNABLE_TO_VERIFY_LEAF_SIGNATURE` で落ちる。`keyCertSign` を足すのは `CA:FALSE` と矛盾する（RFC 5280 4.2.1.9）。**OpenSSL 3・Node・Go・macOS の curl は区別しないので、そちらで通っても安心できない**（pb-201） |
+| （`keyUsage` は付けない） | **付けると Claude Code などから繋がらなくなる。** 自己署名の証明書を直接信頼させると、証明書は自分の発行元として扱われる。OpenSSL 1.0 系（Claude Code が動く Bun の BoringSSL、LibreSSL）は、そのとき `keyCertSign` が無いと発行元と認めず `UNABLE_TO_VERIFY_LEAF_SIGNATURE` で落ちる。`keyCertSign` を足すのは `CA:FALSE` と矛盾する（RFC 5280 4.2.1.9）。**OpenSSL 3・Node・Go・macOS の curl は区別しないので、そちらで通っても安心できない** |
 | `-addext "extendedKeyUsage=serverAuth"` | **TLS のサーバとしてだけ**使える。クライアント証明書やコード署名には使えない |
 | `-days` | 有効日数。**切れると画面が見えなくなる**ので、更新の予定と合わせる |
 
