@@ -454,6 +454,10 @@ make clean-webui  # ← コミット前に必ず実行する
 だけである。`//go:embed` の対象ディレクトリが空だとコンパイルが通らないため、
 **実ビルドが出力しない名前**のファイルを1つ置いてある（`Design.md` 3.4）。
 
+**worktree では `client/node_modules` をリンクで借りない。** `make build` の中の `npm ci` は
+入れ直す前に node_modules を消すので、リンク先（本体の node_modules）の中身まで消える。
+worktree では `cd client && npm ci` で実体を作る。リンクのままだと `make build` は `npm ci` の前に止まる。
+
 `make clean-webui` はビルド成果物を消してディスクを空けるためのもので、
 **コミット前の必須手順ではない**。
 
