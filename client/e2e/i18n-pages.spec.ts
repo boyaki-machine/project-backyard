@@ -179,11 +179,11 @@ for (const manageMembers of [false, true]) {
       if (manageMembers) {
         await expect(page.locator('.roles-cell')).toHaveText('Project owner')
         await expect(page.getByRole('button', { name: 'Change roles of Test User', exact: true })).toBeVisible()
-        await expect(page.getByRole('button', { name: 'Add member', exact: true })).toBeVisible()
+        await expect(page.getByRole('button', { name: '+ Add member', exact: true })).toBeVisible()
       } else {
         await expect(page.getByText('Project owner', { exact: true })).toBeVisible()
         await expect(page.getByRole('button', { name: 'Change roles of Test User', exact: true })).toHaveCount(0)
-        await expect(page.getByRole('button', { name: 'Add member', exact: true })).toHaveCount(0)
+        await expect(page.getByRole('button', { name: '+ Add member', exact: true })).toHaveCount(0)
       }
       expect(await page.locator('body').innerText()).not.toMatch(japanese)
       const table = page.locator('.members-table-scroll')

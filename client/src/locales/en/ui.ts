@@ -202,6 +202,7 @@ export const uiMessages: Record<string, string> = {
   "AIによるプロジェクト要約の集約": "AI project summaries",
 
   "メンバーを追加": "Add member",
+  "+ メンバーを追加": "+ Add member",
   "メンバーを削除": "Remove member",
   "メンバー情報を更新しました": "Member information updated",
   "{value0} をメンバーから削除": "Remove {value0} from members",
