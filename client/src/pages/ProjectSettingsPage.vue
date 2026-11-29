@@ -2063,6 +2063,10 @@ button:disabled {
 
 /* ── メンバー（5.9.2）─────────────────────────────────── */
 .table {
+  /* 見出しの `.sr-only`（position: absolute）の位置の基準にする。付けないと横に送る枠
+     （モバイルの `.block`）より外の祖先を基準に置かれ、枠で切られずに頁を横に溢れさせる
+     （iPhone でスプリントの表が頁を 43px 横に送った。MySettingsPage の `.mfa-table` と同じ形） */
+  position: relative;
   width: 100%;
   border-collapse: collapse;
 }

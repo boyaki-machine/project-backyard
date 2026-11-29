@@ -17,6 +17,26 @@ body,
   height: 100%;
 }
 
+/*
+ * タッチ端末の日付・時刻の入力欄。iOS Safari は既定の見た目のままだと欄に固有の幅を持たせ、
+ * width: 100% を超えて枠の外へ溢れる。値も中央に寄る。既定の見た目を外し、他の入力欄と同じく
+ * 左に寄せる（押せば OS の選択ダイアログが出るのは変わらない）
+ */
+@media (pointer: coarse) {
+  input[type='date'],
+  input[type='time'],
+  input[type='datetime-local'],
+  input[type='month'] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+  }
+
+  input::-webkit-date-and-time-value {
+    text-align: left;
+  }
+}
+
 /* スクロールバー等のネイティブUIを選択中のテーマに追随させる（tokens.css の切替と対） */
 :root {
   color-scheme: light;

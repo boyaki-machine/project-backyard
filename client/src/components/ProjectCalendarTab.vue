@@ -638,6 +638,8 @@ input[type='date'] {
 }
 
 .table {
+  /* 見出しの `.sr-only` の位置の基準にする（ProjectSettingsPage の `.table` と同じ理由） */
+  position: relative;
   width: 100%;
   border-collapse: collapse;
 }
