@@ -359,7 +359,13 @@ gen-api:
 	cd client && npm run gen:api
 
 ## client をビルドする（client/dist を生成）
+# **client/node_modules がシンボリックリンクなら止める。** npm ci は入れ直す前に
+# node_modules を消すので、リンク先（worktree なら本体の node_modules）の中身まで消える。
 build-client:
+	@if [ -L "$(CURDIR)/client/node_modules" ]; then \
+		echo "NG: client/node_modules がシンボリックリンクである。npm ci はリンク先の中身を消すので、リンクを外してから打つ（worktree では cd client && npm ci で実体を作る）"; \
+		exit 1; \
+	fi
 	cd client && npm ci && npm run build
 
 ## embed 対象へコピーする（//go:embed は親ディレクトリを辿れない。Design.md 3.4）
