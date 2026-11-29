@@ -223,7 +223,10 @@ func (h *handler) buildAgentConnect(
 			WithCause(fmt.Errorf("エージェントを読めない: %w", err))
 	}
 
-	base := h.publicBaseURL(r)
+	base, e := h.publicBaseURL(r)
+	if e != nil {
+		return nil, agentsetup.Connect{}, e
+	}
 	// **URL は1か所で組み立てる。** 画面が出す文字列と生成物の中身が別々に
 	// 組まれると、黙ってずれる（4.5.1 が token_env_name について定めたのと同じ）。
 	mcpURL := base + "/mcp/" + ag.ProjectKey.String

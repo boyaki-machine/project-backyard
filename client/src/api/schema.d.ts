@@ -11071,6 +11071,7 @@ export interface operations {
                     "application/json": components["schemas"]["PasskeyOptions"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             /**
              * @description IP アドレスで開いている（`conflict`）。IP アドレスは RP ID になれない
              *     （Design.md 6.8.3）。
@@ -12013,6 +12014,7 @@ export interface operations {
                     "application/json": components["schemas"]["AgentConnect"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             /** @description 自分のエージェントとして見つからない（`not_found`）。 */
             404: {
@@ -12711,6 +12713,7 @@ export interface operations {
                     "application/json": components["schemas"]["AgentSetup"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             /** @description 権限不足（`forbidden`）。 */
             403: {
@@ -12775,6 +12778,7 @@ export interface operations {
                     "application/zip": string;
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             /** @description 権限不足（`forbidden`）。 */
             403: {

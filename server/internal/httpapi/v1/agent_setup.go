@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/boyaki-machine/project-backyard/server/internal/agentsetup"
 	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/apierr"
@@ -111,6 +112,11 @@ func (h *handler) buildAgentSetup(
 		return nil, e
 	}
 
+	base, e := h.publicBaseURL(r)
+	if e != nil {
+		return nil, e
+	}
+
 	proj, err := h.q.GetProjectByKey(r.Context(), key)
 	if err != nil {
 		return nil, apierr.New(apierr.InternalError).
@@ -120,7 +126,7 @@ func (h *handler) buildAgentSetup(
 	files, err := agentsetup.Render(clients, agentsetup.Params{
 		ProjectKey:  proj.Key,
 		ProjectName: proj.Name,
-		BaseURL:     h.publicBaseURL(r),
+		BaseURL:     base,
 	})
 	if err != nil {
 		// **ここへ来るのは検証の漏れである。** parseSetupClients が
@@ -143,7 +149,7 @@ func (h *handler) buildAgentSetup(
 	}
 	return &agentSetupView{
 		Project:         projectRef{Key: proj.Key, Name: proj.Name},
-		BaseURL:         h.publicBaseURL(r),
+		BaseURL:         base,
 		WorkflowVersion: agentsetup.WorkflowVersion,
 		Clients:         clients,
 		Files:           views,
@@ -216,10 +222,68 @@ func (h *handler) parseSetupClients(r *http.Request) ([]string, *apierr.Error) {
 //
 // **新しい設定項目は足さない**。着地は
 // アプリケーション設定画面（Design.md 10.3）である。
-func (h *handler) publicBaseURL(r *http.Request) string {
+//
+// **Host の形を検証し、外れたら 400 を返す**（ApiDesign.md 5.7.1）。組んだ URL は
+// 接続設定のシェルコマンド（Codex のフック）やパスキーの origin に入る。Go の HTTP
+// サーバは Host に `;` `&` `$` などを通すので、そのまま埋めるとシェルに解釈される。
+func (h *handler) publicBaseURL(r *http.Request) (string, *apierr.Error) {
+	if !validHost(r.Host) {
+		return "", apierr.New(apierr.BadRequest).
+			WithMessage("Host ヘッダが正しくありません。ホスト名か IP アドレスで開いてください").
+			WithCause(fmt.Errorf("Host %q はホスト名とポートの形ではない", r.Host))
+	}
 	scheme := "http"
 	if h.settings.CookieSecure() || r.TLS != nil {
 		scheme = "https"
 	}
-	return scheme + "://" + r.Host
+	return scheme + "://" + r.Host, nil
+}
+
+// validHost は Host ヘッダが「ホスト名か IP アドレス」と任意の「:ポート」だけで
+// できているかを見る。
+//
+// ホスト名は英数字・`-`・`.`・`_` に限る。IPv6 は `[` `]` で包んだ16進・`:`・`.` に限る。
+// **シェル・TOML・JSON で意味を持つ記号を1つも通さない**ことが狙いで、DNS の
+// 規則（ラベルの長さなど）までは見ない。
+func validHost(host string) bool {
+	name, port := host, ""
+	if strings.HasPrefix(host, "[") {
+		end := strings.Index(host, "]")
+		if end < 0 {
+			return false
+		}
+		name = host[1:end]
+		if rest := host[end+1:]; rest != "" {
+			if !strings.HasPrefix(rest, ":") || rest == ":" {
+				return false
+			}
+			port = rest[1:]
+		}
+		if name == "" || strings.Trim(name, "0123456789abcdefABCDEF:.") != "" {
+			return false
+		}
+	} else {
+		if i := strings.LastIndex(host, ":"); i >= 0 {
+			name, port = host[:i], host[i+1:]
+			if port == "" {
+				return false
+			}
+		}
+		if name == "" || len(name) > 253 {
+			return false
+		}
+		for _, c := range name {
+			ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+				c == '-' || c == '.' || c == '_'
+			if !ok {
+				return false
+			}
+		}
+	}
+	if port != "" {
+		if len(port) > 5 || strings.Trim(port, "0123456789") != "" {
+			return false
+		}
+	}
+	return true
 }
