@@ -42,6 +42,8 @@ async function reply(route: Route, body: unknown, status = 200) {
 export interface MockOptions {
   /** 管理の権限（アカウント・監査ログ・アプリケーション設定）を持つか */
   admin?: boolean
+  /** 管理の権限を差し替える（既定は `user.manage` `auditlog.view` `system.settings`）。`admin` のときだけ効く */
+  adminPermissions?: string[]
   /** 未読の通知の数 */
   unread?: number
   /** 自分の設定のテーマ（既定はライト） */
@@ -73,7 +75,7 @@ export async function mockSession(page: Page, opts: MockOptions = {}): Promise<v
           system_role: opts.admin ? 'pb_administrator' : 'operator', locale: 'ja', timezone: 'Asia/Tokyo',
           ...design, must_change_password: false,
         },
-        permissions: opts.admin ? ['user.manage', 'auditlog.view', 'system.settings'] : [],
+        permissions: opts.admin ? (opts.adminPermissions ?? ['user.manage', 'auditlog.view', 'system.settings']) : [],
         projects: [
           { key: 'demo', name: 'デモの計画', roles: ['project_member'], permissions: perms },
           { key: 'beta', name: '別の計画', roles: ['project_member'], permissions: perms },

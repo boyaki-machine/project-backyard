@@ -6,6 +6,12 @@ import * as auditApi from '../api/audit'
 import type { AuditFilters, AuditLogItem } from '../api/audit'
 import { formatAuditDateTime, instantOfLocalInput, isoOf } from '../lib/datetime'
 import { uiText } from '../locales/ui'
+import { useUiStore } from '../stores/ui'
+
+/** モバイル表示（`GuiDesign.md` 2.7.5）。表をカードの行にし、絞り込みの入力欄を畳む */
+const ui = useUiStore()
+/** モバイル表示で絞り込みの入力欄を開いているか。最初は閉じる（一覧を画面の上に出す） */
+const filtersOpen = ref(false)
 
 const fromInput = ref('')
 const categoryInput = ref<AuditFilters['category']>()
@@ -170,8 +176,12 @@ onBeforeUnmount(stopResize)
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="$ui('監査ログ')">
+  <div class="page" :class="{ mobile: ui.mobile }">
+    <!-- モバイル表示では上部バーが画面名を出し、CSV の書き出しは上部バーの右に置く（2.7.3） -->
+    <Teleport v-if="ui.mobile" defer to="#pb-mobile-actions">
+      <button type="button" class="m-action" :disabled="exporting || loading" @click="exportCSV">{{ exporting ? $ui('出力中…') : 'CSV' }}</button>
+    </Teleport>
+    <PageHeader v-if="!ui.mobile" :title="$ui('監査ログ')">
       <template #actions>
         <button type="button" class="export-button" :disabled="exporting || loading" @click="exportCSV">
           {{ exporting ? $ui('出力中…') : $ui('CSVエクスポート') }}
@@ -180,7 +190,16 @@ onBeforeUnmount(stopResize)
     </PageHeader>
 
     <div class="body">
-      <form class="filters" @submit.prevent="applyFilters">
+      <button
+        v-if="ui.mobile"
+        type="button"
+        class="m-filters-toggle"
+        data-testid="m-audit-filters"
+        :aria-expanded="filtersOpen"
+        aria-controls="audit-filters"
+        @click="filtersOpen = !filtersOpen"
+      >{{ $ui('絞り込み') }} <span aria-hidden="true">{{ filtersOpen ? '▴' : '▾' }}</span></button>
+      <form v-show="!ui.mobile || filtersOpen" id="audit-filters" class="filters" @submit.prevent="applyFilters">
         <label class="filter-field">{{ $ui('開始日時') }}
           <input v-model="fromInput" type="datetime-local" />
         </label>
@@ -222,7 +241,27 @@ onBeforeUnmount(stopResize)
       <p v-if="loading" class="status">{{ $ui('読み込んでいます…') }}</p>
       <p v-else-if="loaded && total === 0" class="status">{{ $ui('該当する監査ログはありません') }}</p>
 
-      <div v-if="items.length" class="table-wrap">
+      <!-- モバイル表示はカードの行（2.7.5）。押すと IP などの詳細を開く -->
+      <div v-if="items.length && ui.mobile" class="m-records" data-testid="m-audit">
+        <div v-for="item in items" :key="item.id" class="m-record" :class="{ selected: expanded === item.id }">
+          <button type="button" class="m-record-head" :aria-expanded="expanded === item.id" @click="toggleDetail(item.id)">
+            <small class="m-record-when"><time :datetime="isoOf(item.occurred_at)">{{ formatAuditDateTime(item.occurred_at) }}</time>　{{ item.actor_name || '—' }}</small>
+            <span class="m-record-action"><code>{{ item.action }}</code><small v-if="changedField(item)" class="field-name">{{ changedField(item) }}</small><span v-if="item.result !== 'success'" class="m-failed">{{ $ui('失敗') }}</span></span>
+            <small class="m-record-target">{{ targetText(item) }}</small>
+          </button>
+          <dl v-if="expanded === item.id" class="details">
+            <dt>IP</dt><dd>{{ item.ip || '—' }}</dd>
+            <dt>User-Agent</dt><dd>{{ item.user_agent || '—' }}</dd>
+            <dt>Request ID</dt><dd>{{ item.request_id || '—' }}</dd>
+            <dt>Token ID</dt><dd>{{ item.token_id || '—' }}</dd>
+            <dt>{{ $ui('対象種別') }}</dt><dd>{{ item.target_type || '—' }}</dd>
+            <dt>{{ $ui('対象ID') }}</dt><dd>{{ item.target_id || '—' }}</dd>
+            <dt>{{ $ui('対象名') }}</dt><dd>{{ item.target_label || '—' }}</dd>
+            <dt>detail</dt><dd><pre>{{ detailText(item) }}</pre></dd>
+          </dl>
+        </div>
+      </div>
+      <div v-else-if="items.length" class="table-wrap">
         <table :style="{ width: `${tableWidth}px` }">
           <colgroup><col v-for="(width, index) in columnWidths" :key="index" :style="{ width: `${width}px` }" /></colgroup>
           <thead><tr>
@@ -304,4 +343,30 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; 
 @media (max-width: 1100px) { .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .search-label { grid-column: auto; } }
 @media (max-width: 760px) { .body { padding: var(--pb-space-3); } .pager { flex-wrap: wrap; } }
 @media (max-width: 560px) { .filters { grid-template-columns: minmax(0, 1fr); } .filter-actions { justify-content: flex-start; } }
+
+/* ── モバイル表示（`GuiDesign.md` 2.7.4・2.7.5・2.7.8）──────────────
+   絞り込みは畳み、種別は横に送るチップ、記録はカードの行（角丸 14px）。押せる大きさ 44px・入力欄 16px */
+.mobile .body { padding: var(--pb-space-4); }
+.mobile button { min-height: 44px; }
+.mobile .filters { grid-template-columns: minmax(0, 1fr); margin-top: var(--pb-space-2); border-radius: 14px; }
+.mobile .filter-field { flex-direction: column; align-items: stretch; gap: 4px; font-size: 13px; }
+.mobile .search-label { grid-column: auto; }
+/* 縦に並べたので、PC の `flex: 1`（横の伸び）が高さを奪わないよう外す */
+.mobile .filters input, .mobile .filters select, .mobile .page-size select { flex: none; height: 44px; font-size: 16px; }
+.mobile .categories { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.mobile .categories button { flex: none; font-size: 14px; border-radius: 999px; }
+.m-action { min-width: 44px; min-height: 44px; padding: 0 6px; border: 0; background: none; color: var(--pb-accent); font-weight: 600; }
+.m-filters-toggle { width: 100%; text-align: left; border-radius: 14px; }
+.m-records { margin-top: var(--pb-space-3); overflow: hidden; border: 1px solid var(--pb-line); border-radius: 14px; background: var(--pb-surface); }
+.m-record + .m-record { border-top: 1px solid var(--pb-line); }
+.m-record-head { display: flex; flex-direction: column; align-items: stretch; gap: 3px; width: 100%; padding: 10px 14px; border: 0; border-radius: 0; background: none; text-align: left; white-space: normal; }
+.m-record.selected .m-record-head { background: var(--pb-hover); }
+.m-record-when, .m-record-target { color: var(--pb-text-muted); font-size: 13px; overflow-wrap: anywhere; }
+.m-record-when { font-variant-numeric: tabular-nums; }
+.m-record-action { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.m-record-action code { font-size: 13px; overflow-wrap: anywhere; }
+.m-failed { color: var(--pb-danger); font-size: 13px; font-weight: 600; }
+.m-record .details { padding: 0 14px 12px; }
+.m-record .details dd { overflow-wrap: anywhere; }
+.m-record .details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

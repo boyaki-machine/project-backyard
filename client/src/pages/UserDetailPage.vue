@@ -37,6 +37,7 @@ import type { UserDetail } from '../api/users'
 import { formatDate, formatDateTime } from '../lib/datetime'
 import { useRolesStore } from '../stores/roles'
 import { useAuthStore } from '../stores/auth'
+import { useUiStore } from '../stores/ui'
 
 /** 入力の上限（`ApiDesign.md` 6.2 の検証表と同じ。正本はサーバ側） */
 const MAX_DISPLAY_NAME = 60
@@ -51,6 +52,8 @@ const MAX_EMAIL = 254
 const PROJECT_CANDIDATES_PER_PAGE = 200
 
 const auth = useAuthStore()
+/** モバイル表示（`GuiDesign.md` 2.7.5）。中身は PC のまま、押せる大きさと入力欄を整える */
+const ui = useUiStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -671,12 +674,13 @@ function onMenuSelect(key: string): void {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page" :class="{ mobile: ui.mobile }">
     <PageHeader :title="user?.display_name ?? $ui('ユーザー詳細')">
       <template #lead>
         <!-- 戻り先は一覧で固定する。`router.back()` は直リンクで開いたとき
              どこへ戻るか分からない -->
-        <RouterLink class="back" to="/admin/users" :aria-label="$ui('アカウント / 権限へ戻る')">
+        <!-- モバイル表示では上部バーの `‹ 戻る` が同じ役を持つ（2.7.2）ので出さない -->
+        <RouterLink v-if="!ui.mobile" class="back" to="/admin/users" :aria-label="$ui('アカウント / 権限へ戻る')">
           <span aria-hidden="true">←</span>
         </RouterLink>
         <Avatar v-if="user" class="header-avatar" :name="user.display_name" kind="user" :id="user.id" :size="28" aria-hidden="true" />
@@ -821,7 +825,17 @@ function onMenuSelect(key: string): void {
             {{ rolesStore.userRoleLabel('user', user.system_role) }}
           </p>
 
-          <div v-if="canAssignRole" class="choices" role="radiogroup" :aria-label="$ui('システムロール')">
+          <!-- モバイル表示は端末の標準ピッカー（2.7.4「役割などの短い選択肢」）。説明は選んだものだけ下に出す -->
+          <label v-if="canAssignRole && ui.mobile" class="m-role">
+            <span class="visually-hidden">{{ $ui('システムロール') }}</span>
+            <select v-model="roleDraft" name="system_role" :disabled="savingRole || isSelf" data-testid="m-system-role">
+              <option :value="null">{{ $ui('なし') }}</option>
+              <option v-for="r in systemRoles" :key="r.key" :value="r.key">{{ rolesStore.roleLabel(r.key) }}</option>
+            </select>
+            <span class="choice-description">{{ roleDraft === null ? $ui('所属するプロジェクトだけを使います') : rolesStore.roleDescription(roleDraft) }}</span>
+          </label>
+
+          <div v-if="canAssignRole && !ui.mobile" class="choices" role="radiogroup" :aria-label="$ui('システムロール')">
             <label class="choice">
               <input
                 v-model="roleDraft"
@@ -1464,5 +1478,34 @@ tr:last-child td {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* ── モバイル表示（`GuiDesign.md` 2.7.4・2.7.8）──────────────────
+   余白 16px・カードの角丸 14px・押せる大きさ 44px・入力欄 16px。表はカードの中だけで横に送る */
+.mobile .page-body {
+  padding: var(--pb-space-4);
+}
+
+.mobile .block {
+  overflow-x: auto;
+  border-radius: 14px;
+}
+
+.mobile input[type='text'],
+.mobile input[type='email'],
+.mobile input[type='password'],
+.mobile select {
+  height: 44px;
+  font-size: 16px;
+}
+
+.mobile button {
+  min-height: 44px;
+}
+
+.m-role {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pb-space-2);
 }
 </style>
