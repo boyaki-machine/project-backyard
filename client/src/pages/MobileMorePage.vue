@@ -34,7 +34,7 @@ watchEffect(() => {
 })
 
 /** タブにある画面（ホーム・バックログ・検索）を除き、2.7.3 の並びにそろえる */
-const MORE_ORDER = ['gantt', 'plugin', 'docs', 'insights', 'settings', 'agents']
+const MORE_ORDER = ['gantt', 'plugin', 'docs', 'insights', 'settings']
 const projectRows = computed(() =>
   projectItems.value
     .filter((i) => !['dashboard', 'backlog', 'search'].includes(i.id))
@@ -90,6 +90,12 @@ async function logout() {
         <RouterLink class="row" to="/me" data-item="me">
           <span class="icon" aria-hidden="true">⚙</span>
           <span class="label">{{ t('menu.user.settings') }}</span>
+          <span class="chev" aria-hidden="true">›</span>
+        </RouterLink>
+        <!-- 接続の状態の確認と無効化（2.7.5）。登録と初回の接続は PC の画面で行う -->
+        <RouterLink class="row" to="/me/agents" data-item="agents">
+          <span class="icon" aria-hidden="true"><MobileMenuIcon icon="project-settings" /></span>
+          <span class="label">{{ $ui('エージェント連携') }}</span>
           <span class="chev" aria-hidden="true">›</span>
         </RouterLink>
         <RouterLink class="row" to="/me/tokens" data-item="tokens">
