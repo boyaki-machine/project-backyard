@@ -1989,4 +1989,12 @@ export const uiMessages: Record<string, string> = {
   "本文（Markdown）": "Body (Markdown)",
   "v{value0}・{value1} 更新（{value2}）": "v{value0} · updated {value1} ({value2})",
   "v{value0}・{value1} 更新": "v{value0} · updated {value1}",
+  "名前・説明・リポジトリ・表示するビュー": "Name, description, repositories, views",
+  "人と権限": "People and permissions",
+  "{value0}人": "{value0} people",
+  "ロールごとの権限": "Permissions by role",
+  "チケットの分類": "Ticket categories",
+  "作業の区切り": "Work iterations",
+  "基準タイムゾーン・稼働日": "Time zone and working days",
+  "監視と管理するエージェント": "Monitoring and managed agents",
 }
