@@ -80,7 +80,7 @@ node -v && npm -v
 | | 版 | 導入方法 |
 |---|---|---|
 | コンテナランタイム | Rancher Desktop（`docker` は `~/.rd/bin/docker`） | アプリとして導入 |
-| Go | 1.26.10（配布ビルド） | Docker。ホストはHomebrew等で導入 |
+| Go | 1.26.11（配布ビルド） | Docker。ホストはHomebrew等で導入 |
 | Node / npm | v24.22.0 / 11.21.1（配布ビルド） | Docker。ホストはnvm等で導入 |
 
 `goose`（マイグレーション）と `sqlc`（クエリ生成）は**別途インストールしない**。`server/tools/go.mod` の `tool` ディレクティブでバージョンを固定してあり、`make migrate` / `make sqlc` が `go tool` 経由で呼ぶ（`DbDesign.md` 5.1）。同様に、client の依存は `make build-client` が `npm ci` で入れるので、手で `npm install` する必要はない。
