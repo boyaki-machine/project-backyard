@@ -40,6 +40,11 @@ body,
 /* スクロールバー等のネイティブUIを選択中のテーマに追随させる（tokens.css の切替と対） */
 :root {
   color-scheme: light;
+  /* iOS Safari の文字の自動拡大を止める。横に長い塊（折り返さない表など）の中の文字を勝手に
+     大きくし、列ごとに文字の大きさがばらつく（Docs の表で起きた）。拡大は利用者の
+     ピンチ操作に任せる */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 [data-theme='dark'] {

@@ -63,17 +63,21 @@ test('宣言ファイルとアイコンが配られ、全画面で開く指定�
   expect((await request.get(touchIcon!)).status()).toBe(200)
 })
 
-test('ブラウザで開くと「その他」の先頭に、端末に合った追加の手順が出る', async ({ page }, testInfo) => {
+test('ブラウザで開くと「その他」の先頭に追加の案内が出て、iOS だけ再ログインの注意を添える', async ({ page }, testInfo) => {
   await mockSession(page)
   await page.goto('/more')
   const more = page.getByTestId('mobile-more')
   await expect(hint(page)).toBeVisible()
   // 先頭（プロジェクトの切替より前）
   await expect(more.locator(':scope > *').first()).toHaveAttribute('data-testid', 'install-hint')
-  // iPhone・iPad（WebKit）は iOS、Pixel は Android の手順
-  const expected = testInfo.project.name.startsWith('pixel') ? 'android' : 'ios'
-  await expect(hint(page)).toHaveAttribute('data-platform', expected)
-  await expect(hint(page).locator('li')).toHaveCount(3)
+  // 操作の場所（共有ボタン・⋮）は書かない。ブラウザと版で変わる（iOS 26 の Safari は共有を「…」へ移した）
+  await expect(page.getByTestId('install-hint-body')).toContainText('メニューまたは共有メニューから「ホーム画面に追加」')
+  await expect(hint(page)).not.toContainText('□↑')
+  await expect(hint(page)).not.toContainText('⋮')
+  // iPhone・iPad（WebKit）は iOS。iOS は全画面と Safari でログインの状態が別なので、再ログインの注意を添える
+  const ios = !testInfo.project.name.startsWith('pixel')
+  await expect(hint(page)).toHaveAttribute('data-platform', ios ? 'ios' : 'android')
+  await expect(page.getByTestId('install-hint-ios-note')).toHaveCount(ios ? 1 : 0)
   await shot(page, testInfo, 'install-hint')
 })
 
