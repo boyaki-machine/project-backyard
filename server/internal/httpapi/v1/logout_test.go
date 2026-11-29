@@ -45,6 +45,23 @@ func TestLogout(t *testing.T) {
 	}
 }
 
+// TLS を終端した要求のログアウトでは、削除指示にも Secure を付ける。
+// 属性が発行時（TestLoginCookieSecureOnTLS）と違うと、ブラウザは別の Cookie として扱い元が残る。
+func TestLogoutCookieSecureOnTLS(t *testing.T) {
+	q := newFake(t)
+	token := validToken(q, `[]`)
+
+	rec := authed(q, http.MethodPost, "https://pb.example.com/api/v1/auth/logout", token)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204（body=%s）", rec.Code, rec.Body.String())
+	}
+	for _, name := range []string{auth.SessionCookieName, auth.CSRFCookieName} {
+		if c := cookieOf(rec, name); c == nil || !c.Secure {
+			t.Errorf("%s の削除指示に Secure が無い", name)
+		}
+	}
+}
+
 // 失効に失敗したら 500。Cookie だけ消えて実際は有効、という状態を作らない。
 func TestLogoutRevokeFailure(t *testing.T) {
 	q := newFake(t)

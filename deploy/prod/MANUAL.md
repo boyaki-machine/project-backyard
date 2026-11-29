@@ -247,7 +247,8 @@ schtasks /Create /TN "Project Backyard" /SC ONSTART /RU SYSTEM `
 2. `https://localhost:8080` で開けることを確かめる
 3. 画面の「管理 → 設定」で「待受アドレス」を、外から届くアドレス（例：`0.0.0.0:8443`）に
    変える。**切り替えは即時で、期限内に確認しないと元に戻る**（再起動は要らない）
-4. 画面で「Cookie に Secure を付ける」を有効にする
+4. 画面で「Cookie に Secure を付ける」を有効にする。**PB 自身で TLS を有効にしていれば、この設定によらず
+   Secure は付く**ので省いてもよい。前段のプロキシで TLS を終端するなら必須である
 
 証明書の作り方は、リポジトリの `docs/Development.md` 14章にある。
 

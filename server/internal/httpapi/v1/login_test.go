@@ -151,6 +151,37 @@ func TestLoginCookieSecure(t *testing.T) {
 	}
 }
 
+// PB 自身が TLS を終端している要求では、cookie_secure が偽でも Secure が付く（Design.md 6.6.1）。
+// httptest.NewRequest は https:// の URL を渡すと r.TLS を埋める。
+func TestLoginCookieSecureOnTLS(t *testing.T) {
+	for _, tc := range []struct {
+		name, url  string
+		wantSecure bool
+	}{
+		{"TLS 終端", "https://pb.example.com/api/v1/auth/login", true},
+		{"平文（プロキシの背後を含む）", "http://pb.example.com/api/v1/auth/login", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := newFake(t)
+			r := routerWithDeps(Deps{Queries: q, Settings: config.LiveWith()})
+			rec := call(r, http.MethodPost, tc.url,
+				`{"email":"tanaka@example.com","password":"`+testPassword+`"}`)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d（body=%s）", rec.Code, rec.Body.String())
+			}
+			for _, name := range []string{auth.SessionCookieName, auth.CSRFCookieName} {
+				c := cookieOf(rec, name)
+				if c == nil {
+					t.Fatalf("%s が無い", name)
+				}
+				if c.Secure != tc.wantSecure {
+					t.Errorf("%s の Secure = %v, want %v", name, c.Secure, tc.wantSecure)
+				}
+			}
+		})
+	}
+}
+
 // 未登録のメールでも 401 invalid_credentials（存在を漏らさない）。
 func TestLoginUnknownEmail(t *testing.T) {
 	q := newFake(t)
