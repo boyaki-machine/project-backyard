@@ -1998,4 +1998,6 @@ export const uiMessages: Record<string, string> = {
   "基準タイムゾーン・稼働日": "Time zone and working days",
   "監視と管理するエージェント": "Monitoring and managed agents",
   "再起動すると反映されます": "Takes effect after a restart",
+  "ⓘ ここでは接続の状態の確認と無効化だけができます。登録・トークンの発行・接続の手順は PC の画面で行います。": "ⓘ Here you can only check connection status and deactivate. Register, issue tokens, and follow the connection steps on a PC.",
+  "{value0} を無効化": "Deactivate {value0}",
 }

@@ -116,7 +116,8 @@ export function useMobileMenu(projectKey: Ref<string | null>) {
       ['project.edit', 'project.planning.manage', 'project.membership.manage', 'role.manage'].some(can)
         ? { id: 'settings', to: `${base}/settings`, label: t('menu.main.projectSettings'), icon: 'project-settings' }
         : null,
-      can('agent.setup') ? { id: 'agents', to: `${base}/settings/agents`, label: uiText('エージェント連携'), icon: 'project-settings' } : null,
+      // エージェント連携は「自分」のまとまりに置き、`/me/agents` を開く（`GuiDesign.md` 2.7.3・2.7.5）。
+      // リポジトリの初回接続（5.11）は PC の画面で行うので、モバイルのメニューからは開かない
     ]
     return items.filter((i): i is MobileMenuItem => i !== null)
   })

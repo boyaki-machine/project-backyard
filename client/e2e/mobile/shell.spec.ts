@@ -119,7 +119,10 @@ test('「その他」は権限の無い項目を出さない', async ({ page }, 
   await expect(more.locator('[data-item="gantt"]')).toBeVisible()
   await expect(more.locator('[data-item="docs"]')).toBeVisible()
   await expect(more.locator('[data-item="settings"]')).toHaveCount(0)
-  await expect(more.locator('[data-item="agents"]')).toHaveCount(0)
+  // エージェント連携は「自分」のまとまりで自分のエージェントを開く（2.7.5）。権限を要らない。
+  // リポジトリの初回接続（5.11。`agent.setup`）はモバイルのメニューから開かない
+  await expect(more.locator('[data-item="agents"]')).toHaveAttribute('href', '/me/agents')
+  await expect(more.locator('a[href$="/settings/agents"]')).toHaveCount(0)
   await expect(more.getByRole('heading', { name: '管理' })).toHaveCount(0)
   // 「その他」は画面の先頭に切替を持つので、上部バーには出さない
   await expect(page.getByTestId('mobile-topbar').getByTestId('mobile-project-chip')).toHaveCount(0)
