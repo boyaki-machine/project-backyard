@@ -101,7 +101,9 @@ PB は、アジャイル・ウォーターフォールのどちらの進め方�
 画面の枠はありますが、中身はまだありません。
 
 - カンバンボード
-- 承認キュー、プロジェクトメモリ、進捗分析、プロジェクトのヒストリー
+- プロジェクトのヒストリー
+
+承認キューとプロジェクトメモリは構想の段階で、画面もまだありません。
 
 機能ごとの仕様は [docs/design/Requirements.md](docs/design/Requirements.md)（要件）と [docs/design/GuiDesign.md](docs/design/GuiDesign.md)（画面）にあります。
 
@@ -114,7 +116,7 @@ PB は、アジャイル・ウォーターフォールのどちらの進め方�
 
 ```sh
 git clone <このリポジトリの URL>
-cd ProjectBackyard
+cd project-backyard
 
 # 一式を作る。ARCH は端末の CPU に合わせる（Apple シリコンは arm64、Intel / AMD は amd64）
 make release TARGET=compose ARCH=arm64
@@ -281,6 +283,7 @@ PB は、次のオープンソースソフトウェアの上に成り立って�
 | [chi](https://github.com/go-chi/chi) | HTTP ルータ | MIT |
 | [pgx](https://github.com/jackc/pgx) | PostgreSQL ドライバ | MIT |
 | [goose](https://github.com/pressly/goose) | スキーマのマイグレーション | MIT |
+| [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk) | MCP サーバ | Apache-2.0 / MIT（移行中） |
 | [go-webauthn](https://github.com/go-webauthn/webauthn) | パスキー | BSD-3-Clause |
 | [argon2id](https://github.com/alexedwards/argon2id) | パスワードのハッシュ | MIT |
 | [ulid](https://github.com/oklog/ulid) | ID の生成 | Apache-2.0 |
@@ -315,8 +318,11 @@ PB は、次のオープンソースソフトウェアの上に成り立って�
 | [DbDesign.md](docs/design/DbDesign.md) | DB のスキーマとマイグレーション |
 | [ApiDesign.md](docs/design/ApiDesign.md)・[openapi.yaml](docs/design/openapi.yaml) | REST API |
 | [GuiDesign.md](docs/design/GuiDesign.md) | 画面・画面遷移・配色 |
+| [Delegation.md](docs/design/Delegation.md) | 自律実行（エージェントへの作業委任・評価・確認待ち）の設計 |
 | [Development.md](docs/Development.md) | ソースから動かす手順 |
 | [Testing.md](docs/Testing.md) | 試験の設計 |
+| [Security.md](docs/Security.md) | 依存・コンテナ・秘密情報の検査と、公開前の確認 |
+| [Delegation-Guide.md](docs/Delegation-Guide.md) | 自律実行の使い方 |
 
 ### 技術スタック
 

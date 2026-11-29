@@ -14,6 +14,8 @@ make vuln-check
 
 検査する対象は、Goのアプリ本体、`server/tools` のコードとgoose・sqlc・govulncheck、独立したMCPプローブ、npmの直接・間接依存である。片方の検査に失敗しても、残りの対象まで検査する。通信失敗や解析失敗は「脆弱性0件」と扱わない。
 
+**Goの標準ライブラリは、手元の `go` の版で解析される。** 手元の版が `server/go.mod` の `toolchain` より新しいと、配布物とは別の版の結果が出る。`GOTOOLCHAIN=go<toolchainの版> make vuln-check` のように版を揃えて実行する。
+
 Goは関数への到達性も調べる。未使用パッケージに関する警告と、実行経路に到達する指摘は区別する。必要なら `server/tools` で `go tool govulncheck -C .. -show verbose ./...` を実行し、警告ID・対象版・修正版・利用箇所を確認する。検査結果は実行日時と対象コミットを添えて作業記録へ残す。
 
 依存を更新したら、単体テストと実DBの結合テストを実行する。goose・sqlcはツール自体のビルドと起動も確認する。配布する依存が変わった場合は `make licenses` でライセンス表示を再生成する。
