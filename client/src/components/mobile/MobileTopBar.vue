@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import MobileProjectChip from './MobileProjectChip.vue'
+import { mobileBackOverride } from '../../composables/useMobileBack'
 import { isTabRoot, parentPath, screenTitle } from '../../lib/mobileNav'
 import { uiText } from '../../locales/ui'
 
@@ -21,7 +22,10 @@ const props = defineProps<{ titleShown: boolean; withProjectChip: boolean }>()
 const route = useRoute()
 const router = useRouter()
 
-const title = computed(() => screenTitle(route.path))
+/** 画面の中の段（URL を持たない）が戻る先と画面名を差し替えているとき（`useMobileBack`） */
+const override = computed(() => mobileBackOverride.value)
+
+const title = computed(() => override.value?.title ?? screenTitle(route.path))
 
 /**
  * vue-router は `history.state.back` に1つ前のパスを持つ。`history.state` は反応しないので、
@@ -35,6 +39,7 @@ const historyBack = computed<string | null>(() => {
 })
 
 const back = computed<{ label: string; go: () => void } | null>(() => {
+  if (override.value !== null) return { label: override.value.label, go: override.value.go }
   if (isTabRoot(route.path)) return null
   if (historyBack.value !== null) {
     const path = historyBack.value.split(/[?#]/)[0]

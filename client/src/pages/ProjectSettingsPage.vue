@@ -45,7 +45,11 @@ import { isWebUrl } from '../lib/url'
 import { useRolesStore } from '../stores/roles'
 import { useAuthStore } from '../stores/auth'
 import { useProjectStore } from '../stores/project'
+import { useUiStore } from '../stores/ui'
 import { viewPlugins } from '../plugins/registry'
+import MobileSettingsList from '../components/mobile/MobileSettingsList.vue'
+import type { SettingsGroup } from '../components/mobile/MobileSettingsList.vue'
+import { useMobileBack } from '../composables/useMobileBack'
 
 /** 入力の上限（`ApiDesign.md` 5.3 の検証表と `GuiDesign.md` 5.9.1）。正本はサーバ側 */
 const MAX_NAME = 100
@@ -60,6 +64,72 @@ const router = useRouter()
 
 type Tab = 'general' | 'members' | 'tags' | 'sprints' | 'calendar' | 'roles' | 'agents'
 const tab = ref<Tab>('general')
+
+// ── モバイル表示（`GuiDesign.md` 2.7.5）──────────────────────────
+//
+// **入口は項目のリストで、押すとその項目の画面へ進む。** 項目の中身は PC のタブのまま使う。
+// **項目の画面は URL を持たない**（PC のタブと同じ。5.9）——画面の中の状態で持ち、上部バーの
+// `‹ プロジェクト設定` でリストへ戻す。iPad 横はリスト（390px）と項目を並べる（2.7.3）。
+const ui = useUiStore()
+const mobileSideBySide = computed(() => ui.mobile && ui.mobileLayout === 'tablet-landscape')
+/** スマホ・iPad 縦で、項目の画面を開いているか */
+const mobileItemOpen = ref(false)
+const mobileListShown = computed(() => ui.mobile && (mobileSideBySide.value || !mobileItemOpen.value))
+const panelShown = computed(() => !ui.mobile || mobileSideBySide.value || mobileItemOpen.value)
+
+const tabLabels: Record<Tab, string> = {
+  general: uiText('一般'),
+  members: uiText('メンバー'),
+  tags: uiText('タグ'),
+  sprints: uiText('スプリント'),
+  calendar: uiText('カレンダー'),
+  roles: uiText('ロールと権限'),
+  agents: uiText('エージェント'),
+}
+
+/** 入口のリスト。**権限の無い項目は出さない**——出し分けは PC のタブ列と同じ条件にする */
+const mobileGroups = computed<SettingsGroup[]>(() => {
+  const p = store.current
+  if (p === null) return []
+  const perms = p.my_permissions
+  return [
+    {
+      title: uiText('プロジェクト'),
+      items: [{ key: 'general', label: tabLabels.general, sub: uiText('名前・説明・リポジトリ・表示するビュー') }],
+    },
+    {
+      title: uiText('人と権限'),
+      items: [
+        { key: 'members', label: tabLabels.members, sub: uiText('{value0}人', { value0: p.members.length }) },
+        ...(perms.includes('role.manage') ? [{ key: 'roles', label: tabLabels.roles, sub: uiText('ロールごとの権限') }] : []),
+      ],
+    },
+    {
+      title: uiText('計画'),
+      items: [
+        { key: 'tags', label: tabLabels.tags, sub: uiText('チケットの分類') },
+        { key: 'sprints', label: tabLabels.sprints, sub: uiText('作業の区切り') },
+        { key: 'calendar', label: tabLabels.calendar, sub: uiText('基準タイムゾーン・稼働日') },
+      ],
+    },
+    {
+      title: uiText('エージェント'),
+      items: perms.includes('agent.manage') ? [{ key: 'agents', label: tabLabels.agents, sub: uiText('監視と管理するエージェント') }] : [],
+    },
+  ]
+})
+
+function openMobileItem(key: string): void {
+  tab.value = key as Tab
+  mobileItemOpen.value = true
+}
+
+// 項目の画面では、上部バーの戻る先をリストにし、画面名を項目の名前にする
+useMobileBack(() =>
+  ui.mobile && !mobileSideBySide.value && mobileItemOpen.value
+    ? { label: uiText('プロジェクト設定'), title: tabLabels[tab.value], go: () => (mobileItemOpen.value = false) }
+    : null,
+)
 
 const projectKey = computed(() => {
   const k = route.params.key
@@ -140,6 +210,7 @@ onMounted(() => {
 // `:key` だけが変わる。コンポーネントは再生成されないので自分で取り直す。
 watch(projectKey, () => {
   tab.value = 'general'
+  mobileItemOpen.value = false
   resetMembers()
   saveError.value = null
   saved.value = false
@@ -972,8 +1043,10 @@ function roleLabel(role: string): string {
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="$ui('プロジェクト設定')">
+  <div class="page" :class="{ mobile: ui.mobile, side: mobileSideBySide }">
+    <!-- モバイル表示では上部バーが画面名を出す（2.7.3）。エージェント連携セットアップ（初回の接続）は
+         PC の画面で行う（2.7.5）ので、導線も出さない -->
+    <PageHeader v-if="!ui.mobile" :title="$ui('プロジェクト設定')">
       <template #actions>
         <!-- **タブにしない**（5.9）。独立したルートで必要権限も違うため、
              タブ列に混ぜると「同じ画面の続き」に見える -->
@@ -1003,7 +1076,16 @@ function roleLabel(role: string): string {
       </div>
 
       <template v-else-if="store.current">
-        <div class="tabs" role="tablist">
+        <!-- モバイル表示の入口（2.7.5）。iPad 横では項目と並べ、開いている項目を示す -->
+        <MobileSettingsList
+          v-if="mobileListShown"
+          class="m-list"
+          :groups="mobileGroups"
+          :current="mobileSideBySide ? tab : null"
+          @select="openMobileItem"
+        />
+        <div v-if="panelShown" class="panel" data-testid="settings-panel">
+        <div v-if="!ui.mobile" class="tabs" role="tablist">
           <button
             type="button"
             role="tab"
@@ -1554,6 +1636,7 @@ function roleLabel(role: string): string {
               :message="$ui('[+ 追加] から作成すると、チケットに割り当てられるようになります。')"
             />
           </section>
+        </div>
         </div>
       </template>
     </div>
@@ -2180,5 +2263,65 @@ tr.drop-after td {
 
 .new-row td {
   background: var(--pb-hover);
+}
+
+/* ── モバイル表示（`GuiDesign.md` 2.7.4・2.7.5・2.7.8）──────────────
+   入口のリストから項目へ進む。項目の中身は PC のタブのまま、余白 16px・カードの角丸 14px・
+   押せる大きさ 44px・入力欄 16px（iOS は 16px 未満の欄で画面を拡大する）に整える */
+.mobile .page-body {
+  padding: 0;
+}
+
+.mobile .panel {
+  padding: var(--pb-space-4);
+}
+
+.mobile .page-body > .blocks {
+  padding: var(--pb-space-4);
+}
+
+/* iPad 横：リスト（390px）と項目を並べ、それぞれが自分の中でスクロールする（2.7.3） */
+.mobile.side .page-body {
+  display: flex;
+  overflow: hidden;
+}
+
+.mobile.side .m-list {
+  flex: 0 0 390px;
+  min-height: 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--pb-line);
+}
+
+.mobile.side .panel {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.mobile .block {
+  border-radius: 14px;
+  /* 表は表の中だけで横に送る（頁を横に溢れさせない） */
+  overflow-x: auto;
+}
+
+.mobile input[type='text'],
+.mobile input[type='url'],
+.mobile input[type='search'],
+.mobile input[type='date'],
+.mobile input[type='number'],
+.mobile input:not([type]),
+.mobile select {
+  height: 44px;
+  font-size: 16px;
+}
+
+.mobile textarea {
+  font-size: 16px;
+}
+
+.mobile button {
+  min-height: 44px;
 }
 </style>
