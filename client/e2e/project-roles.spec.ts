@@ -22,7 +22,7 @@ for (const width of [1440, 820]) {
     await pm.screenshot({ path: info.outputPath(`settings-general-pm-${width}.png`), fullPage: true })
 
     await pm.getByRole('tab', { name: 'メンバー', exact: true }).click()
-    await expect(pm.getByRole('button', { name: 'メンバーを追加', exact: true })).toBeVisible()
+    await expect(pm.getByRole('button', { name: '+ メンバーを追加', exact: true })).toBeVisible()
     // オーナーの行は外せない（付与の上限）
     await expect(pm.getByRole('button', { name: '開発PM をメンバーから削除', exact: true })).toBeDisabled()
     await pm.getByRole('button', { name: '開発メンバー のロールを変更', exact: true }).click()

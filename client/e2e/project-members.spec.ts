@@ -75,7 +75,18 @@ for (const width of [1366, 768]) {
     // PM はオーナー（自分が持たない権限を含む）を外せない
     await expect(page.getByRole('button', { name: 'オーナー をメンバーから削除', exact: true })).toBeDisabled()
 
-    await page.getByRole('button', { name: 'メンバーを追加', exact: true }).click()
+    // [+ メンバーを追加] は表の上の右端に、文言の幅で置く（5.9.2）。横幅いっぱいだと見出しに見える
+    const addButton = page.getByRole('button', { name: '+ メンバーを追加', exact: true })
+    const [btn, block] = await Promise.all([
+      addButton.boundingBox(),
+      page.locator('[role="tabpanel"] .block').first().boundingBox(),
+    ])
+    expect(btn!.width).toBeLessThan(block!.width / 2)
+    expect(block!.x + block!.width - (btn!.x + btn!.width)).toBeLessThan(40)
+    const tableTop = (await page.locator('[role="tabpanel"] table').first().boundingBox())!.y
+    expect(btn!.y + btn!.height).toBeLessThanOrEqual(tableTop)
+
+    await addButton.click()
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('textbox').fill('追加')
     await dialog.getByRole('button', { name: '検索', exact: true }).click()

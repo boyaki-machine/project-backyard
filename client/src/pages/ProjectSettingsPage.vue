@@ -1362,7 +1362,10 @@ function roleLabel(role: string): string {
         <!-- ── メンバータブ（5.9.2）─────────────────────────── -->
         <div v-else-if="tab === 'members'" class="blocks" role="tabpanel">
           <section class="block">
-            <button v-if="canManageMembers" class="primary" type="button" :disabled="memberBusy" @click="openAddMember">{{ $ui('メンバーを追加') }}</button>
+            <!-- 見出しは置かず、[+ メンバーを追加] だけを右端に寄せる（タグ・スプリントの .block-head と同じ並び） -->
+            <div v-if="canManageMembers" class="block-head block-head--end">
+              <button class="primary" type="button" :disabled="memberBusy" @click="openAddMember">{{ $ui('+ メンバーを追加') }}</button>
+            </div>
             <p v-if="memberResult" class="ok" role="status">{{ memberResult }}</p>
             <p v-if="memberError" class="alert" role="alert">{{ memberError }}</p>
             <div class="members-table-scroll">
@@ -2157,6 +2160,11 @@ td {
 
 .block-head .block-title {
   margin: 0;
+}
+
+/* 見出しを持たない行（メンバータブ。5.9.2）。ボタンだけを右端に寄せる */
+.block-head--end {
+  justify-content: flex-end;
 }
 
 .loading {
