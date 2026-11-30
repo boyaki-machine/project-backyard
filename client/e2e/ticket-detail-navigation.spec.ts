@@ -114,7 +114,7 @@ test('別のチケットへ切り替えると、本文とタイトルの編集�
   await rowTitle(page, 642).click()
   await expect(pane(page).locator('.title-view')).toHaveText('一覧の642番の仕事')
   await expect(pane(page).getByRole('textbox', { name: '完了条件の本文' })).toHaveCount(0)
-  // タイトルも同じ。**保存の応答が先に届く順に揃える**——逆順は pb-435 の不具合（下の test.fail）
+  // タイトルも同じ。**保存の応答が先に届く順に揃える**——逆順は下の spec で見る（pb-435）
   await pane(page).locator('.title-view').click()
   await pane(page).getByRole('textbox', { name: 'タイトル' }).fill('切り替えで保存される題名')
   const releaseLoad = w.hold('GET', /\/tickets\/643$/)
@@ -131,10 +131,8 @@ test('別のチケットへ切り替えると、本文とタイトルの編集�
   ])
 })
 
-// 既知の不具合（pb-435）：保存の応答が切り替え先の読み込みより後に届くと、詳細が前のチケットに戻る。
-// 直ったら test.fail を外す
+// 保存の応答が切り替え先の読み込みより後に届いても、詳細は前のチケットに戻らない（pb-435）
 test('切り替えた後に前のチケットの保存の応答が届いても、詳細は切り替え先のまま', async ({ page }) => {
-  test.fail(true, 'pb-435')
   const w = await mockWorld(page, switchWorld())
   await openDetail(page, 642, '一覧の642番の仕事')
   await pane(page).locator('.title-view').click()

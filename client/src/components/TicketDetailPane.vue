@@ -227,6 +227,15 @@ function toApiError(e: unknown): ApiError {
       })
 }
 
+/**
+ * 書き込みの応答を待つ間に、詳細が別のチケットへ切り替わったか（pb-435）。
+ * **ペインは作り直されず `seq` だけが変わる**ので、応答の後で詳細の状態（`ticket`・入力欄・
+ * 失敗の文言）に触る前にこれを見る。切り替え先に前のチケットの結果を出さない
+ */
+function movedAway(seq: number): boolean {
+  return seq !== props.seq
+}
+
 async function load(): Promise<void> {
   const mine = ++fetchSeq
   loading.value = true
@@ -591,6 +600,12 @@ async function save(patch: UpdateTicketRequest, field: string): Promise<void> {
   fieldError.value = null
   try {
     const next = await ticketsApi.updateTicket(props.projectKey, current.seq, current.version, patch)
+    // **応答が届く前に別のチケットへ切り替わっていたら、詳細には入れない**（pb-435）。
+    // 入れると URL と違うチケットが出て、次の編集が前のチケットを書き換える。一覧の行は直すので `updated` は流す
+    if (movedAway(current.seq)) {
+      emit('updated', next)
+      return
+    }
     ticket.value = next
     // **閉じるのは、いま編集している欄を保存したときだけ**。
     // 以前は成功のたびに閉じていたので、**関係のない欄の `PATCH` が成功しただけで
@@ -598,6 +613,7 @@ async function save(patch: UpdateTicketRequest, field: string): Promise<void> {
     if (editing.value === field && (field !== 'body_md' || draftText() === submittedDraft)) cancelEdit()
     emit('updated', next)
   } catch (e) {
+    if (movedAway(current.seq)) return
     const err = toApiError(e)
     const detail = err.details.find((d) => d.field === field) ?? err.details[0]
     fieldError.value = { field, message: detail?.message ?? err.message }
@@ -700,9 +716,10 @@ async function transition(to: TicketTransitionOption): Promise<void> {
   fieldError.value = null
   try {
     const next = await ticketsApi.transitionTicket(props.projectKey, t.seq, { to: to.key })
-    ticket.value = next
+    if (!movedAway(t.seq)) ticket.value = next
     emit('updated', next)
   } catch (e) {
+    if (movedAway(t.seq)) return
     fieldError.value = { field: 'status', message: toApiError(e).message }
   } finally {
     busy.value = false
@@ -973,9 +990,11 @@ async function addDoD(): Promise<void> {
       is_satisfied: false,
     })
     t.dod = [...t.dod, created]
-    newDoD.value = ''
+    // 切り替え先の追加欄は空いているはずで、そこへ打ち始めた分を消さない（pb-435）
+    if (!movedAway(t.seq)) newDoD.value = ''
     emit('updated', t)
   } catch (e) {
+    if (movedAway(t.seq)) return
     dodError.value = toApiError(e).message
   } finally {
     busy.value = false
@@ -1032,6 +1051,7 @@ async function patchDoD(
     if (i >= 0) t.dod[i] = updated
     emit('updated', t)
   } catch (e) {
+    if (movedAway(t.seq)) return
     dodError.value = toApiError(e).message
   } finally {
     busy.value = false
@@ -1202,9 +1222,10 @@ async function saveLag(l: TicketLink): Promise<void> {
   try {
     const next = await linksApi.updateLink(props.projectKey, t.seq, l.id, body)
     t.links = t.links.map((x) => (x.id === next.id ? next : x))
-    lagEditing.value = null
+    if (!movedAway(t.seq)) lagEditing.value = null
     emit('updated', t)
   } catch (e) {
+    if (movedAway(t.seq)) return
     const err = toApiError(e)
     linkError.value = err.details[0]?.message ?? err.message
   } finally {
@@ -1416,6 +1437,7 @@ async function createCopy(body: CreateTicketRequest): Promise<void> {
  */
 async function setChildAssignee(childSeq: number, assigneeId: string | null): Promise<void> {
   if (!canEdit.value || busy.value) return
+  const parentSeq = props.seq
   busy.value = true
   fieldError.value = null
   try {
@@ -1426,6 +1448,7 @@ async function setChildAssignee(childSeq: number, assigneeId: string | null): Pr
     await load()
     if (ticket.value !== null) emit('updated', ticket.value)
   } catch (e) {
+    if (movedAway(parentSeq)) return
     const err = toApiError(e)
     fieldError.value = { field: 'children', message: err.details[0]?.message ?? err.message }
   } finally {
