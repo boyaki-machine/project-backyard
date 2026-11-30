@@ -227,6 +227,15 @@ function toApiError(e: unknown): ApiError {
       })
 }
 
+/**
+ * 書き込みの応答を待つ間に、詳細が別のチケットへ切り替わったか（pb-435）。
+ * **ペインは作り直されず `seq` だけが変わる**ので、応答の後で詳細の状態（`ticket`・入力欄・
+ * 失敗の文言）に触る前にこれを見る。切り替え先に前のチケットの結果を出さない
+ */
+function movedAway(seq: number): boolean {
+  return seq !== props.seq
+}
+
 async function load(): Promise<void> {
   const mine = ++fetchSeq
   loading.value = true
@@ -591,6 +600,12 @@ async function save(patch: UpdateTicketRequest, field: string): Promise<void> {
   fieldError.value = null
   try {
     const next = await ticketsApi.updateTicket(props.projectKey, current.seq, current.version, patch)
+    // **応答が届く前に別のチケットへ切り替わっていたら、詳細には入れない**（pb-435）。
+    // 入れると URL と違うチケットが出て、次の編集が前のチケットを書き換える。一覧の行は直すので `updated` は流す
+    if (movedAway(current.seq)) {
+      emit('updated', next)
+      return
+    }
     ticket.value = next
     // **閉じるのは、いま編集している欄を保存したときだけ**。
     // 以前は成功のたびに閉じていたので、**関係のない欄の `PATCH` が成功しただけで
@@ -598,6 +613,7 @@ async function save(patch: UpdateTicketRequest, field: string): Promise<void> {
     if (editing.value === field && (field !== 'body_md' || draftText() === submittedDraft)) cancelEdit()
     emit('updated', next)
   } catch (e) {
+    if (movedAway(current.seq)) return
     const err = toApiError(e)
     const detail = err.details.find((d) => d.field === field) ?? err.details[0]
     fieldError.value = { field, message: detail?.message ?? err.message }
@@ -626,8 +642,54 @@ async function finishDescription(): Promise<boolean> {
   return true
 }
 
+/**
+ * 送っている書き込みが終わるまで待つ。1つの操作が「先の保存 → 本体」と `busy` を2回立てるので、
+ * 下ろした直後にもう一度立っていないかを見てから返す
+ */
+async function untilIdle(): Promise<void> {
+  while (busy.value) {
+    await new Promise<void>((resolve) => {
+      const stop = watch(busy, (b) => {
+        if (b) return
+        stop()
+        resolve()
+      })
+    })
+    await nextTick()
+  }
+}
+
+/**
+ * 移る前に、詳細で書きかけのものを片付ける（GuiDesign.md 5.5「別のチケットへ移る・詳細を閉じる・
+ * 画面を離れるとき」。pb-436）。**移ってよければ true。**
+ *
+ * 編集中の欄（説明・文字欄・完了条件の本文）を確定し、送っている書き込みが終わるのを待つ。
+ * **その間に失敗の文言が出たら移らない**——待たずに移ると、失敗が切り替え先に出るか、
+ * どこにも出ずに入力が消えていた。**移る前から出ていた文言では止めない**（`failures` の差で見る）
+ */
+async function finishEditing(): Promise<boolean> {
+  const mark = failures
+  if (!(await finishDescription())) return false
+  if (editing.value !== null) {
+    await commitEdit()
+    if (editing.value !== null) return false
+  }
+  // 一覧の行を押したときは、blur で本文の確定が既に走っている。**それを待ち、失敗していたら
+  // 送り直さずに止まる**——送り直すと、利用者が失敗を見る前に同じ変更をもう1回送る。
+  // 本文の確定は、ほかの書き込みを送っている間は始まらない（`commitDoDEditValue` の busy）ので先に待つ
+  if (dodCommit !== null) await dodCommit
+  await untilIdle()
+  if (failures !== mark) return false
+  if (dodEditingId.value !== null) {
+    await commitDoDEdit()
+    if (dodEditingId.value !== null) return false
+  }
+  await untilIdle()
+  return failures === mark
+}
+
 async function closeDetail(): Promise<void> {
-  if (await finishDescription()) emit('close')
+  if (await finishEditing()) emit('close')
 }
 
 async function onDescriptionFocusOut(event: FocusEvent): Promise<void> {
@@ -655,10 +717,10 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDescriptionPointerDown, true)
   document.removeEventListener('click', onOutsideDescription)
 })
-onBeforeRouteLeave(() => finishDescription())
+onBeforeRouteLeave(() => finishEditing())
 onBeforeRouteUpdate((to, from) => {
   if (to.params.key === from.params.key && to.params.seq === from.params.seq) return true
-  return finishDescription()
+  return finishEditing()
 })
 
 // ── 状態の遷移（9.6 / 9.7）───────────────────────────────────
@@ -700,9 +762,10 @@ async function transition(to: TicketTransitionOption): Promise<void> {
   fieldError.value = null
   try {
     const next = await ticketsApi.transitionTicket(props.projectKey, t.seq, { to: to.key })
-    ticket.value = next
+    if (!movedAway(t.seq)) ticket.value = next
     emit('updated', next)
   } catch (e) {
+    if (movedAway(t.seq)) return
     fieldError.value = { field: 'status', message: toApiError(e).message }
   } finally {
     busy.value = false
@@ -973,9 +1036,11 @@ async function addDoD(): Promise<void> {
       is_satisfied: false,
     })
     t.dod = [...t.dod, created]
-    newDoD.value = ''
+    // 切り替え先の追加欄は空いているはずで、そこへ打ち始めた分を消さない（pb-435）
+    if (!movedAway(t.seq)) newDoD.value = ''
     emit('updated', t)
   } catch (e) {
+    if (movedAway(t.seq)) return
     dodError.value = toApiError(e).message
   } finally {
     busy.value = false
@@ -994,7 +1059,19 @@ function cancelDoDEdit(): void {
   dodDraft.value = ''
 }
 
-async function commitDoDEdit(): Promise<void> {
+/**
+ * 送っている本文の確定。`Enter` の後に `blur` も来るので、2回目は同じ確定を待つ
+ * （`commitEdit` と同じ形）。移る前の片付け（`finishEditing`）もこれを待つ
+ */
+let dodCommit: Promise<void> | null = null
+
+function commitDoDEdit(): Promise<void> {
+  if (dodCommit !== null) return dodCommit
+  dodCommit = commitDoDEditValue().finally(() => { dodCommit = null })
+  return dodCommit
+}
+
+async function commitDoDEditValue(): Promise<void> {
   const id = dodEditingId.value
   const body = dodDraft.value.trim()
   const item = dodItems.value.find((d) => d.id === id)
@@ -1004,8 +1081,8 @@ async function commitDoDEdit(): Promise<void> {
     cancelDoDEdit()
     return
   }
-  await patchDoD(id, { body })
-  cancelDoDEdit()
+  // **失敗したら編集のまま留め、下書きを捨てない**（5.5「確定が失敗したら」。pb-436）
+  if (await patchDoD(id, { body })) cancelDoDEdit()
 }
 
 /**
@@ -1018,12 +1095,13 @@ async function toggleDoD(item: TicketDoDItem, next: boolean): Promise<void> {
   await patchDoD(item.id, { is_satisfied: next })
 }
 
+/** 送れて反映できたら true */
 async function patchDoD(
   id: string,
   patch: Parameters<typeof dodApi.updateDoD>[3],
-): Promise<void> {
+): Promise<boolean> {
   const t = ticket.value
-  if (t === null || busy.value) return
+  if (t === null || busy.value) return false
   busy.value = true
   dodError.value = ''
   try {
@@ -1031,8 +1109,10 @@ async function patchDoD(
     const i = t.dod.findIndex((d) => d.id === id)
     if (i >= 0) t.dod[i] = updated
     emit('updated', t)
+    return true
   } catch (e) {
-    dodError.value = toApiError(e).message
+    if (!movedAway(t.seq)) dodError.value = toApiError(e).message
+    return false
   } finally {
     busy.value = false
   }
@@ -1158,11 +1238,17 @@ function canEditLag(l: TicketLink): boolean {
   return canEdit.value && LAG_LINK_TYPES.includes(l.link_type)
 }
 
-function startLag(l: TicketLink): void {
+/** ずらしの日数の欄。**開くのは同時に1行だけ**なので、`v-for` の配列の先頭が開いている行の欄 */
+const lagInputRef = useTemplateRef<HTMLInputElement[]>('lagInputRef')
+
+async function startLag(l: TicketLink): Promise<void> {
   lagEditing.value = l.id
   lagDraft.value = String(l.lag_days)
   lagClockDraft.value = formatLagClock(l.lag_seconds)
   linkError.value = ''
+  // チップを Enter で押したキーボードの人が、そのまま打てるように欄へ移る（GuiDesign.md 9.1。pb-434）
+  await nextTick()
+  lagInputRef.value?.[0]?.focus()
 }
 
 function cancelLag(): void {
@@ -1202,9 +1288,10 @@ async function saveLag(l: TicketLink): Promise<void> {
   try {
     const next = await linksApi.updateLink(props.projectKey, t.seq, l.id, body)
     t.links = t.links.map((x) => (x.id === next.id ? next : x))
-    lagEditing.value = null
+    if (!movedAway(t.seq)) lagEditing.value = null
     emit('updated', t)
   } catch (e) {
+    if (movedAway(t.seq)) return
     const err = toApiError(e)
     linkError.value = err.details[0]?.message ?? err.message
   } finally {
@@ -1384,11 +1471,11 @@ const router = useRouter()
 async function createCopy(body: CreateTicketRequest): Promise<void> {
   busy.value = true
   copyErrors.value = {}
+  let made: Awaited<ReturnType<typeof ticketsApi.createTicket>> | null = null
   try {
-    const made = await ticketsApi.createTicket(props.projectKey, body)
+    made = await ticketsApi.createTicket(props.projectKey, body)
     showCopy.value = false
     emit('created', made)
-    await router.push(ticketTo(made.seq))
   } catch (e) {
     const err = toApiError(e)
     if (err.details.length > 0) {
@@ -1400,6 +1487,9 @@ async function createCopy(body: CreateTicketRequest): Promise<void> {
   } finally {
     busy.value = false
   }
+  // **移るのは送り終えてから**。移る前の片付け（`finishEditing`）は送っている書き込みを待つので、
+  // busy を立てたまま移ると互いに待って止まる（pb-436）
+  if (made !== null) await router.push(ticketTo(made.seq))
 }
 
 /**
@@ -1416,6 +1506,7 @@ async function createCopy(body: CreateTicketRequest): Promise<void> {
  */
 async function setChildAssignee(childSeq: number, assigneeId: string | null): Promise<void> {
   if (!canEdit.value || busy.value) return
+  const parentSeq = props.seq
   busy.value = true
   fieldError.value = null
   try {
@@ -1426,6 +1517,7 @@ async function setChildAssignee(childSeq: number, assigneeId: string | null): Pr
     await load()
     if (ticket.value !== null) emit('updated', ticket.value)
   } catch (e) {
+    if (movedAway(parentSeq)) return
     const err = toApiError(e)
     fieldError.value = { field: 'children', message: err.details[0]?.message ?? err.message }
   } finally {
@@ -1610,10 +1702,28 @@ watch(
   () => [props.projectKey, props.seq],
   () => {
     cancelEdit()
+    // **区画ごとの書きかけも戻す**（pb-433）。残すと、前のチケットで打った完了条件が
+    // 切り替え先へ足され、開いたままのずらしの編集が同じ関連を持つチケットへ戻ったときに見える
+    newDoD.value = ''
+    dodError.value = ''
+    lagEditing.value = null
+    linkError.value = ''
     void load()
   },
   { immediate: true },
 )
+
+/**
+ * 失敗の文言が出た回数（pb-436）。`finishEditing` が、待っている間に失敗したかを
+ * **移る前から出ていた文言と分けて**読むために数える。どの書き込みも送る前に文言を
+ * 空へ戻すので、同じ文言が続いても数え漏れない。**宣言より後に置く**（上の watch と同じ理由）
+ */
+let failures = 0
+for (const source of [fieldError, dodError, linkError] as const) {
+  watch(source, (now) => {
+    if (now) failures++
+  })
+}
 
 function errorFor(field: string): string {
   return fieldError.value !== null && fieldError.value.field === field
@@ -2468,7 +2578,9 @@ defineExpose({
           </ul>
           <p v-else class="ref-empty">{{ $ui('完了条件はまだありません') }}</p>
 
-          <!-- **追加はモーダルにしない**（5.5）。列挙するときは続けて何件も打つ -->
+          <!-- **追加はモーダルにしない**（5.5）。列挙するときは続けて何件も打つ。
+               **送っている間は disabled ではなく readonly**——disabled はブラウザがフォーカスを外し、
+               キーボードの人が次の1件を打てなくなる（9.1。pb-434）。二重送信は addDoD の busy で防ぐ -->
           <form v-if="canEdit" class="dod-add" @submit.prevent="addDoD">
             <input
               v-model="newDoD"
@@ -2476,7 +2588,8 @@ defineExpose({
               class="dod-input"
               :placeholder="$ui('完了条件を追加…')"
               :aria-label="$ui('完了条件を追加')"
-              :disabled="busy"
+              :readonly="busy"
+              :aria-busy="busy"
             />
             <button type="submit" class="secondary" :disabled="newDoD.trim() === '' || busy"> {{ $ui('追加') }} </button>
           </form>
@@ -2499,6 +2612,7 @@ defineExpose({
                 <label class="rel-lag-label">
                   {{ $ui('ずらし') }}
                   <input
+                    ref="lagInputRef"
                     v-model="lagDraft"
                     type="number"
                     class="rel-lag-input"
