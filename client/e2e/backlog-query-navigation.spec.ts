@@ -88,8 +88,9 @@ test.describe('URL の直打ち', () => {
     await openBacklog(page, `?status=${done.key}`)
     await expect.poll(() => w.lists().length).toBeGreaterThan(0)
     await page.waitForTimeout(500)
-    test.fail(true, 'pb-438：ワークフローが届く前に一覧を問い合わせ、retired=true を付けない')
-    expect(w.lists().map((l) => l.query.get('retired'))).toContain('true')
+    // 最初の要求から付ける。ワークフローが届いてから取り直す形だと、棚を戻さない一覧が一瞬見え、要求も2本になる
+    expect(w.lists()[0]!.query.get('retired')).toBe('true')
+    expect(w.lists().map((l) => l.query.get('retired'))).not.toContain(null)
   })
 
   test('条件の組み合わせで0件になったら案内を出し、［解除］で素の URL と全件へ戻る', async ({ page }, info) => {

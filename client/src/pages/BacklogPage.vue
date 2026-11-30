@@ -708,11 +708,27 @@ function toApiError(e: unknown): ApiError {
       })
 }
 
+/**
+ * 選択中プロジェクトの取得（`fetchCurrent`）。**`wantsRetired` がワークフローを読むので、
+ * ステータスキーで絞るときは一覧がこれを待つ。** 待たずに組むと、URL を直打ちしたとき
+ * 最初の要求に `retired=true` が付かない（ワークフローが届いても取り直さない）。
+ * 届いてから取り直す形にしないのは、要求が2本になり、棚を戻さない一覧が一瞬見えるため。
+ */
+let currentReady: Promise<void> = Promise.resolve()
+
+function fetchCurrentProject(key: string): void {
+  currentReady = projectStore.fetchCurrent(key)
+}
+
 async function loadTickets(): Promise<void> {
   const mine = ++fetchSeq
   loading.value = true
   error.value = null
   try {
+    if (splitQuery('status').length > 0 && projectStore.current?.key !== projectKey.value) {
+      await currentReady
+      if (mine !== fetchSeq) return
+    }
     const res = await ticketsApi.listTickets(projectKey.value, {
       ...filters.value,
       q: queryValue('q'),
@@ -2065,7 +2081,7 @@ onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   loadCollapsed()
   loadTreeCollapsed()
-  void projectStore.fetchCurrent(projectKey.value)
+  fetchCurrentProject(projectKey.value)
   void loadVocabulary()
   if (!restoreGroupAxis()) void loadTickets()
 })
@@ -2123,7 +2139,7 @@ watch(projectKey, (key) => {
   epics.value = []
   allEpics.value = []
   loadTreeCollapsed()
-  void projectStore.fetchCurrent(key)
+  fetchCurrentProject(key)
   void loadVocabulary()
   if (!restoreGroupAxis()) void loadTickets()
 })
