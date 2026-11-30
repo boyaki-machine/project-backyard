@@ -1639,6 +1639,12 @@ watch(
   () => [props.projectKey, props.seq],
   () => {
     cancelEdit()
+    // **区画ごとの書きかけも戻す**（pb-433）。残すと、前のチケットで打った完了条件が
+    // 切り替え先へ足され、開いたままのずらしの編集が同じ関連を持つチケットへ戻ったときに見える
+    newDoD.value = ''
+    dodError.value = ''
+    lagEditing.value = null
+    linkError.value = ''
     void load()
   },
   { immediate: true },

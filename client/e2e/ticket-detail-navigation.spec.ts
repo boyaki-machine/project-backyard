@@ -148,9 +148,8 @@ test('切り替えた後に前のチケットの保存の応答が届いても�
   await expect(pane(page).locator('.detail-id')).toHaveText('demo-643', { timeout: 1000 })
 })
 
-// 既知の不具合（pb-433）：追加欄の書きかけが、切り替えた先のチケットに残る。直ったら test.fail を外す
+// 追加欄の書きかけは、切り替えた先のチケットに持ち越さない（pb-433）
 test('別のチケットへ切り替えると、完了条件の追加欄の書きかけは残らない', async ({ page }) => {
-  test.fail(true, 'pb-433')
   const w = await mockWorld(page, switchWorld())
   await openDetail(page, 640, '一覧の640番の仕事')
   await section(page, '完了条件 (DoD)').getByRole('textbox', { name: '完了条件を追加' }).fill('書きかけの条件')
@@ -160,9 +159,8 @@ test('別のチケットへ切り替えると、完了条件の追加欄の書�
   await expect(section(page, '完了条件 (DoD)').getByRole('textbox', { name: '完了条件を追加' })).toHaveValue('', { timeout: 2000 })
 })
 
-// 既知の不具合（pb-433）：ずらしの編集が開いたまま残り、同じ関連を持つチケットへ戻ると見える。直ったら test.fail を外す
+// ずらしの編集は切り替えで閉じ、同じ関連を持つチケットへ戻っても開いていない（pb-433）
 test('別のチケットへ切り替えて戻ると、ずらしの編集は閉じていて、何も送っていない', async ({ page }) => {
-  test.fail(true, 'pb-433')
   const w = await mockWorld(page, switchWorld())
   await openDetail(page, 640, '一覧の640番の仕事')
   const rel = section(page, '関連チケット')
