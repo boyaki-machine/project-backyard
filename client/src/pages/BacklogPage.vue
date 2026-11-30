@@ -9,21 +9,20 @@ import ActorSelect from '../components/ActorSelect.vue'
 import type { ActorSelectOption } from '../components/ActorSelect.vue'
 import EmptyState from '../components/EmptyState.vue'
 import EpicFilter from '../components/EpicFilter.vue'
-import ConfirmDialog from '../components/ConfirmDialog.vue'
-import NewTicketModal from '../components/NewTicketModal.vue'
-import type { NewTicketDefaults } from '../components/NewTicketModal.vue'
+import BacklogNewTicket from '../components/BacklogNewTicket.vue'
+import BacklogSprintDialogs from '../components/BacklogSprintDialogs.vue'
+import type { BacklogContext } from '../components/backlogContext'
 import PageHeader from '../components/PageHeader.vue'
 import PlannedPeriodFilter from '../components/PlannedPeriodFilter.vue'
 import SplitPane from '../components/SplitPane.vue'
 import StatusDropdown from '../components/StatusDropdown.vue'
-import SprintStartModal from '../components/SprintStartModal.vue'
 import TicketDetailPane from '../components/TicketDetailPane.vue'
 import UserActionsMenu from '../components/UserActionsMenu.vue'
 import DelegationMark from '../components/DelegationMark.vue'
 import type { ActionItem } from '../components/UserActionsMenu.vue'
 import { ApiError } from '../api/client'
 import * as sprintsApi from '../api/sprints'
-import type { Sprint, StartSprintRequest } from '../api/sprints'
+import type { Sprint } from '../api/sprints'
 import * as tagsApi from '../api/tags'
 import type { Tag } from '../api/tags'
 import * as ticketsApi from '../api/tickets'
@@ -38,24 +37,21 @@ import {
   ticketTypeLabels,
 } from '../api/tickets'
 import type {
-  CreateTicketRequest,
-  MoveTicketRequest,
   Ticket,
   TicketDetail,
   TicketPriority,
-  TicketSort,
   TicketTransitionOption,
-  SortOrder,
 } from '../api/tickets'
 import { formatDateTime, formatPlan, isPastDue, planDate, planInstant } from '../lib/datetime'
 import { listAllEpics, sleeveBackground, sleeveMap, useEpicOfTicket } from '../lib/epicSleeve'
 import { statusLabel } from '../lib/catalogLabels'
-import { zoneOf, type DropZone } from '../lib/dnd'
-import { groupAxisToRestore, saveGroupAxis } from '../lib/groupAxis'
-import { GROUP_AXES, bucketize, groupAxisLabel, groupsOf } from '../lib/ticketGroups'
-import type { GroupAxis, GroupVocabulary } from '../lib/ticketGroups'
+import { GROUP_AXES, bucketize } from '../lib/ticketGroups'
+import type { GroupVocabulary } from '../lib/ticketGroups'
 import { useAuthStore } from '../stores/auth'
 import { useProjectStore } from '../stores/project'
+import { useBacklogQuery } from '../composables/useBacklogQuery'
+import { useBacklogDrag } from '../composables/useBacklogDrag'
+import type { Row, Section } from '../lib/backlogRows'
 
 /**
  * バックログ（`GuiDesign.md` 5.4）。
@@ -264,328 +260,12 @@ function onDetailDeleted(seq: number, title: string): void {
 }
 
 // ── URL クエリ ───────────────────────────────────────────────
-
-/** 軸の選択肢の表示名（5.4.1）。振り分けの規則は `lib/ticketGroups.ts` が持つ */
-const groupLabels = Object.fromEntries(
-  GROUP_AXES.map((axis) => [axis, groupAxisLabel(axis)]),
-) as Record<GroupAxis, string>
-
-const SORTS: TicketSort[] = [
-  'sort_key',
-  'seq',
-  'title',
-  'status',
-  'priority',
-  'due_at',
-  'created_at',
-  'updated_at',
-]
-
-/** ドロップダウンで選ぶフィルタ。**API のクエリ名をそのまま使う**（5.4） */
-const FILTER_KEYS = ['status', 'type', 'assignee', 'priority', 'tag'] as const
-type FilterKey = (typeof FILTER_KEYS)[number]
-
-/**
- * 「状態」の箱が持つ3系列のクエリ名（5.4「状態と期限のフィルタ」。手順19b）。
- *
- * **1つの箱で3つのクエリを出し入れする。** どれも「進み具合で絞る」という
- * 同じ軸の値であり、同時に2つを選ぶ意味がない。**選ぶたびに他の2つを消す**
- * ——消さないと `?open=true&status_category=done` のような、画面のどこにも
- * 表れない組み合わせが URL に残る。
- */
-const STATE_KEYS = ['status', 'status_category', 'open', 'stale'] as const
-
-/**
- * 「期限」の箱が持つクエリ名（同上）。
- *
- * `overdue` と `due_within` は**別の条件**である（`ApiDesign.md` 9.2.1）——
- * `due_within=0d` は「今日の終わりまで」で今日締切を含み、`overdue`（`due_at <= いま`）
- * と1日ぶんずれる。
- */
-const DUE_KEYS = ['overdue', 'due_within'] as const
-
-/**
- * 状態フィルタが「完了」を指しているか（5.4「状態と期限のフィルタ」）。
- *
- * **全体対象では、完了を選んだときに `retired=true` を送る。**
- * オンステージ対象では完了でも棚を戻さない（pb-178）。 スプリントを終えて棚に
- * 戻ったチケットは既定で一覧から外れるので（`ApiDesign.md` 9.2.1）、
- * **完了を明示的に選んだときだけ戻す。** 当初は検索画面ができるまでの逃げ道だったが、
- * **チケット検索（5.13）ができた後も残す**。
- *
- * **「すべて」では送らない。** 素の状態のバックログは「これからやるべき仕事」を
- * 並べる面であり、終わった仕事が混ざると走査の妨げになる。
- *
- * 3系列のどれで完了を選んでも効かせる（`open=false` / `status_category=done` /
- * **完了カテゴリのステータスキー**）。**キーからカテゴリを引くのに
- * ワークフローを読む**——`done` という名前のキーを決め打ちにすると、
- * ワークフローを差し替えたプロジェクトで効かなくなる。
- */
-const onstageOnly = computed(() => queryValue('staged') === 'true')
-
-const wantsRetired = computed(() => {
-  // オンステージ内の完了カードは棚を戻さない（pb-178）。
-  if (onstageOnly.value) return false
-  if (queryValue('open') === 'false') return true
-  if (splitQuery('status_category').includes('done')) return true
-  const keys = splitQuery('status')
-  if (keys.length === 0) return false
-  const statuses = projectStore.current?.workflow?.statuses ?? []
-  return keys.some((k) => statuses.find((st) => st.key === k)?.category === 'done')
-})
-
-/** カンマ区切りのクエリを配列にする（空は落とす） */
-function splitQuery(name: string): string[] {
-  return queryValue(name)
-    .split(',')
-    .filter((v) => v !== '')
-}
-
-function queryValue(name: string): string {
-  const v = route.query[name]
-  return typeof v === 'string' ? v : ''
-}
-
-/**
- * フィルタの現在値。**それぞれ単一選択**である。
- *
- * `ApiDesign.md` 9.2.1 はカンマ区切りの OR を受け付けるが、5.4 のワイヤーの
- * フィルタ行は `[すべて ▾]` の単一ドロップダウンで、複数選択のUIを持たない。
- * **複数選択を持つのはエピックだけ**（下の `epicSeqs`）。
- */
-const filters = computed<Record<FilterKey, string>>(() => ({
-  status: queryValue('status'),
-  type: queryValue('type'),
-  assignee: queryValue('assignee'),
-  priority: queryValue('priority'),
-  tag: queryValue('tag'),
-}))
-
-/**
- * エピックフィルタの選択（5.4「エピックをフィルタにする」）。
- *
- * **URL 上の実体は `parent` のカンマ区切り**である（`ApiDesign.md` 9.2.1）。
- * 種別ではなく部分木で絞るので、`epic` という専用パラメータは持たない。
- */
-const epicSeqs = computed<number[]>(() =>
-  queryValue('parent')
-    .split(',')
-    .map((v) => Number(v))
-    .filter((n) => Number.isInteger(n) && n > 0),
-)
-
-const sort = computed<TicketSort>(() => {
-  const v = queryValue('sort') as TicketSort
-  return SORTS.includes(v) ? v : 'sort_key'
-})
-
-const order = computed<SortOrder>(() => (queryValue('order') === 'desc' ? 'desc' : 'asc'))
-
-const group = computed<GroupAxis>(() => {
-  const v = queryValue('group') as GroupAxis
-  return GROUP_AXES.includes(v) ? v : ''
-})
-
-/**
- * 「状態」の箱の現在値。**選択肢の `value` は `<クエリ名>:<値>`** で、
- * 空文字が「すべて」である。URL から復元するので、共有されたリンクを開いても
- * 箱に選択が出る（5.4「フィルタとグループ化の保持」）。
- */
-const stateValue = computed<string>(() => {
-  for (const k of STATE_KEYS) {
-    const v = queryValue(k)
-    if (v !== '') return `${k}:${v}`
-  }
-  return ''
-})
-
-/** 「期限」の箱の現在値。同じ形式 */
-const dueValue = computed<string>(() => {
-  for (const k of DUE_KEYS) {
-    const v = queryValue(k)
-    if (v !== '') return `${k}:${v}`
-  }
-  return ''
-})
-
-/**
- * 排他の箱を1つ選ぶ。**同じ群の他のキーを空にしてから**新しい値を入れる。
- *
- * `setQuery` は空文字のキーを落とすので、これで URL には常に1つだけ残る。
- */
-function setExclusive(keys: readonly string[], selected: string): void {
-  const patch: Record<string, string> = {}
-  for (const k of keys) patch[k] = ''
-  if (selected !== '') {
-    const at = selected.indexOf(':')
-    patch[selected.slice(0, at)] = selected.slice(at + 1)
-  }
-  setQuery(patch)
-}
-
-/**
- * 「放置」の選択肢が使う日数（5.4）。**閾値の正本ではない**——正本は
- * サーバ（`ApiDesign.md` 9.13.1 の `threshold_days`）で、ダッシュボードは
- * 応答の値をそのままリンクへ載せる。ここは「素の状態から選ぶときの既定」
- * であり、5.3 のワイヤーの文言に合わせてある。
- */
-const STALE_DEFAULT_DAYS = 14
-
-/**
- * いま選ばれている `stale` の日数。**URL の値から読む**ので、ダッシュボード
- * から `?stale=30d` で来ればラベルも「30日以上更新なし」になる。
- */
-const staleDays = computed(() => {
-  const m = /^(\d+)d$/.exec(queryValue('stale'))
-  return m === null ? STALE_DEFAULT_DAYS : Number(m[1])
-})
-
-/** 素の状態か。`[解除]` を出すかどうかの判定に使う */
-const isPristine = computed(
-  () =>
-    !onstageOnly.value &&
-    keyword.value.trim() === '' &&
-    FILTER_KEYS.every((k) => filters.value[k] === '') &&
-    stateValue.value === '' &&
-    dueValue.value === '' &&
-    queryValue('planned_from') === '' &&
-    queryValue('planned_to') === '' &&
-    epicSeqs.value.length === 0 &&
-    group.value === '' &&
-    sort.value === 'sort_key' &&
-    order.value === 'asc',
-)
-
-/**
- * クエリを書き換える。**空の値はキーごと落とす**——URL に `?status=` が
- * 並ぶと、共有されたリンクの読み取りが難しくなる。
- *
- * `replace` を使うのは、フィルタの操作1つずつが履歴に積まれると
- * 「戻る」でバックログから出られなくなるためである。
- */
-function setQuery(patch: Record<string, string>): void {
-  const next: Record<string, string> = {}
-  for (const [k, v] of Object.entries({ ...route.query, ...patch })) {
-    if (typeof v === 'string' && v !== '') next[k] = v
-  }
-  void router.replace({ path: route.path, query: next })
-}
-
-const KEYWORD_DEBOUNCE_MS = 400
-
-const keyword = ref(queryValue('q'))
-let keywordTimer: ReturnType<typeof setTimeout> | undefined
-/** 打ってからまだ URL へ載せていない。**その間は URL の値で欄を上書きしない** */
-let keywordPending = false
-/** 日本語の変換中は検索を送らない（5.4）。 */
-let composing = false
-
-function commitKeyword(): void {
-  if (composing) return
-  clearTimeout(keywordTimer)
-  keywordTimer = undefined
-  keywordPending = false
-  // 空白だけの語はサーバでも指定なしと同じ（9.2.1）。URL を汚さないようにキーごと落とす
-  const v = keyword.value.trim() === '' ? '' : keyword.value
-  if (v !== queryValue('q')) setQuery({ q: v })
-}
-
-function scheduleKeyword(): void {
-  if (composing) return
-  clearTimeout(keywordTimer)
-  keywordTimer = setTimeout(commitKeyword, KEYWORD_DEBOUNCE_MS)
-}
-
-function onKeywordInput(): void {
-  keywordPending = true
-  scheduleKeyword()
-}
-
-function onCompositionStart(): void {
-  clearTimeout(keywordTimer)
-  composing = true
-}
-
-function onCompositionEnd(): void {
-  composing = false
-  scheduleKeyword()
-}
-
-/**
- * `Enter` は待たずに送る。**変換を確定する `Enter` では送らない**（5.5「`Enter` で
- * 確定するか」と同じ判定）。
- */
-function onKeywordKeydown(e: KeyboardEvent): void {
-  if (e.key !== 'Enter' || composing || e.isComposing || e.keyCode === 229) return
-  e.preventDefault()
-  commitKeyword()
-}
-
-// `[解除]` や「戻る」で URL が外から変わったら欄を合わせる
-watch(
-  () => queryValue('q'),
-  (next) => {
-    if (!keywordPending && next !== keyword.value) keyword.value = next
-  },
-)
-
-onUnmounted(() => clearTimeout(keywordTimer))
-
-const searching = computed(() => queryValue('q').trim() !== '')
-
-/** `[解除]`：フィルタ・グループ化・ソートを素の状態へ戻す（5.4） */
-function clearAll(): void {
-  clearTimeout(keywordTimer)
-  keywordPending = false
-  keyword.value = ''
-  saveGroupAxis(projectKey.value, '')
-  void router.replace({ path: route.path })
-}
-
-/**
- * 軸を選ぶ。**選んだ軸をブラウザにも覚える**——ガントなど他の視点を URL の
- * `group` 無しで開いたとき、同じ軸で出すため（4.1.1。pb-220）。
- */
-function setGroup(axis: string): void {
-  saveGroupAxis(projectKey.value, axis)
-  setQuery({ group: axis })
-}
-
-/**
- * URL に `group` が無ければ、覚えた軸で補う（4.1.1）。**補ったら `true`**——
- * クエリが変わると一覧の取り直しが `watch` から走るので、呼び出し側は取らない。
- */
-function restoreGroupAxis(): boolean {
-  const axis = groupAxisToRestore(projectKey.value, route.query, GROUP_AXES)
-  if (axis === null) return false
-  void router.replace({ path: route.path, query: { ...route.query, group: axis } })
-  return true
-}
-
-/**
- * 列ヘッダのソート。同じ列なら向きを反転する。
- *
- * 列を切り替えたときの初期の向きは、文字列の列は昇順、数値・日時の列は
- * 降順から始める（`ProjectsPage` と同じ規則）。**`sort_key` だけは常に昇順**
- * ——人が手で並べた順であり、逆順に意味が無い。
- */
-function sortBy(next: TicketSort): void {
-  if (next === 'sort_key') {
-    setQuery({ sort: '', order: '' })
-    return
-  }
-  if (sort.value === next) {
-    setQuery({ sort: next, order: order.value === 'asc' ? 'desc' : 'asc' })
-    return
-  }
-  const desc = next === 'created_at' || next === 'updated_at'
-  setQuery({ sort: next, order: desc ? 'desc' : 'asc' })
-}
-
-function ariaSort(col: TicketSort): 'ascending' | 'descending' | 'none' {
-  if (sort.value !== col) return 'none'
-  return order.value === 'asc' ? 'ascending' : 'descending'
-}
+const {
+  groupLabels, STATE_KEYS, DUE_KEYS, onstageOnly, wantsRetired, splitQuery, queryValue, filters, epicSeqs,
+  sort, order, group, stateValue, dueValue, setExclusive, staleDays, isPristine, setQuery,
+  keyword, onKeywordInput, onCompositionStart, onCompositionEnd, onKeywordKeydown, searching,
+  clearAll, setGroup, restoreGroupAxis, sortBy, ariaSort, queryKey, resetKeyword,
+} = useBacklogQuery(projectKey)
 
 // ── データ ───────────────────────────────────────────────────
 
@@ -624,13 +304,6 @@ function sleeveTitle(seq: number): string | undefined {
 /** タグは2つまで出し、3つ目からは `+N` にまとめる（5.4「タグ」） */
 const TAGS_SHOWN = 2
 
-/** スプリントの開始ダイアログ（5.4「開始のダイアログ」） */
-const showSprintStart = ref(false)
-/** スプリントの終了確認（5.4「終了の確認」） */
-const confirmSprintFinish = ref(false)
-/** 開始ダイアログへ返す検証エラー（`details[].field` → メッセージ） */
-const sprintStartErrors = ref<Record<string, string>>({})
-
 /**
  * いま進行中のスプリント（`ApiDesign.md` 9.12.1 は同時に1本だけを許す）。
  *
@@ -667,26 +340,6 @@ const activeSprintPeriod = computed(() => {
  * **絞り込み中は実際の対象より少なく出る。**
  */
 const onstageCount = computed(() => staged.value.staged.length)
-
-/**
- * 終了したときの内訳（5.4「終了の確認」）。**押す前に数で出す。**
- *
- * **数えるのはスプリントの対象であって、オンステージ段の行ではない**
- * 手元の行から数えると、
- *
- * - **オンステージから降りた対象が漏れる**（対象に入ったあとバックログ段へ
- *   戻した行）。実際に「完了した 0 件」と出しながら1件が消えた
- * - フィルタで絞っている間は、絞られた行が数から落ちる
- *
- * サーバが `ticket_count` / `closed_count` を返しているので（`ApiDesign.md`
- * 9.12）、**そちらを正本にする。**
- */
-const finishPreview = computed(() => {
-  const sp = activeSprint.value
-  const total = sp?.ticket_count ?? 0
-  const closed = sp?.closed_count ?? 0
-  return { total, closed, remaining: total - closed }
-})
 
 /** 操作の結果は操作した場所に出す（6.4）。作成と並べ替えで1つの欄を使い回す */
 const result = ref('')
@@ -824,8 +477,6 @@ async function reloadEpics(): Promise<void> {
   }
 }
 
-const epicSeqSet = computed(() => new Set(epics.value.map((e) => e.seq)))
-
 /**
  * **完了・棚に戻ったものを含むエピックの番号**（5.4「段に置けるもの」）。
  * `epics` はフィルタの選択肢なので棚に戻ったエピックを持たず、それで判定すると
@@ -849,34 +500,6 @@ function isStageable(t: Ticket): boolean {
 }
 
 // ── 行の組み立て ─────────────────────────────────────────────
-
-interface Row {
-  ticket: Ticket
-  /** インデントの段数。0 がトップレベル */
-  depth: number
-  /**
-   * **結果の中に子がいるか。** `has_children`（プロジェクト内に子がいるか）は
-   * 使わない——絞り込みで子が落ちた行に、押しても何も起きないキャレットが出る。
-   */
-  hasChildren: boolean
-  /**
-   * **表示上の親**（5.4「並べ替えられる相手」）。`parent_seq` の指す行が結果の中に
-   * 居ればその `seq`、居なければ `null`（＝この行は根として並んでいる）。
-   *
-   * **`parent_seq` をそのまま使わない。** エピックを行として出さなくなったので、
-   * エピック配下のチケットは `parent_seq` を持ったまま**根として並ぶ**。
-   * `parent_seq` で判定すると、**画面上で同じ深さに見える行どうしが入れ替えられない**。
-   */
-  parentKey: number | null
-}
-
-interface Section {
-  key: string
-  label: string
-  rows: Row[]
-  /** **二段のときだけ値を持つ。** `true` がオンステージ、`false` がバックログ */
-  stage?: boolean
-}
 
 /** インデントは5段までで打ち切る（5.4）。それ以深は同じ深さに置く */
 const MAX_DEPTH = 5
@@ -1284,499 +907,13 @@ function openRow(t: Ticket, e: MouseEvent): void {
 }
 
 // ── 並べ替えと段の行き来（ドラッグ。`ApiDesign.md` 9.4）───────
-
-/**
- * 掴めるのは**ソートが `sort_key` の昇順のとき**だけである（5.4）。
- * 他の並びでは、画面上の位置と `after_seq` の意味が一致しない。
- *
- * **縮小中も掴める**（5.4「掴みしろ」）。以前は `!shrunk` を
- * 条件に持っていたが、**詳細を開いたまま消化順を組み替える**のは実際に起きる
- * 作業で、そのたびに全幅へ戻すことになっていた。
- */
-const canReorder = computed(
-  () => !searching.value && canEdit.value && sort.value === 'sort_key' && order.value === 'asc',
-)
-
-/**
- * 掴みしろを行そのものに置くか（5.4「掴みしろ」）。
- *
- * **全幅でも縮小中でも行全体を掴む**。
- * かつては縮小中だけがこの形だった——450px では `⠿` の列を持てないためで、
- * **全幅では `⠿` の28px だけが掴みしろ**だった。実運用では**幅の広いほうが
- * 狙いにくい**と分かった。行が長いほど `⠿` は遠く、並べ替えのたびに左端まで
- * ポインタを運ぶことになる。
- *
- * **`⠿` の列は残す**（全幅のとき）。ヘッダが「`sort_key` へ戻す」ボタンを
- * 兼ねており（5.4）、列ごと落とすとその導線が失われる。**掴める範囲が
- * 広がるだけである。**
- */
-const grabWholeRow = canReorder
-
-/**
- * ポインタが**操作を持つセル**（状態・担当）の上にあるか（5.4「掴みしろ」）。
- *
- * **`draggable="false"` を子孫に置いても親のドラッグは止まらない**（実測）。
- * `dragstart` はドラッグ元——つまり `draggable` な `<tr>`——で
- * 発火するので、`<td>` に `@dragstart.stop.prevent` を書いても**イベントの経路に
- * 入らず一度も呼ばれない**。属性 `draggable="false"` も、Chrome は上位の
- * `draggable="true"` まで遡るため効かない。
- *
- * **そこで、ポインタがそのセルに入っている間だけ行を掴めなくする。** 掴めるのは
- * ポインタが載っている場所だけなので、値は1つで足りる。
- *
- * **要素を差し込むわけではない**ので、`dragstart` の直後に位置がずれて Chrome が
- * ドラッグを取り消す問題（5.4「掴んだ瞬間に要素を差し込まない」）には当たらない。
- */
-const overActionCell = ref(false)
-
-/**
- * 掴んでいる行。
- *
- * **この値をきっかけに要素を差し込んではいけない。** `dragstart` の直後に
- * 掴んだ行の位置がずれると、**Chrome はドラッグを取り消す**（`dragstart` の
- * 1ms 後に `dragend` が来る）。手順16d-b では「〜の末尾へ」の帯を掴んだ瞬間に
- * 出しており、オンステージ側の帯がバックログ表の上に入るため、
- * **バックログの行だけ一度もドラッグできなかった。**
- * 見た目だけを変える（`opacity` など）のは安全である。
- */
-const draggingSeq = ref<number | null>(null)
-
-/**
- * 落ちる位置の目印（5.4「ドロップ先の見せ方」）。
- *
- * `seq` が行の上、`null` が段そのもの（見出し＝先頭／末尾の帯＝末尾）。
- * **掴んでいる間だけ値を持ち、落とせない相手の上では `null` に戻す**——
- * 線が残っていると、落ちない場所に落ちるように見える。
- */
-type DropSide = DropZone | 'first' | 'last'
-
-const dropHint = ref<{ key: string; seq: number | null; side: DropSide } | null>(null)
-
-function endDrag(): void {
-  draggingSeq.value = null
-  dropHint.value = null
-}
-
-/** 表示中の行を `seq` から引く。**表示上の親**の判定に要る */
-const rowIndex = computed(() => {
-  const m = new Map<number, Row>()
-  for (const section of sections.value) {
-    for (const row of section.rows) if (!m.has(row.ticket.seq)) m.set(row.ticket.seq, row)
-  }
-  return m
+const {
+  canReorder, grabWholeRow, overActionCell, draggingSeq, endDrag,
+  onDragOverRow, onDragOverSection, hintsRow, hintsSection, dropOnRow, dropOnSection,
+} = useBacklogDrag({
+  projectKey, canEdit, searching, sort, order, group, groupVocabulary, tickets, sections,
+  busy, result, moveError, loadTickets, toApiError, shownInStage, isStageable, fullId,
 })
-
-/**
- * 行の上へ落としてよいか（5.4「並べ替えられる相手」）。
- *
- * | 場面 | 落とせる相手 |
- * |---|---|
- * | 同じ段のオンステージ | どの行でもよい（全行が表示上の根である） |
- * | 同じ段のバックログ | **同じ「表示上の親」を持つ行**——根どうしは自由、インデントされた行は兄弟だけ |
- * | 段をまたぐ | **段に置ける行**だけ、かつ着地先は移動先の段の**根** |
- * | グループ化中 | **同じセクション内の行** |
- *
- * **`parent_seq` で比べない。** エピックを行として出さないので、エピック配下の
- * チケットは `parent_seq` を持ったまま根として並ぶ。`parent_seq` で比べると
- * 画面上で同じ深さに見える行どうしが入れ替えられなくなる。
- * **表示が動かないのはインデントされた行だけ**で、
- * 根は `sort_key` の順に並ぶので `move` の結果がそのまま出る。
- */
-function canDropOn(sourceSeq: number | null, row: Row, section: Section): boolean {
-  if (sourceSeq === null || sourceSeq === row.ticket.seq) return false
-  const sourceRow = rowIndex.value.get(sourceSeq)
-  if (sourceRow === undefined) return false
-  const source = sourceRow.ticket
-
-  if (section.stage !== undefined) {
-    // **インデントされた行を根の並びへ落とすとルートになる**（5.4）。
-    // 親を外すことと位置決めが `move` 1本で決まるので、線を出してよい。
-    // **兄弟の中での並べ替えは従来どおり**——同じ親を持つ行の上下へは、
-    // 親を触らずに落とせる。
-    if (sourceRow.parentKey !== null) {
-      if (row.parentKey === null) return canUnparentInto(section)
-      return sourceRow.parentKey === row.parentKey && shownInStage(source) === section.stage
-    }
-    // **同じ段の中なら、表示上の親が同じ行どうし**（オンステージ段にも
-    // インデントされた行が出るようになったので、根だけとは限らない）
-    if (shownInStage(source) === section.stage) {
-      return sourceRow.parentKey === row.parentKey
-    }
-    return isStageable(source) && row.parentKey === null
-  }
-  return groupsOf(source, group.value, groupVocabulary.value).some((s) => s.key === section.key)
-}
-
-/**
- * 段をまたいで、**開いている部分木の子の行**の上下へ落とした先（5.4「ドロップ先の見せ方」）。
- *
- * 移動先の段で落とせるのは根の並びだけなので、子の行を指したときは**その部分木の根の
- * 直後**へ読み替える。線は**部分木の最終行の下端**に出す——根の直後へ入った行は
- * 部分木の下に並ぶので、子の行のどこを指しても線と着地が一致する。
- *
- * 当てはまらなければ `null`（通常の判定に任せる）。
- */
-function crossStageTarget(
-  sourceSeq: number | null, row: Row, section: Section,
-): { anchor: Row; hint: Row } | null {
-  if (sourceSeq === null || section.stage === undefined || row.parentKey === null) return null
-  const sourceRow = rowIndex.value.get(sourceSeq)
-  if (sourceRow === undefined || sourceRow.parentKey !== null) return null
-  if (shownInStage(sourceRow.ticket) === section.stage || !isStageable(sourceRow.ticket)) return null
-
-  const at = section.rows.findIndex((r) => r.ticket.seq === row.ticket.seq)
-  if (at < 0) return null
-  let rootAt = at
-  while (rootAt > 0 && section.rows[rootAt]!.depth > 0) rootAt--
-  let lastAt = at
-  while (lastAt + 1 < section.rows.length && section.rows[lastAt + 1]!.depth > 0) lastAt++
-  const anchor = section.rows[rootAt]!
-  if (anchor.parentKey !== null || anchor.ticket.seq === sourceSeq) return null
-  return { anchor, hint: section.rows[lastAt]! }
-}
-
-/**
- * 段そのもの（見出し＝先頭、空の枠＝末尾）へ落としてよいか。
- *
- * 空の段には基準にできる行が無いので、この落とし場所が無いと最初の1件を
- * 上げられない（`ApiDesign.md` 9.4.1 が `position` を段の中で解釈する理由）。
- *
- * **表示上の根と、インデントされた行とで意味が違う**（5.4「ドロップ先の見せ方」）。
- *
- * | 掴んでいる行 | 落としたときに起きること |
- * |---|---|
- * | 表示上の根 | その段の先頭／末尾へ動く（`move`）。段をまたいでもよい |
- * | インデントされた行 | **その段のルートになる**（`move` で `parent_seq: null` と段・位置を同時に指定） |
- *
- * **インデントされた行に `position` を送らない。** その行は親の下で兄弟の端へ
- * 動くだけで、「その段の先頭／末尾へ」という表示と食い違う。**ルート化は
- * 位置を約束しない別の操作**なので、目印も線ではなく枠で出す。
- */
-function canDropOnSection(sourceSeq: number | null, section: Section): boolean {
-  if (sourceSeq === null || section.stage === undefined) return false
-  const sourceRow = rowIndex.value.get(sourceSeq)
-  if (sourceRow === undefined) return false
-  if (sourceRow.parentKey !== null) return canUnparentInto(section)
-  if (shownInStage(sourceRow.ticket) === section.stage) return true
-  return isStageable(sourceRow.ticket)
-}
-
-/**
- * インデントされた行をこの段へ落として**ルートにできる**か（5.4）。
- *
- * サーバは `parent_seq: null` と `staged` を同時に受け取る（9.4.2）。
- * 表示中の段なら、子をその段の根にできる。
- */
-function canUnparentInto(section: Section): boolean {
-  return section.stage !== undefined
-}
-
-/**
- * その行の**子にして**よいか（5.4「ドロップ先の見せ方」）。
- *
- * **サーバが弾く条件を、そのまま画面の規則にする**——落とせない相手の上では
- * 面を出さず、カーソルを禁止の形にする。
- *
- * | 落とせない相手 | 根拠 |
- * |---|---|
- * | 自分自身と自分の子孫 | `parent_cycle`（`ApiDesign.md` 9.5.2） |
- * | オンステージの行を、エピック以外の子にする | `not_stageable`（9.5.2 / 9.4.1） |
- * | いま親である行 | 送っても何も変わらない |
- *
- * **段をまたいでもよい。** バックログの行をオンステージの行の子にすると、
- * その行は親と一緒に運ばれてオンステージ段に出る（5.4「配下の行き先」）。
- */
-function canDropInto(sourceSeq: number | null, row: Row): boolean {
-  if (sourceSeq === null || sourceSeq === row.ticket.seq) return false
-  const sourceRow = rowIndex.value.get(sourceSeq)
-  if (sourceRow === undefined) return false
-  const source = sourceRow.ticket
-  if (source.parent_seq === row.ticket.seq) return false
-  // **オンステージの行は、エピック以外の子になれない。** 配下は親と一緒に
-  // 運ばれるので、子を個別に段へ置く操作は意味を持たない（9.4.1）
-  if (source.staged_at !== null && row.ticket.type !== 'epic') return false
-  return !isDescendant(row.ticket.seq, sourceSeq)
-}
-
-/**
- * `seq` が `ancestorSeq` の子孫か。**自分の子孫を親にすると輪になる**
- * （`parent_cycle`。9.5.2）。サーバもアプリ層で検出するが、ここで見るのは
- * ドラッグ中にその部分木をドロップ不可として見せるためである。
- */
-function isDescendant(seq: number, ancestorSeq: number): boolean {
-  const bySeq = new Map(tickets.value.map((t) => [t.seq, t]))
-  let cur = bySeq.get(seq)
-  const seen = new Set<number>()
-  while (cur?.parent_seq != null && !seen.has(cur.seq)) {
-    if (cur.parent_seq === ancestorSeq) return true
-    seen.add(cur.seq)
-    cur = bySeq.get(cur.parent_seq)
-  }
-  return false
-}
-
-/**
- * 受け取れる相手の上でだけ `preventDefault()` する。
- *
- * HTML の D&D は「既定の動作を止めた要素」だけがドロップ先になる規約なので、
- * これで**落とせない行の上ではカーソルが禁止の形になる**。すべて受け取って
- * から弾くと、落とせるように見えて何も起きない。
- */
-function onDragOverRow(e: DragEvent, row: Row, section: Section): void {
-  // **バックログは3分割**（`lib/dnd.ts`）——上下 1/4 が兄弟（`sort_key`）、
-  // 中央 1/2 が子（`parent_seq`）で、**1回のドロップで2軸のどちらを動かすかを
-  // 決める**。半分で割る形では兄弟しか表せない
-  const side = zoneOf(e, { inside: true })
-  const cross = side === 'inside' ? null : crossStageTarget(draggingSeq.value, row, section)
-  if (cross !== null) {
-    e.preventDefault()
-    dropHint.value = { key: section.key, seq: cross.hint.ticket.seq, side: 'after' }
-    return
-  }
-  const ok =
-    side === 'inside'
-      ? canDropInto(draggingSeq.value, row)
-      : canDropOn(draggingSeq.value, row, section)
-  if (!ok) {
-    dropHint.value = null
-    return
-  }
-  e.preventDefault()
-  dropHint.value = { key: section.key, seq: row.ticket.seq, side }
-}
-
-function onDragOverSection(e: DragEvent, section: Section, side: 'first' | 'last'): void {
-  if (!canDropOnSection(draggingSeq.value, section)) {
-    dropHint.value = null
-    return
-  }
-  e.preventDefault()
-  dropHint.value = { key: section.key, seq: null, side }
-}
-
-/** 目印を出すか。`dropHint` は1つしか持たないので、線も同時に1本しか出ない */
-function hintsRow(row: Row, section: Section, side: 'before' | 'after' | 'inside'): boolean {
-  const h = dropHint.value
-  return h !== null && h.key === section.key && h.seq === row.ticket.seq && h.side === side
-}
-
-function hintsSection(section: Section, side: 'first' | 'last'): boolean {
-  const h = dropHint.value
-  return h !== null && h.key === section.key && h.seq === null && h.side === side
-}
-
-
-function moveMessage(t: Ticket, stagedChange: boolean | undefined, unparented: boolean): string {
-  const id = `${fullId(t)}「${t.title}」`
-  // **ルート化を先に言う。** 同じ操作で段も動きうるが、利用者が意図したのは
-  // 親を外すことである（5.4）
-  if (unparented) return uiText("✓ {value0}をルートにしました", { value0: id })
-  if (stagedChange === true) return uiText("✓ {value0}をオンステージへ上げました", { value0: id })
-  if (stagedChange === false) return uiText("✓ {value0}をバックログへ戻しました", { value0: id })
-  return uiText("✓ {value0}の並び順を変更しました", { value0: id })
-}
-
-/**
- * `move` を送って結果を反映する。
- *
- * **`optimistic` を渡したときだけ画面を先に動かす**（タグの並べ替え、5.9.4 と
- * 同じ形）。段の末尾へ置く操作は手元で正しい位置を作れない——`position` は
- * 段の中で解釈される（9.4.1）のに `sort_key` は二段で1本だからで、
- * その場合は取り直して合わせる。
- *
- * `rebalanced` が返ったときも取り直す——プロジェクト全体の `sort_key` が
- * 振り直されており、手元の値がすべて古くなっているためである（9.4）。
- */
-async function runMove(
-  source: Ticket,
-  body: MoveTicketRequest,
-  optimistic: Ticket[] | null,
-  stagedChange: boolean | undefined,
-  unparented = false,
-): Promise<void> {
-  const before = tickets.value
-  if (optimistic !== null) tickets.value = optimistic
-
-  busy.value = true
-  result.value = ''
-  moveError.value = ''
-  try {
-    const res = await ticketsApi.moveTicket(projectKey.value, source.seq, body)
-    if (res.rebalanced || optimistic === null) {
-      await loadTickets()
-    } else {
-      tickets.value = tickets.value.map((t) =>
-        t.seq === res.seq
-          ? {
-              ...t,
-              sort_key: res.sort_key,
-              staged_at: res.staged_at,
-              // **段を動かしたときだけ書き換える。** 同じ段の中で並べた子は
-              // `staged_at` が `NULL` のままオンステージに居る（9.4.1）
-              on_stage: stagedChange ?? t.on_stage,
-              version: res.version,
-            }
-          : t,
-      )
-    }
-    result.value = moveMessage(source, stagedChange, unparented)
-  } catch (e) {
-    tickets.value = before
-    // サーバの並びへ戻してから、戻った一覧と一緒に理由を出す
-    const failure = toApiError(e).message
-    await loadTickets()
-    moveError.value = failure
-  } finally {
-    busy.value = false
-  }
-}
-
-/**
- * 段が変わるか。変わらないときは `undefined`（`move` に `staged` を送らない）。
- *
- * **`staged_at` ではなく「いま出ている段」で比べる**。配下の行は
- * `staged_at` が `NULL` のままオンステージ段に居るので、`staged_at` で比べると
- * **同じ段の中で動かしただけなのに `staged: true` を送り**、親を持つ行なので
- * 422 `not_stageable` になる（9.4.1）。
- */
-function stageChangeOf(source: Ticket, section: Section): boolean | undefined {
-  if (section.stage === undefined) return undefined
-  return shownInStage(source) === section.stage ? undefined : section.stage
-}
-
-/** 段の見た目を先に変えるための行。正しい値はサーバ応答で上書きする */
-function optimisticRow(source: Ticket, stagedChange: boolean | undefined): Ticket {
-  if (stagedChange === undefined) return source
-  return { ...source, staged_at: stagedChange ? Date.now() : null, on_stage: stagedChange }
-}
-
-/**
- * その行の子にする（5.4「ドロップ先の見せ方」の中央 1/2）。
- *
- * **送るのは `PATCH` の `parent_seq` だけで、`move` は呼ばない。**
- * 新しい親の下での位置は、続けて並べ替えれば決められる。2本続けて送ると
- * **片方だけ成功した状態**が残りうる。
- *
- * **取り直す。** 親子が変わると木の組み方が変わり、`has_children` も動く。
- * 手元で組み替えるより、サーバの答えを1回もらうほうが確かである。
- */
-async function dropInto(source: Ticket, parent: Ticket): Promise<void> {
-  busy.value = true
-  result.value = ''
-  moveError.value = ''
-  try {
-    await ticketsApi.updateTicket(projectKey.value, source.seq, source.version, {
-      parent_seq: parent.seq,
-    })
-    await loadTickets()
-    result.value = uiText("✓ {value0}「{value1}」を {value2}「{value3}」の子にしました", { value0: fullId(source), value1: source.title, value2: fullId(parent), value3: parent.title })
-  } catch (err) {
-    const failure = toApiError(err).message
-    await loadTickets()
-    moveError.value = failure
-  } finally {
-    busy.value = false
-  }
-}
-
-/**
- * 行の上へ落とす。**ポインタが指した位置がそのまま行き先になる**
- * （5.4「ドロップ先の見せ方」）——上 1/4 と下 1/4 が兄弟、**中央 1/2 が子**。
- * 出した目印と着地を一致させるためで、掴んだ行がどこから来たかには依らない。
- *
- * 段をまたぐときも同じ規則で決める。`sort_key` は二段で1本なので（9.4）、
- * どちらの段の行を基準にしても位置は一意に定まる。
- */
-async function dropOnRow(e: DragEvent, row: Row, section: Section): Promise<void> {
-  // **掴んでいた seq を先に控える。** `draggingSeq` を消してから判定に渡すと、
-  // 判定側が null を見て必ず false になる（ドロップが一切効かなくなる）。
-  const seq = draggingSeq.value
-  let side = zoneOf(e, { inside: true })
-  endDrag()
-
-  // 段をまたいで部分木の子の行へ落としたら、その根の直後へ読み替える（5.4）
-  const cross = side === 'inside' ? null : crossStageTarget(seq, row, section)
-  if (cross !== null) {
-    row = cross.anchor
-    side = 'after'
-  }
-
-  if (side === 'inside') {
-    if (!canDropInto(seq, row)) return
-    const source = tickets.value.find((t) => t.seq === seq)
-    if (source === undefined) return
-    await dropInto(source, row.ticket)
-    return
-  }
-
-  if (!canDropOn(seq, row, section)) return
-
-  const from = tickets.value.findIndex((t) => t.seq === seq)
-  if (from < 0) return
-  const source = tickets.value[from]!
-  const unparenting = rowIndex.value.get(seq!)?.parentKey != null && row.parentKey === null
-  // 子の `staged_at` は親の段に居ても NULL になりうる。親を外す場合は
-  // 表示上の段を必ず明示し、着地先と実際の段を一致させる。
-  const stagedChange = unparenting ? section.stage : stageChangeOf(source, section)
-
-  // **インデントされた行を根の並びへ落としたらルートにする**（5.4）。
-  // **親と位置を `move` 1本で送る**（`ApiDesign.md` 9.4.2）——2本に分けると
-  // 「ルートにはなったが位置は元のまま」が残りうる。
-  const body: MoveTicketRequest =
-    side === 'before' ? { before_seq: row.ticket.seq } : { after_seq: row.ticket.seq }
-  if (stagedChange !== undefined) body.staged = stagedChange
-  if (unparenting) body.parent_seq = null
-
-  // **掴んだ行を抜いてから相手の位置を数え直す。** 抜く前の添字で挿入すると、
-  // 下へ動かしたときだけ1つ手前に入る。
-  const next = [...tickets.value]
-  next.splice(from, 1)
-  const to = next.findIndex((t) => t.seq === row.ticket.seq)
-  if (to < 0) return
-  const insertAt = side === 'before' ? to : to + 1
-
-  // 位置も段も親も変わらないなら送らない。**`version` を無駄に上げない**
-  // （`If-Match` を使う画面が 409 になる。9.4）
-  if (insertAt === from && stagedChange === undefined && !unparenting) return
-
-  // **ルート化するときは手元で並べ替えない。** 親子が変わると木の組み方と
-  // インデントが動き、`has_children` も動く。**手元で組み替えるより、
-  // サーバの答えを1回もらうほうが確かである**（`dropInto` と同じ判断）。
-  if (unparenting) {
-    await runMove(source, body, null, stagedChange, true)
-    return
-  }
-
-  next.splice(insertAt, 0, optimisticRow(source, stagedChange))
-  await runMove(source, body, next, stagedChange)
-}
-
-/**
- * 段そのものへ落とす（5.4「ドロップ先の見せ方」）。
- *
- * **見出し＝その段の先頭、末尾の帯＝その段の末尾。** 見出しは段の上端にあるので、
- * ここへ落として末尾へ飛ぶと、見えている場所と着地が食い違う。
- */
-async function dropOnSection(section: Section, position: 'first' | 'last'): Promise<void> {
-  const seq = draggingSeq.value
-  const sourceIsChild = seq !== null && rowIndex.value.get(seq)?.parentKey !== null
-  endDrag()
-  if (!canDropOnSection(seq, section)) return
-
-  const source = rowIndex.value.get(seq!)?.ticket
-  if (source === undefined || section.stage === undefined) return
-
-  const stagedChange = sourceIsChild ? section.stage : stageChangeOf(source, section)
-  const body: MoveTicketRequest = { position }
-  if (stagedChange !== undefined) body.staged = stagedChange
-  // **インデントされた行はルートにして、その段の先頭／末尾へ置く**（5.4）。
-  // 親と位置が `move` 1本で決まるので、見出しの線と着地が一致する。
-  if (sourceIsChild) body.parent_seq = null
-
-  // 段の中の先頭・末尾は手元で正しい位置を作れない——`position` は段の中で
-  // 解釈される（9.4.1）のに `sort_key` は二段で1本だからで、取り直して合わせる。
-  await runMove(source, body, null, stagedChange, sourceIsChild)
-}
 
 // ── 一覧から状態を変える（5.4「一覧で状態を変える」）──────
 
@@ -1873,176 +1010,29 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
 }
 
 // ── 新規チケット（5.4.3）───────────────────────────────────
-
-const showNewModal = ref(false)
-const newDefaults = ref<NewTicketDefaults>({})
-/** 新規エピックとして開いているか（5.4.3「新規エピック」） */
-const newEpicMode = ref(false)
-const newFieldErrors = ref<Record<string, string>>({})
-
 /**
- * 親チケットの選択肢（5.4.3）。**いま一覧に出ているチケット**から選ぶ。
- *
- * **エピックで絞り込み中は「そのエピック配下かつ未完了」に絞る**——絞り込んで
- * 作業しているときに、視野の外のチケットを親に選べても選ぶ理由がない。
- * **エピックは入れない**——エピック欄で選ぶ（5.4.3「親チケットとエピック」）。
- * 以前は、選択中のエピック自身をここへ足していた。
+ * 作成・スプリントの操作の部品へ渡す文脈（`backlogContext.ts`）。書き込み中の印と結果の欄を共有する
  */
-const parentCandidates = computed<Ticket[]>(() => {
-  if (epicSeqs.value.length === 0) return tickets.value
-  return tickets.value.filter((t) => t.closed_at === null)
-})
+const backlogCtx: BacklogContext = {
+  busy, result, error, toApiError, loadTickets, loadVocabulary, reloadEpics,
+}
 
-/**
- * グループ化中にセクション内から作成した場合、**その軸の値を初期値に入れる**（5.4.3）。
- *
- * 状態の軸だけは初期値を持たない——ワークフローの入口はサーバが決めるため、
- * モーダルに状態の欄そのものが無い（9.3）。
- *
- * **エピックを1つだけ選んでいるときは、そのエピックがエピック欄の初期値になる**（5.4）。
- * 2つ以上のときは入れない——どちらの配下に作るのかを決められない。
- */
+const newTicket = useTemplateRef<InstanceType<typeof BacklogNewTicket>>('newTicket')
+
+/** 新規チケットを開く。セクションから開いたら、その軸の値が初期値に入る（5.4.3） */
 function openNewModal(sectionKey?: string): void {
-  const defaults: NewTicketDefaults = {}
-  if (
-    sectionKey !== undefined &&
-    group.value !== '' &&
-    sectionKey !== 'none' &&
-    sectionKey !== 'top'
-  ) {
-    if (group.value === 'parent') {
-      // エピックのセクションなら、エピック欄に入れる（親チケット欄の候補にエピックは無い。5.4.3）
-      const seq = Number(sectionKey)
-      if (epicSeqSet.value.has(seq)) defaults.epic_seq = seq
-      else defaults.parent_seq = seq
-    }
-    if (group.value === 'tag') defaults.tag_ids = [sectionKey]
-    // **スプリントの軸だけ初期値を持たない**。9.3 が `sprint_id` を
-    // 受け付けなくなったためで、所属はスプリントを開始したときに決まる。
-    // 状態の軸が初期値を持たないのと同じ形である。
-    if (group.value === 'assignee') defaults.assignee_id = sectionKey
-  }
-  if (
-    defaults.parent_seq === undefined &&
-    defaults.epic_seq === undefined &&
-    epicSeqs.value.length === 1
-  ) {
-    defaults.epic_seq = epicSeqs.value[0]
-  }
-  newEpicMode.value = false
-  newDefaults.value = defaults
-  newFieldErrors.value = {}
-  result.value = ''
-  showNewModal.value = true
+  newTicket.value?.open(sectionKey)
 }
 
-/**
- * 新規エピック（5.4.3「新規エピック」）。`エピック[…]` のパネルから開く。
- *
- * **同じモーダルを種別エピックに固定して使う。** 初期値は持たない——絞り込み中の
- * エピックを親に入れると、エピックの入れ子ができる。
- */
+/** 新規エピック（5.4.3「新規エピック」） */
 function openNewEpicModal(): void {
-  newEpicMode.value = true
-  newDefaults.value = {}
-  newFieldErrors.value = {}
-  result.value = ''
-  showNewModal.value = true
-}
-
-/**
- * 作成する。**チケット詳細へは飛ばさない。** 一覧を取り直し、結果を操作した場所に出す（6.4）。
- */
-async function createTicket(body: CreateTicketRequest): Promise<void> {
-  busy.value = true
-  newFieldErrors.value = {}
-  try {
-    const created = await ticketsApi.createTicket(projectKey.value, body)
-    showNewModal.value = false
-    // **エピックは行に出ない**ので、取り直すのは語彙のほう（5.4.3「新規エピック」）
-    if (created.type === 'epic') await reloadEpics()
-    else await loadTickets()
-    result.value = uiText("✓ {value0}-{value1}「{value2}」を作成しました", { value0: projectKey.value, value1: created.seq, value2: created.title })
-  } catch (e) {
-    const err = toApiError(e)
-    if (err.status === 422) {
-      // `field` は 2.5 の形式で必ず入る（`ErrorDetail` の required）
-      const fields: Record<string, string> = {}
-      for (const d of err.details) fields[d.field] = d.message
-      newFieldErrors.value = fields
-    }
-    // 欄に紐づかない理由は、モーダルを閉じずに伝える必要がある。
-    // 422 以外（403 など）はここで拾って画面上部へ出す。
-    if (err.status !== 422) {
-      showNewModal.value = false
-      error.value = err
-    }
-  } finally {
-    busy.value = false
-  }
+  newTicket.value?.openEpic()
 }
 
 // ── スプリントの運用（5.4「スプリントを開始・終了する」）──────
 
-/**
- * スプリントを始める（`ApiDesign.md` 9.12.1）。
- *
- * **対象を送らない。** 「オンステージ段に出ている行」の判定は `staged_at` だけ
- * では決まらない（子は親と一緒に運ばれる）ので、サーバが部分木ごと取る。
- *
- * **成功したら語彙と一覧の両方を取り直す。** 語彙は見出しに出す進行中の
- * スプリントのため、一覧はチケットの `sprint` 欄が変わったためである。
- */
-async function runStartSprint(body: StartSprintRequest): Promise<void> {
-  busy.value = true
-  sprintStartErrors.value = {}
-  try {
-    const sprint = await sprintsApi.startSprint(projectKey.value, body)
-    showSprintStart.value = false
-    await Promise.all([loadVocabulary(), loadTickets()])
-    result.value = uiText("✓ スプリント「{value0}」を開始しました（対象 {value1} 件）", { value0: sprint.name, value1: sprint.ticket_count })
-  } catch (e) {
-    const err = toApiError(e)
-    if (err.status === 422) {
-      const fields: Record<string, string> = {}
-      for (const d of err.details) fields[d.field] = d.message
-      sprintStartErrors.value = fields
-    } else {
-      // 409（進行中が既にある）と 403 はモーダルを閉じて画面上部へ出す。
-      // **409 は他の人が同時に始めたときに来る**——画面はボタンを出さない
-      // ことで先に防いでいるが、手元の語彙が古ければすり抜ける。
-      showSprintStart.value = false
-      error.value = err
-      if (err.status === 409) await loadVocabulary()
-    }
-  } finally {
-    busy.value = false
-  }
-}
-
-/**
- * スプリントを終える（`ApiDesign.md` 9.12.2）。
- *
- * **終わったら一覧を引き直す。** 外れる行と残る行が同時に決まるので、
- * 手元で差分を当てずにサーバの答えを採る（5.4「終了の確認」）。
- */
-async function runFinishSprint(): Promise<void> {
-  const sprint = activeSprint.value
-  if (!sprint) return
-  busy.value = true
-  try {
-    const done = await sprintsApi.finishSprint(projectKey.value, sprint.id)
-    confirmSprintFinish.value = false
-    await Promise.all([loadVocabulary(), loadTickets()])
-    result.value = uiText("✓ スプリント「{value0}」を終了しました（完了 {value1} / {value2} 件）", { value0: done.name, value1: done.closed_count, value2: done.ticket_count })
-  } catch (e) {
-    confirmSprintFinish.value = false
-    error.value = toApiError(e)
-    await loadVocabulary()
-  } finally {
-    busy.value = false
-  }
-}
+/** 開始のダイアログ・終了の確認と送る処理は部品が持つ。ボタンはオンステージ段の見出しにある */
+const sprintDialogs = useTemplateRef<InstanceType<typeof BacklogSprintDialogs>>('sprintDialogs')
 
 // ── キーボード（`GuiDesign.md` 9.1）─────────────────────────
 
@@ -2050,7 +1040,7 @@ async function runFinishSprint(): Promise<void> {
 function onKeydown(e: KeyboardEvent): void {
   if (e.metaKey || e.ctrlKey || e.altKey) return
   // モーダルが開いている間は背後の一覧へフォーカスを移さない（9.2 のトラップ）
-  if (showNewModal.value) return
+  if (newTicket.value?.isOpen) return
   const el = e.target as HTMLElement | null
   // 入力中は横取りしない（AppShell の `[` と同じ扱い）
   if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return
@@ -2108,24 +1098,8 @@ onUnmounted(() => {
 
 // フィルタ・ソート・グループ化は URL に載っている。**クエリが変わったら
 // 取り直す**——グループ化だけはサーバへ送らないので取り直しは要らないが、
-// 判定を分けるより1本にしたほうが取りこぼさない。
-//
-// **`fullPath` を見てはいけない。** 詳細ペインを開くとパスが
-// `/p/:key/tickets/:seq` へ変わるので、**行をクリックするたびに一覧を
-// 取り直すことになる**（5.4「戻したときに保つもの」が保つと定めている
-// スクロール位置と選択が、そのたびに作り直される）。見るのはクエリだけでよい。
-//
-// **`route.query` そのものを見てもいけない。** navigation のたびに新しい
-// オブジェクトが作られるので、参照で比べる `watch` は中身が同じでも発火する
-// ——`fullPath` を見るのと結果が変わらない。**正規化した文字列**にして比べる。
-const queryKey = computed(() =>
-  Object.entries(route.query)
-    .filter((e): e is [string, string] => typeof e[1] === 'string')
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([k, v]) => `${k}=${v}`)
-    .join('&'),
-)
-
+// 判定を分けるより1本にしたほうが取りこぼさない。`queryKey` を正規化した
+// 文字列にしている理由は `useBacklogQuery` にある。
 watch(queryKey, () => {
   selectedStageSeqs.value.clear()
   if (route.params.key === undefined) return
@@ -2139,10 +1113,7 @@ watch(queryKey, () => {
 // 新しいキーの接頭辞で残る（pb-357）。
 watch(projectKey, (key) => {
   selectedStageSeqs.value.clear()
-  clearTimeout(keywordTimer)
-  keywordPending = false
-  composing = false
-  keyword.value = queryValue('q')
+  resetKeyword()
   if (key === '') return
   result.value = ''
   moveError.value = ''
@@ -2479,14 +1450,14 @@ watch(projectKey, (key) => {
                 type="button"
                 class="secondary small"
                 :disabled="busy"
-                @click="confirmSprintFinish = true"
+                @click="sprintDialogs?.openFinish()"
               > {{ $ui('スプリントを終了') }} </button>
               <button
                 v-else
                 type="button"
                 class="secondary small"
                 :disabled="busy"
-                @click="showSprintStart = true"
+                @click="sprintDialogs?.openStart()"
               > {{ $ui('スプリントを開始') }} </button>
             </template>
           </div>
@@ -2830,43 +1801,25 @@ watch(projectKey, (key) => {
       </template>
     </div>
 
-      <NewTicketModal
-        v-if="showNewModal"
+      <BacklogNewTicket
+        ref="newTicket"
+        :ctx="backlogCtx"
         :project-key="projectKey"
         :members="members"
         :tags="tags"
-        :candidates="parentCandidates"
+        :tickets="tickets"
         :epics="epics"
-        :epic-mode="newEpicMode"
-        :defaults="newDefaults"
-        :busy="busy"
-        :field-errors="newFieldErrors"
-        @close="showNewModal = false"
-        @save="createTicket"
+        :epic-seqs="epicSeqs"
+        :group="group"
       />
 
-      <!-- スプリントの開始（5.4「開始のダイアログ」） -->
-      <SprintStartModal
-        v-if="showSprintStart"
+      <!-- スプリントの開始・終了のダイアログ（5.4）。見出しのボタンが開く -->
+      <BacklogSprintDialogs
+        ref="sprintDialogs"
+        :ctx="backlogCtx"
+        :project-key="projectKey"
+        :active-sprint="activeSprint"
         :onstage-count="onstageCount"
-        :busy="busy"
-        :field-errors="sprintStartErrors"
-        @close="showSprintStart = false"
-        @start="runStartSprint"
-      />
-
-      <!-- スプリントの終了（5.4「終了の確認」）。**「外れます」と書き、
-           「削除されます」と書かない**——チケットは消えず、状態フィルタで
-           完了を選べば戻ってくる。取り返しがつかないと読める言葉を、
-           取り返しのつく操作に使わない（6.3）。だから `danger` も付けない -->
-      <ConfirmDialog
-        v-if="confirmSprintFinish && activeSprint"
-        :title="$ui('スプリントを終了しますか？')"
-        :message="$ui('{value0} を終了します。対象の {value1} 件のうち、完了しているのは {value2} 件です。完了したものは一覧から外れ、未完了の {value3} 件はオンステージに残ります。', { value0: activeSprint.name, value1: finishPreview.total, value2: finishPreview.closed, value3: finishPreview.remaining })"
-        :confirm-label="$ui('終了する')"
-        :busy="busy"
-        @cancel="confirmSprintFinish = false"
-        @confirm="runFinishSprint"
       />
     </template>
 
