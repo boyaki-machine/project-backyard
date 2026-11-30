@@ -642,8 +642,54 @@ async function finishDescription(): Promise<boolean> {
   return true
 }
 
+/**
+ * 送っている書き込みが終わるまで待つ。1つの操作が「先の保存 → 本体」と `busy` を2回立てるので、
+ * 下ろした直後にもう一度立っていないかを見てから返す
+ */
+async function untilIdle(): Promise<void> {
+  while (busy.value) {
+    await new Promise<void>((resolve) => {
+      const stop = watch(busy, (b) => {
+        if (b) return
+        stop()
+        resolve()
+      })
+    })
+    await nextTick()
+  }
+}
+
+/**
+ * 移る前に、詳細で書きかけのものを片付ける（GuiDesign.md 5.5「別のチケットへ移る・詳細を閉じる・
+ * 画面を離れるとき」。pb-436）。**移ってよければ true。**
+ *
+ * 編集中の欄（説明・文字欄・完了条件の本文）を確定し、送っている書き込みが終わるのを待つ。
+ * **その間に失敗の文言が出たら移らない**——待たずに移ると、失敗が切り替え先に出るか、
+ * どこにも出ずに入力が消えていた。**移る前から出ていた文言では止めない**（`failures` の差で見る）
+ */
+async function finishEditing(): Promise<boolean> {
+  const mark = failures
+  if (!(await finishDescription())) return false
+  if (editing.value !== null) {
+    await commitEdit()
+    if (editing.value !== null) return false
+  }
+  // 一覧の行を押したときは、blur で本文の確定が既に走っている。**それを待ち、失敗していたら
+  // 送り直さずに止まる**——送り直すと、利用者が失敗を見る前に同じ変更をもう1回送る。
+  // 本文の確定は、ほかの書き込みを送っている間は始まらない（`commitDoDEditValue` の busy）ので先に待つ
+  if (dodCommit !== null) await dodCommit
+  await untilIdle()
+  if (failures !== mark) return false
+  if (dodEditingId.value !== null) {
+    await commitDoDEdit()
+    if (dodEditingId.value !== null) return false
+  }
+  await untilIdle()
+  return failures === mark
+}
+
 async function closeDetail(): Promise<void> {
-  if (await finishDescription()) emit('close')
+  if (await finishEditing()) emit('close')
 }
 
 async function onDescriptionFocusOut(event: FocusEvent): Promise<void> {
@@ -671,10 +717,10 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDescriptionPointerDown, true)
   document.removeEventListener('click', onOutsideDescription)
 })
-onBeforeRouteLeave(() => finishDescription())
+onBeforeRouteLeave(() => finishEditing())
 onBeforeRouteUpdate((to, from) => {
   if (to.params.key === from.params.key && to.params.seq === from.params.seq) return true
-  return finishDescription()
+  return finishEditing()
 })
 
 // ── 状態の遷移（9.6 / 9.7）───────────────────────────────────
@@ -1013,7 +1059,19 @@ function cancelDoDEdit(): void {
   dodDraft.value = ''
 }
 
-async function commitDoDEdit(): Promise<void> {
+/**
+ * 送っている本文の確定。`Enter` の後に `blur` も来るので、2回目は同じ確定を待つ
+ * （`commitEdit` と同じ形）。移る前の片付け（`finishEditing`）もこれを待つ
+ */
+let dodCommit: Promise<void> | null = null
+
+function commitDoDEdit(): Promise<void> {
+  if (dodCommit !== null) return dodCommit
+  dodCommit = commitDoDEditValue().finally(() => { dodCommit = null })
+  return dodCommit
+}
+
+async function commitDoDEditValue(): Promise<void> {
   const id = dodEditingId.value
   const body = dodDraft.value.trim()
   const item = dodItems.value.find((d) => d.id === id)
@@ -1023,8 +1081,8 @@ async function commitDoDEdit(): Promise<void> {
     cancelDoDEdit()
     return
   }
-  await patchDoD(id, { body })
-  cancelDoDEdit()
+  // **失敗したら編集のまま留め、下書きを捨てない**（5.5「確定が失敗したら」。pb-436）
+  if (await patchDoD(id, { body })) cancelDoDEdit()
 }
 
 /**
@@ -1037,12 +1095,13 @@ async function toggleDoD(item: TicketDoDItem, next: boolean): Promise<void> {
   await patchDoD(item.id, { is_satisfied: next })
 }
 
+/** 送れて反映できたら true */
 async function patchDoD(
   id: string,
   patch: Parameters<typeof dodApi.updateDoD>[3],
-): Promise<void> {
+): Promise<boolean> {
   const t = ticket.value
-  if (t === null || busy.value) return
+  if (t === null || busy.value) return false
   busy.value = true
   dodError.value = ''
   try {
@@ -1050,9 +1109,10 @@ async function patchDoD(
     const i = t.dod.findIndex((d) => d.id === id)
     if (i >= 0) t.dod[i] = updated
     emit('updated', t)
+    return true
   } catch (e) {
-    if (movedAway(t.seq)) return
-    dodError.value = toApiError(e).message
+    if (!movedAway(t.seq)) dodError.value = toApiError(e).message
+    return false
   } finally {
     busy.value = false
   }
@@ -1411,11 +1471,11 @@ const router = useRouter()
 async function createCopy(body: CreateTicketRequest): Promise<void> {
   busy.value = true
   copyErrors.value = {}
+  let made: Awaited<ReturnType<typeof ticketsApi.createTicket>> | null = null
   try {
-    const made = await ticketsApi.createTicket(props.projectKey, body)
+    made = await ticketsApi.createTicket(props.projectKey, body)
     showCopy.value = false
     emit('created', made)
-    await router.push(ticketTo(made.seq))
   } catch (e) {
     const err = toApiError(e)
     if (err.details.length > 0) {
@@ -1427,6 +1487,9 @@ async function createCopy(body: CreateTicketRequest): Promise<void> {
   } finally {
     busy.value = false
   }
+  // **移るのは送り終えてから**。移る前の片付け（`finishEditing`）は送っている書き込みを待つので、
+  // busy を立てたまま移ると互いに待って止まる（pb-436）
+  if (made !== null) await router.push(ticketTo(made.seq))
 }
 
 /**
@@ -1649,6 +1712,18 @@ watch(
   },
   { immediate: true },
 )
+
+/**
+ * 失敗の文言が出た回数（pb-436）。`finishEditing` が、待っている間に失敗したかを
+ * **移る前から出ていた文言と分けて**読むために数える。どの書き込みも送る前に文言を
+ * 空へ戻すので、同じ文言が続いても数え漏れない。**宣言より後に置く**（上の watch と同じ理由）
+ */
+let failures = 0
+for (const source of [fieldError, dodError, linkError] as const) {
+  watch(source, (now) => {
+    if (now) failures++
+  })
+}
 
 function errorFor(field: string): string {
   return fieldError.value !== null && fieldError.value.field === field

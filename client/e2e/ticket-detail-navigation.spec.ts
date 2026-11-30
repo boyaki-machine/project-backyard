@@ -1,6 +1,6 @@
 import { devices, expect, test, type Page } from '@playwright/test'
 
-import { jp, mockWorld, openDetail, pane, tk, type Link, type Tk } from './fixtures/ticket-detail-world'
+import { apiError, jp, mockWorld, openDetail, pane, tk, type Link, type Tk } from './fixtures/ticket-detail-world'
 
 /**
  * チケット詳細（PC）の画面遷移と、その他の切り口（GuiDesign.md 5.5・9.1。pb-426）。
@@ -114,7 +114,7 @@ test('別のチケットへ切り替えると、本文とタイトルの編集�
   await rowTitle(page, 642).click()
   await expect(pane(page).locator('.title-view')).toHaveText('一覧の642番の仕事')
   await expect(pane(page).getByRole('textbox', { name: '完了条件の本文' })).toHaveCount(0)
-  // タイトルも同じ。**保存の応答が先に届く順に揃える**——逆順は下の spec で見る（pb-435）
+  // タイトルも同じ。**保存の応答が先に届く順に揃える**——保存を止めた場面は下の spec で見る（pb-435 / pb-436）
   await pane(page).locator('.title-view').click()
   await pane(page).getByRole('textbox', { name: 'タイトル' }).fill('切り替えで保存される題名')
   const releaseLoad = w.hold('GET', /\/tickets\/643$/)
@@ -131,21 +131,90 @@ test('別のチケットへ切り替えると、本文とタイトルの編集�
   ])
 })
 
-// 保存の応答が切り替え先の読み込みより後に届いても、詳細は前のチケットに戻らない（pb-435）
-test('切り替えた後に前のチケットの保存の応答が届いても、詳細は切り替え先のまま', async ({ page }) => {
+// 保存が終わるまで移らないので、前のチケットの応答が切り替え先の詳細に入らない（pb-435 / pb-436）
+test('保存を送っている間は前のチケットに留まり、終わってから移って、詳細は移った先になる', async ({ page }) => {
   const w = await mockWorld(page, switchWorld())
   await openDetail(page, 642, '一覧の642番の仕事')
   await pane(page).locator('.title-view').click()
   await pane(page).getByRole('textbox', { name: 'タイトル' }).fill('遅れて保存される題名')
   const releaseSave = w.hold('PATCH', /\/tickets\/642$/)
   await rowTitle(page, 643).click()
-  await expect(pane(page).locator('.detail-id')).toHaveText('demo-643')
-  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith('/tickets/642'))
+  await expect.poll(() => w.writes().length).toBe(1)
+  await page.waitForTimeout(300)
+  await expect(page).toHaveURL(/\/tickets\/642$/)
+  await expect(pane(page).locator('.detail-id')).toHaveText('demo-642')
   releaseSave()
-  await saved
   await expect(page).toHaveURL(/\/tickets\/643$/)
   await page.waitForTimeout(300)
   await expect(pane(page).locator('.detail-id')).toHaveText('demo-643', { timeout: 1000 })
+  await expect(pane(page).locator('.title-view')).toHaveText('一覧の643番の仕事')
+  await expect(rowTitle(page, 642)).toHaveCount(0)
+  await expect(page.locator('tr.row a.title', { hasText: '遅れて保存される題名' })).toHaveCount(1)
+})
+
+const CONFLICT = '他の人が先に更新しました。最新を読み込んでからやり直してください'
+
+// 切り替えの際に保存が失敗したら、移らずに留まり、入れた値と理由を残す（GuiDesign.md 5.5。pb-436）
+test('切り替えの際にタイトルの保存が失敗したら、移らずに下書きと理由を残し、Esc で戻せば移れる', async ({ page }) => {
+  const w = await mockWorld(page, switchWorld())
+  await openDetail(page, 642, '一覧の642番の仕事')
+  await pane(page).locator('.title-view').click()
+  const input = pane(page).getByRole('textbox', { name: 'タイトル' })
+  await input.fill('失敗する題名')
+  w.failNext('PATCH', /\/tickets\/642$/, apiError(409, 'conflict', CONFLICT))
+  await rowTitle(page, 643).click()
+  await expect(pane(page).getByText(CONFLICT)).toBeVisible()
+  await page.waitForTimeout(300)
+  await expect(page).toHaveURL(/\/tickets\/642$/)
+  await expect(pane(page).locator('.detail-id')).toHaveText('demo-642')
+  await expect(input).toHaveValue('失敗する題名')
+
+  // 取り消してから押し直すと移る。取り消しは送らない
+  await input.press('Escape')
+  await rowTitle(page, 643).click()
+  await expect(page).toHaveURL(/\/tickets\/643$/)
+  await expect(pane(page).locator('.title-view')).toHaveText('一覧の643番の仕事')
+  await expect(pane(page).getByText(CONFLICT)).toHaveCount(0)
+  expect(w.writes().map((x) => [x.method, x.path])).toEqual([['PATCH', '/api/v1/projects/demo/tickets/642']])
+})
+
+test('切り替えの際に完了条件の本文の保存が失敗したら、移らずに下書きを残し、押し直すと保存して移る', async ({ page }) => {
+  const w = await mockWorld(page, switchWorld())
+  await openDetail(page, 640, '一覧の640番の仕事')
+  const dod = section(page, '完了条件 (DoD)')
+  await dod.locator('button.dod-body').click()
+  const body = dod.getByRole('textbox', { name: '完了条件の本文' })
+  await body.fill('失敗してから通る本文')
+  w.failNext('PATCH', /\/dod\//, apiError(409, 'conflict', CONFLICT))
+  await rowTitle(page, 641).click()
+  await expect(dod.getByText(CONFLICT)).toBeVisible()
+  await page.waitForTimeout(300)
+  await expect(page).toHaveURL(/\/tickets\/640$/)
+  await expect(body).toHaveValue('失敗してから通る本文')
+
+  await rowTitle(page, 641).click()
+  await expect(page).toHaveURL(/\/tickets\/641$/)
+  await expect(pane(page).locator('.title-view')).toHaveText('一覧の641番の仕事')
+  await expect(pane(page).getByText(CONFLICT)).toHaveCount(0)
+  const path = '/api/v1/projects/demo/tickets/640/dod/01KDOD00000000000000000001'
+  expect(w.writes().map((x) => [x.method, x.path, x.body])).toEqual([
+    ['PATCH', path, { body: '失敗してから通る本文' }],
+    ['PATCH', path, { body: '失敗してから通る本文' }],
+  ])
+})
+
+test('移る前から出ていた失敗の文言では止めず、切り替え先へ移る', async ({ page }) => {
+  const w = await mockWorld(page, switchWorld())
+  await openDetail(page, 640, '一覧の640番の仕事')
+  const dod = section(page, '完了条件 (DoD)')
+  w.failNext('PATCH', /\/dod\//, apiError(409, 'conflict', CONFLICT))
+  await dod.getByRole('checkbox', { name: '完了条件「試験が通ること」を満たした' }).check()
+  await expect(dod.getByText(CONFLICT)).toBeVisible()
+
+  await rowTitle(page, 641).click()
+  await expect(page).toHaveURL(/\/tickets\/641$/)
+  await expect(pane(page).locator('.title-view')).toHaveText('一覧の641番の仕事')
+  expect(w.writes()).toHaveLength(1)
 })
 
 // 追加欄の書きかけは、切り替えた先のチケットに持ち越さない（pb-433）
