@@ -1178,11 +1178,17 @@ function canEditLag(l: TicketLink): boolean {
   return canEdit.value && LAG_LINK_TYPES.includes(l.link_type)
 }
 
-function startLag(l: TicketLink): void {
+/** ずらしの日数の欄。**開くのは同時に1行だけ**なので、`v-for` の配列の先頭が開いている行の欄 */
+const lagInputRef = useTemplateRef<HTMLInputElement[]>('lagInputRef')
+
+async function startLag(l: TicketLink): Promise<void> {
   lagEditing.value = l.id
   lagDraft.value = String(l.lag_days)
   lagClockDraft.value = formatLagClock(l.lag_seconds)
   linkError.value = ''
+  // チップを Enter で押したキーボードの人が、そのまま打てるように欄へ移る（GuiDesign.md 9.1。pb-434）
+  await nextTick()
+  lagInputRef.value?.[0]?.focus()
 }
 
 function cancelLag(): void {
@@ -2491,7 +2497,9 @@ defineExpose({
           </ul>
           <p v-else class="ref-empty">{{ $ui('完了条件はまだありません') }}</p>
 
-          <!-- **追加はモーダルにしない**（5.5）。列挙するときは続けて何件も打つ -->
+          <!-- **追加はモーダルにしない**（5.5）。列挙するときは続けて何件も打つ。
+               **送っている間は disabled ではなく readonly**——disabled はブラウザがフォーカスを外し、
+               キーボードの人が次の1件を打てなくなる（9.1。pb-434）。二重送信は addDoD の busy で防ぐ -->
           <form v-if="canEdit" class="dod-add" @submit.prevent="addDoD">
             <input
               v-model="newDoD"
@@ -2499,7 +2507,8 @@ defineExpose({
               class="dod-input"
               :placeholder="$ui('完了条件を追加…')"
               :aria-label="$ui('完了条件を追加')"
-              :disabled="busy"
+              :readonly="busy"
+              :aria-busy="busy"
             />
             <button type="submit" class="secondary" :disabled="newDoD.trim() === '' || busy"> {{ $ui('追加') }} </button>
           </form>
@@ -2522,6 +2531,7 @@ defineExpose({
                 <label class="rel-lag-label">
                   {{ $ui('ずらし') }}
                   <input
+                    ref="lagInputRef"
                     v-model="lagDraft"
                     type="number"
                     class="rel-lag-input"

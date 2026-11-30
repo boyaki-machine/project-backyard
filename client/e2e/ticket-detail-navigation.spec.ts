@@ -230,15 +230,15 @@ test('キーボードだけで完了条件を足し、チェックし、ずら�
   await page.keyboard.press('Enter')
   await expect(section(page, '完了条件 (DoD)').locator('.dod-row')).toHaveCount(1)
 
-  // 足した後はフォーカスが body へ外れる（pb-434）。Tab で先頭から辿り直して届くことまでを見る
+  // 足した後もフォーカスは追加欄に残る（pb-434）。チェックは欄より上なので、Tab でページを一周して届く
   await tabTo('完了条件「鍵盤だけで足した条件」を満たした')
   await page.keyboard.press('Space')
   await expect(section(page, '完了条件 (DoD)').locator('.dod-body.satisfied')).toHaveCount(1)
 
   await tabTo(/^FS 自先行/)
   await page.keyboard.press('Enter')
-  // チップから入力欄へフォーカスは移らない（pb-434 の追記）。Tab で入る
-  await tabTo('ずらし（日）')
+  // チップを Enter で押すと、日数の欄へフォーカスが移る（pb-434 の追記）
+  await expect.poll(focused).toBe('ずらし（日）')
   await page.keyboard.press('ControlOrMeta+A')
   await page.keyboard.type('4')
   await page.keyboard.press('Enter')
@@ -250,9 +250,8 @@ test('キーボードだけで完了条件を足し、チェックし、ずら�
   ])
 })
 
-// 既知の不具合（pb-434）：送っている間に欄を disabled にするので、フォーカスが外れる。直ったら test.fail を外す
+// 送っている間も欄を disabled にしないので、フォーカスが外れない（pb-434）
 test('完了条件を Enter で足した後も、追加欄にフォーカスが残り続けて打てる', async ({ page }) => {
-  test.fail(true, 'pb-434')
   await mockWorld(page, { tickets: many() })
   await openDetail(page, 640, '一覧の640番の仕事')
   const input = section(page, '完了条件 (DoD)').getByRole('textbox', { name: '完了条件を追加' })

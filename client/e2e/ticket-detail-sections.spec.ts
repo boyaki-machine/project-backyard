@@ -202,12 +202,14 @@ test.describe('完了条件', () => {
     const release = w.hold('POST', /\/dod$/)
     await input.fill('一度だけ送る')
     await input.press('Enter')
-    await expect(input).toBeDisabled()
+    // 送っている間は打てない。**disabled ではなく readonly** なので、送り終えてもフォーカスは欄に残る（pb-434）
+    await expect(input).not.toBeEditable()
     await expect(dod.getByRole('button', { name: '追加' })).toBeDisabled()
     await input.press('Enter').catch(() => {})
     await dod.locator('form.dod-add').evaluate((f: HTMLFormElement) => f.requestSubmit())
     release()
     await expect(dod.locator('.dod-row')).toHaveCount(1)
+    await expect(input).toBeFocused()
     expect(w.writes().filter((s) => s.method === 'POST')).toHaveLength(1)
   })
 
