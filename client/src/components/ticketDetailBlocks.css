@@ -1,0 +1,125 @@
+/* チケット詳細の区画に共通の見た目（pb-429）。`TicketDetailPane` と区画の部品が
+   `<style scoped src>` で読み込む——scoped のまま、同じ規則を部品ごとに写さない。
+   `.block + .block` は部品の根の `section` と詳細の `section` の間にも効く
+   （scoped の属性は最後の要素にだけ付く）。クラス名は e2e のセレクタが掴んでいる */
+
+.block + .block {
+  margin-top: var(--pb-space-4);
+}
+
+.block-title {
+  padding-bottom: var(--pb-space-1);
+  margin-bottom: var(--pb-space-2);
+  border-bottom: 1px solid var(--pb-line);
+  color: var(--pb-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.child-id {
+  flex: none;
+  color: var(--pb-text-muted);
+  font-size: 12px;
+}
+
+/* **主役には `flex: 1 1 auto` と `min-width` を必ず添える**（手順16d-b の教訓）。
+   書かないと `0 1 auto` になり、`flex: none` の隣を残したままタイトルが潰れる */
+.child-title {
+  flex: 1 1 auto;
+  min-width: 6em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.child-status,
+.child-assignee {
+  flex: none;
+  color: var(--pb-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* 見出しの右に操作を置くブロック（子チケット・参考リンク）。
+   **下線は `.block-title` ではなくこちらに引く**——`h3` に引くと線が
+   見出しの幅で切れ、右の `[+ 追加]` がブロックの外に見える */
+.block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--pb-space-2);
+  padding-bottom: var(--pb-space-1);
+  margin-bottom: var(--pb-space-2);
+  border-bottom: 1px solid var(--pb-line);
+}
+
+.block-head .block-title {
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: none;
+}
+
+.block-add {
+  flex: none;
+  padding: 0 var(--pb-space-2);
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-radius);
+  background: var(--pb-surface);
+  color: var(--pb-text-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 22px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.block-add:hover {
+  background: var(--pb-hover);
+  color: inherit;
+}
+
+/* **行の操作は `[編集]` / `[削除]` の文字列**（5.5）。
+   行そのものがリンクなので、行クリックに編集の意味を持たせられない */
+.ref-action {
+  flex: none;
+  padding: 0 var(--pb-space-1);
+  border: none;
+  background: none;
+  color: var(--pb-text-muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ref-action:hover {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.ref-danger:hover {
+  color: var(--pb-danger-text);
+}
+
+.ref-empty {
+  padding: var(--pb-space-1) var(--pb-space-2);
+  color: var(--pb-text-muted);
+  font-size: 13px;
+}
+
+.type-icon {
+  flex: none;
+  color: var(--pb-text-muted);
+}
+
+.muted {
+  color: var(--pb-text-muted);
+}
+
+/* 失敗はその欄の直下に出す（5.5 / 6.4）。**入力値を捨てない** */
+.field-error {
+  width: 100%;
+  margin: 2px 0 0;
+  color: var(--pb-danger-text);
+  font-size: 12px;
+}
