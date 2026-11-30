@@ -146,7 +146,6 @@ test.describe('並べ替えの失敗', () => {
       await expect(page.getByRole('status')).toHaveCount(0)
       await page.screenshot({ path: info.outputPath('move-failed.png'), fullPage: true })
       // GuiDesign.md 6.4「保存が失敗した」——同じ場所に理由を出す。いまは取り直しが消している
-      test.fail(true, 'pb-437：並べ替えの失敗の理由が、取り直しで消える')
       const message = res === 'abort' ? /通信|接続|予期しない/ : new RegExp(messageOf(res)!)
       await expect(page.getByText(message)).toBeVisible({ timeout: 2000 })
     })
@@ -163,7 +162,6 @@ test.describe('並べ替えの失敗', () => {
     await expect.poll(() => w.lists().length).toBeGreaterThanOrEqual(2)
     await expect.poll(() => titles(backlogSection(page))).toEqual(['いち', 'に'])
     await expect(page.getByRole('status')).toHaveCount(0)
-    test.fail(true, 'pb-437：子にする失敗の理由も、取り直しで消える')
     await expect(page.getByText('他の変更と競合しました')).toBeVisible({ timeout: 2000 })
   })
 

@@ -141,9 +141,14 @@ export type SpanKey = '1h' | '3h' | '6h' | '12h' | '1d'
 export const SPANS: Readonly<Record<SpanKey, number>> = { '1h': 3600, '3h': 10800, '6h': 21600, '12h': 43200, '1d': 86400 }
 export const SPAN_ORDER: readonly SpanKey[] = ['1h', '3h', '6h', '12h', '1d']
 
-/** URL の `span` を読む。知らない値・無いときは `null` */
+/**
+ * URL の `span` を読む。知らない値・無いときは `null`。
+ *
+ * **`in` で判定しない。** `in` はプロトタイプの持ち物（`toString`・`constructor` など）も
+ * 拾うので、`?span=toString` が期間として通り、`SPANS[span]` が関数になって描画が止まる。
+ */
 export function spanOf(raw: unknown): SpanKey | null {
-  return typeof raw === 'string' && raw in SPANS ? (raw as SpanKey) : null
+  return typeof raw === 'string' && (SPAN_ORDER as readonly string[]).includes(raw) ? (raw as SpanKey) : null
 }
 
 /** URL の `at`（エポックミリ秒）を読む。数でなければ `null` */

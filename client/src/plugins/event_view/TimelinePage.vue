@@ -1170,7 +1170,7 @@ interface RowView {
   frames: { key: string; x: number; w: number; y: number; title: string }[]
   gone: { key: string; x: number; w: number; y: number; title: string; lx: number; lw: number }[]
   coll: { x: number; w: number }[]
-  fs: { key: string; joined: boolean; x: number; w: number; y: number; title: string }[]
+  fs: { key: string; from: number; joined: boolean; x: number; w: number; y: number; title: string }[]
   lateExt: { key: string; x: number; w: number; y: number; title: string }[]
   ghosts: GhostView[]
 }
@@ -1220,7 +1220,7 @@ const rowViews = computed<RowView[]>(() =>
             .map((m) => {
               const y = laneTop(r.lane.get(keyOf(m.to)) ?? 0) + BAR_H / 2
               const title = uiText('FS：{value0} → {value1}（隙間を空けない）', { value0: m.from.title, value1: m.to.title })
-              return { key: `${m.from.seq}-${m.to.seq}`, joined: true, x: X(m.to.s!), w: 0, y, title }
+              return { key: `${m.from.seq}-${m.to.seq}`, from: m.from.seq, joined: true, x: X(m.to.s!), w: 0, y, title }
             })
         : []
     const lateExt = bars
@@ -1743,9 +1743,8 @@ interface Drag {
 
 const drag = shallowRef<Drag | null>(null)
 
-function onHandleDown(ev: PointerEvent, v: BarView, edge: 's' | 'e'): void {
+function onHandleDown(ev: PointerEvent, v: BarView, edge: 's' | 'e', el = ev.currentTarget as HTMLElement): void {
   if (ev.button !== 0 || v.bar.s === null || v.bar.e === null) return
-  const el = ev.currentTarget as HTMLElement
   el.setPointerCapture(ev.pointerId)
   const orig = edge === 'e' ? v.bar.e : v.bar.s
   drag.value = { seq: v.bar.seq, edge, x0: ev.clientX, orig, cur: orig, s: v.bar.s, e: v.bar.e }
@@ -1785,6 +1784,26 @@ function onHandleDown(ev: PointerEvent, v: BarView, edge: 's' | 'e'): void {
   el.addEventListener('pointermove', move)
   el.addEventListener('pointerup', up)
   el.addEventListener('pointercancel', cancel)
+}
+
+/**
+ * 継ぎ目の ◆ を押した（5.15「FS（同じ行で接している）」）。**◆ は先行の終了の取っ手を覆う**ので、
+ * 先行の終了のドラッグとして始める。◆ は `title` を出すために押せる面を持っており、押されて
+ * 何もしないと下のトラックの「空いた所から作る」へ落ちる。
+ *
+ * **捕まえるのは取っ手の要素。** ドラッグで先行の終わりが動くと継ぎ目が離れて ◆ が消え、
+ * ◆ に付けた `pointerup` が届かなくなる。取っ手は同じバーの中に残る。
+ * 先行が同じレーンに無い（◆ が取っ手の上に無い）・取っ手が無い（アンカー・完了）ときは、
+ * 何も始めない——作成にも落とさない。
+ */
+function onJointDown(ev: PointerEvent, m: RowView['fs'][number], rv: RowView): void {
+  ev.stopPropagation()
+  ev.preventDefault()
+  const v = rv.bars.find((b) => b.bar.seq === m.from)
+  if (!v || !v.handleE || v.y + BAR_H / 2 !== m.y) return
+  const track = (ev.currentTarget as HTMLElement).parentElement
+  const handle = track?.querySelector<HTMLElement>(`.bar[data-seq="${v.bar.seq}"] > .hE`)
+  if (handle) onHandleDown(ev, v, 'e', handle)
 }
 
 function onKeydown(e: KeyboardEvent): void {
@@ -2338,7 +2357,7 @@ watch(projectKey, (key, prev) => {
                 :style="{ left: `${l.x}px`, width: `${l.w}px`, top: `${l.y}px` }"
                 :title="l.title"
               ></div>
-              <i v-for="m in rv.fs" :key="`fs${m.key}`" class="fs j" :style="{ left: `${m.x}px`, top: `${m.y}px` }" :title="m.title"></i>
+              <i v-for="m in rv.fs" :key="`fs${m.key}`" class="fs j" :style="{ left: `${m.x}px`, top: `${m.y}px` }" :title="m.title" @pointerdown="onJointDown($event, m, rv)"></i>
               <template v-for="g in rv.ghosts" :key="g.key">
                 <div class="ghost" :class="g.cls" :style="{ left: `${g.x}px`, width: `${g.w}px`, top: `${g.y}px`, height: `${BAR_H}px` }"></div>
                 <span class="gl" :class="g.cls" :style="{ left: `${g.x}px`, top: `${g.y - 2}px` }">{{ g.label }}</span>
@@ -2493,6 +2512,55 @@ watch(projectKey, (key, prev) => {
 .tl-page > .page-header {
   position: relative;
   z-index: 20;
+}
+
+/* 768px 未満（タッチの無い端末で窓を狭めたとき。GuiDesign.md 2.4）は、見出しの道具を折り返す。
+   1行のままだと右へはみ出して切れ、［いま］・表示期間・［⋯］に届かない（ページは横に送れない）。
+   並び（5.15「ヘッダとメニュー」）は変えず、見出しの高さだけを中身に合わせる */
+@media (max-width: 767px) {
+  .tl-page > .page-header {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: var(--pb-pageheader-h);
+    padding-top: var(--pb-space-2);
+    padding-bottom: var(--pb-space-2);
+    row-gap: var(--pb-space-2);
+  }
+
+  /* 収まるうちは題と同じ行に置き、収まらなくなってから次の行へ送る（行を先に割ると、
+     1行に収まる幅でも見出しが高くなり、背の低い窓で［⋯］のメニューが下へ切れる） */
+  .tl-page > .page-header :deep(.actions) {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* `.tl-page` を前に付ける。下の `.tl-tools`（nowrap）が後に書かれており、同じ強さだと負ける */
+  .tl-page .tl-tools {
+    flex-wrap: wrap;
+    row-gap: var(--pb-space-2);
+  }
+
+  /* ［⋯］は折り返した行の右端へ寄せる。メニューも版の一覧もボタンの右端に揃えて左へ開くので、
+     左寄りに置くと画面の左へはみ出す */
+  .tl-page .tl-more {
+    margin-left: auto;
+  }
+
+  /* 道具のパネル（表示するエピック・絞り込み・表示期間・版の一覧）は、見出しの直下に横幅いっぱいで出す。
+     チップに揃えて開くと、折り返した後のチップの位置しだいで左右どちらかが画面の外へ切れる。
+     基準を見出し（position: relative）へ移すため、`.tl-dd` の基準を外す */
+  .tl-page .tl-dd {
+    position: static;
+  }
+
+  .tl-page .tl-tools .tl-panel {
+    top: calc(100% + 4px);
+    left: var(--pb-space-3);
+    right: var(--pb-space-3);
+    min-width: 0;
+    max-width: none;
+  }
 }
 
 .mono {

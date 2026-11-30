@@ -99,7 +99,6 @@ test.describe('URL の直打ちと不正値', () => {
     await page.goto('/p/fes/timeline?span=toString')
     // 外枠（メニュー）までは出る。落ちるのはタイムラインの描画
     await expect(page.getByRole('link', { name: 'タイムライン', exact: true })).toBeVisible()
-    test.fail(true, 'pb-439：spanOf が `in` で読むので、toString を期間として受け取り、描画が例外で止まる')
     await expect(bar(page, 412)).toBeVisible({ timeout: 3000 })
     await expect(zoomText(page)).toHaveText(zoomLabel(ZOOMS.min))
     expect(errors).toEqual([])
@@ -205,8 +204,15 @@ for (const [name, size] of [['PC', { width: 1440, height: 900 }], ...DEVICE_NAME
     expect(['auto', 'scroll']).toContain(ox)
     await page.screenshot({ path: info.outputPath(`width-${name.replace(/ /g, '-')}.png`) })
     expect(errors).toEqual([])
-    if (size.width < 700) test.fail(true, 'pb-441：700px 未満では見出しの操作が右へ切れ、メニュー［⋯］に届かない')
     await expect(page.getByRole('button', { name: 'タイムラインのメニュー' })).toBeInViewport({ ratio: 1, timeout: 2000 })
     await expect(page.getByRole('button', { name: 'いま', exact: true })).toBeInViewport({ ratio: 1, timeout: 2000 })
+    // 開いたパネルも画面の中に収まる（折り返した後のボタンの位置に揃えて開くと、左右に切れる）
+    await page.getByRole('button', { name: 'タイムラインのメニュー' }).click()
+    await expect(page.getByRole('menu')).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Escape')
+    // 768px 以上は、見出しの右寄りにあるチップの左端に揃えて開き、右へ切れる（pb-442）
+    if (size.width >= 768) return
+    await page.getByRole('button', { name: /^表示期間/ }).click()
+    await expect(page.getByRole('group', { name: '表示期間' })).toBeInViewport({ ratio: 1 })
   })
 }

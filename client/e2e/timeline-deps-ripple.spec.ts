@@ -152,9 +152,24 @@ test.describe('連鎖のずらし', () => {
     await expect(page.locator('.fs.j')).toHaveCount(1)
     await dragEnd(page, 820, 37.3)
     await page.waitForTimeout(300)
-    test.fail(true, 'pb-440：継ぎ目の ◆ が先行の終了の取っ手を覆い、空いた所のドラッグ（新規チケット）になる')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     expect(reschedules(w)).toHaveLength(1)
+  })
+
+  test('FS で接した先行の終了にアンカーがあれば、継ぎ目の ◆ を押しても何も始めない（作成にも落とさない）', async ({ page }) => {
+    // アンカーの付いた端には取っ手を出さない（5.15「アンカー」）。◆ の下は空いた所ではない
+    const items = [tk(820, 301, '前', T(12), T(12, 20), { due_pinned: true }), tk(821, 301, '後', T(12, 20), T(12, 40))]
+    const w = await mockTimelineWorld(page, { items, links: [fs(820, 821)] })
+    await openTimeline(page, `?at=${T(11, 55)}`)
+    await expect(bar(page, 820).locator('.hE')).toHaveCount(0)
+    const j = (await page.locator('.fs.j').boundingBox())!
+    await page.mouse.move(j.x + j.width / 2, j.y + j.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(j.x + j.width / 2 + 40, j.y + j.height / 2, { steps: 6 })
+    await page.mouse.up()
+    await page.waitForTimeout(300)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(reschedules(w)).toHaveLength(0)
   })
 
   test('終了の端を開始より前まで引いても、開始＋1秒で止める', async ({ page }) => {
