@@ -690,6 +690,17 @@ const finishPreview = computed(() => {
 
 /** 操作の結果は操作した場所に出す（6.4）。作成と並べ替えで1つの欄を使い回す */
 const result = ref('')
+/**
+ * 行を動かす操作（並べ替え・子にする）の失敗の理由（6.4「保存が失敗した」）。
+ * **`error` に入れない。** `error` は一覧の取得エラーで、一覧を空表示に替え、
+ * 続けて呼ぶ `loadTickets` が先頭で消してしまう。結果の欄（`result`）とも分ける——
+ * 結果は `role="status"`、失敗は `role="alert"` で、成功の一言と取り違えない。
+ */
+const moveError = ref('')
+// 次の操作の結果が出たら、前の失敗は下げる（同じ場所に2つ並べない）
+watch(result, (v) => {
+  if (v !== '') moveError.value = ''
+})
 const busy = ref(false)
 
 const statuses = computed(() => projectStore.current?.workflow?.statuses ?? [])
@@ -1588,6 +1599,7 @@ async function runMove(
 
   busy.value = true
   result.value = ''
+  moveError.value = ''
   try {
     const res = await ticketsApi.moveTicket(projectKey.value, source.seq, body)
     if (res.rebalanced || optimistic === null) {
@@ -1610,8 +1622,10 @@ async function runMove(
     result.value = moveMessage(source, stagedChange, unparented)
   } catch (e) {
     tickets.value = before
-    error.value = toApiError(e)
+    // サーバの並びへ戻してから、戻った一覧と一緒に理由を出す
+    const failure = toApiError(e).message
     await loadTickets()
+    moveError.value = failure
   } finally {
     busy.value = false
   }
@@ -1649,7 +1663,7 @@ function optimisticRow(source: Ticket, stagedChange: boolean | undefined): Ticke
 async function dropInto(source: Ticket, parent: Ticket): Promise<void> {
   busy.value = true
   result.value = ''
-  error.value = null
+  moveError.value = ''
   try {
     await ticketsApi.updateTicket(projectKey.value, source.seq, source.version, {
       parent_seq: parent.seq,
@@ -1657,8 +1671,9 @@ async function dropInto(source: Ticket, parent: Ticket): Promise<void> {
     await loadTickets()
     result.value = uiText("✓ {value0}「{value1}」を {value2}「{value3}」の子にしました", { value0: fullId(source), value1: source.title, value2: fullId(parent), value3: parent.title })
   } catch (err) {
-    error.value = toApiError(err)
+    const failure = toApiError(err).message
     await loadTickets()
+    moveError.value = failure
   } finally {
     busy.value = false
   }
@@ -2130,6 +2145,7 @@ watch(projectKey, (key) => {
   keyword.value = queryValue('q')
   if (key === '') return
   result.value = ''
+  moveError.value = ''
   // 前のプロジェクトの行を新しいキーで見せない（6.2 のエラー時と同じ扱い）
   tickets.value = []
   total.value = 0
@@ -2356,6 +2372,7 @@ watch(projectKey, (key) => {
 
       <!-- 操作の結果は操作した場所に出す（6.4）。作成・並べ替え・段の行き来で使い回す -->
       <p v-if="result" class="ok" role="status">{{ result }}</p>
+      <p v-if="moveError" class="ok move-error" role="alert">{{ moveError }}</p>
 
       <p v-if="canEdit" class="stage-selection-hint">{{ $ui('Ctrl／⌘＋クリックで行を選択・解除できます') }}</p>
       <div v-if="canEdit && selectedStageTickets.length > 0" class="stage-bulk" role="group" :aria-label="$ui('選択したチケットの操作')">
@@ -2980,6 +2997,10 @@ watch(projectKey, (key) => {
 .ok {
   margin-bottom: var(--pb-space-3);
   color: var(--pb-text);
+}
+
+.ok.move-error {
+  color: var(--pb-danger-text);
 }
 
 /* ── セクション（二段とグループ化）─────────────────────── */
