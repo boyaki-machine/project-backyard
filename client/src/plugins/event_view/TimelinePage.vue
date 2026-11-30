@@ -2114,12 +2114,13 @@ watch(projectKey, (key, prev) => {
           </div>
           <button type="button" class="secondary small" @click="toNow">{{ $ui('いま') }}</button>
           <!-- 表示期間（5.15「表示期間」。pb-320）。開始日時と期間で、本体の幅にちょうど収める。
-               ヘッダが詰まるので、選んだ期間の札だけを出し、入力はパネルに畳む -->
+               ヘッダが詰まるので、選んだ期間の札だけを出し、入力はパネルに畳む。
+               チップは見出しの右寄りにあるので、パネルはチップの右端に揃えて左へ開く（右へ開くと画面の外へ切れる） -->
           <div class="tl-dd">
             <button type="button" class="tl-chip" :class="{ on: spanKey !== null || atMs !== null }" :aria-expanded="openMenu === 'span'" @click="toggleMenu('span')">
               {{ spanChip }} ▾
             </button>
-            <div v-if="openMenu === 'span'" class="tl-panel tl-span" role="group" :aria-label="$ui('表示期間')">
+            <div v-if="openMenu === 'span'" class="tl-panel right tl-span" role="group" :aria-label="$ui('表示期間')">
               <label class="filter">
                 <span class="filter-label">{{ $ui('開始日時') }}</span>
                 <input

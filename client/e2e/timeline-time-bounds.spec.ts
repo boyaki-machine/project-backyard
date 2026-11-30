@@ -210,8 +210,6 @@ for (const [name, size] of [['PC', { width: 1440, height: 900 }], ...DEVICE_NAME
     await page.getByRole('button', { name: 'タイムラインのメニュー' }).click()
     await expect(page.getByRole('menu')).toBeInViewport({ ratio: 1 })
     await page.keyboard.press('Escape')
-    // 768px 以上は、見出しの右寄りにあるチップの左端に揃えて開き、右へ切れる（pb-442）
-    if (size.width >= 768) return
     await page.getByRole('button', { name: /^表示期間/ }).click()
     await expect(page.getByRole('group', { name: '表示期間' })).toBeInViewport({ ratio: 1 })
   })
