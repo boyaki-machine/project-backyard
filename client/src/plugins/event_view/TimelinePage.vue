@@ -2514,6 +2514,55 @@ watch(projectKey, (key, prev) => {
   z-index: 20;
 }
 
+/* 768px 未満（タッチの無い端末で窓を狭めたとき。GuiDesign.md 2.4）は、見出しの道具を折り返す。
+   1行のままだと右へはみ出して切れ、［いま］・表示期間・［⋯］に届かない（ページは横に送れない）。
+   並び（5.15「ヘッダとメニュー」）は変えず、見出しの高さだけを中身に合わせる */
+@media (max-width: 767px) {
+  .tl-page > .page-header {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: var(--pb-pageheader-h);
+    padding-top: var(--pb-space-2);
+    padding-bottom: var(--pb-space-2);
+    row-gap: var(--pb-space-2);
+  }
+
+  /* 収まるうちは題と同じ行に置き、収まらなくなってから次の行へ送る（行を先に割ると、
+     1行に収まる幅でも見出しが高くなり、背の低い窓で［⋯］のメニューが下へ切れる） */
+  .tl-page > .page-header :deep(.actions) {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* `.tl-page` を前に付ける。下の `.tl-tools`（nowrap）が後に書かれており、同じ強さだと負ける */
+  .tl-page .tl-tools {
+    flex-wrap: wrap;
+    row-gap: var(--pb-space-2);
+  }
+
+  /* ［⋯］は折り返した行の右端へ寄せる。メニューも版の一覧もボタンの右端に揃えて左へ開くので、
+     左寄りに置くと画面の左へはみ出す */
+  .tl-page .tl-more {
+    margin-left: auto;
+  }
+
+  /* 道具のパネル（表示するエピック・絞り込み・表示期間・版の一覧）は、見出しの直下に横幅いっぱいで出す。
+     チップに揃えて開くと、折り返した後のチップの位置しだいで左右どちらかが画面の外へ切れる。
+     基準を見出し（position: relative）へ移すため、`.tl-dd` の基準を外す */
+  .tl-page .tl-dd {
+    position: static;
+  }
+
+  .tl-page .tl-tools .tl-panel {
+    top: calc(100% + 4px);
+    left: var(--pb-space-3);
+    right: var(--pb-space-3);
+    min-width: 0;
+    max-width: none;
+  }
+}
+
 .mono {
   font-family: var(--pb-font-mono);
   font-variant-numeric: tabular-nums;

@@ -204,8 +204,15 @@ for (const [name, size] of [['PC', { width: 1440, height: 900 }], ...DEVICE_NAME
     expect(['auto', 'scroll']).toContain(ox)
     await page.screenshot({ path: info.outputPath(`width-${name.replace(/ /g, '-')}.png`) })
     expect(errors).toEqual([])
-    if (size.width < 700) test.fail(true, 'pb-441：700px 未満では見出しの操作が右へ切れ、メニュー［⋯］に届かない')
     await expect(page.getByRole('button', { name: 'タイムラインのメニュー' })).toBeInViewport({ ratio: 1, timeout: 2000 })
     await expect(page.getByRole('button', { name: 'いま', exact: true })).toBeInViewport({ ratio: 1, timeout: 2000 })
+    // 開いたパネルも画面の中に収まる（折り返した後のボタンの位置に揃えて開くと、左右に切れる）
+    await page.getByRole('button', { name: 'タイムラインのメニュー' }).click()
+    await expect(page.getByRole('menu')).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Escape')
+    // 768px 以上は、見出しの右寄りにあるチップの左端に揃えて開き、右へ切れる（別チケット pb-<起票した番号>）
+    if (size.width >= 768) return
+    await page.getByRole('button', { name: /^表示期間/ }).click()
+    await expect(page.getByRole('group', { name: '表示期間' })).toBeInViewport({ ratio: 1 })
   })
 }
