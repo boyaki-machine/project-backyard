@@ -9,21 +9,20 @@ import ActorSelect from '../components/ActorSelect.vue'
 import type { ActorSelectOption } from '../components/ActorSelect.vue'
 import EmptyState from '../components/EmptyState.vue'
 import EpicFilter from '../components/EpicFilter.vue'
-import ConfirmDialog from '../components/ConfirmDialog.vue'
 import BacklogNewTicket from '../components/BacklogNewTicket.vue'
+import BacklogSprintDialogs from '../components/BacklogSprintDialogs.vue'
 import type { BacklogContext } from '../components/backlogContext'
 import PageHeader from '../components/PageHeader.vue'
 import PlannedPeriodFilter from '../components/PlannedPeriodFilter.vue'
 import SplitPane from '../components/SplitPane.vue'
 import StatusDropdown from '../components/StatusDropdown.vue'
-import SprintStartModal from '../components/SprintStartModal.vue'
 import TicketDetailPane from '../components/TicketDetailPane.vue'
 import UserActionsMenu from '../components/UserActionsMenu.vue'
 import DelegationMark from '../components/DelegationMark.vue'
 import type { ActionItem } from '../components/UserActionsMenu.vue'
 import { ApiError } from '../api/client'
 import * as sprintsApi from '../api/sprints'
-import type { Sprint, StartSprintRequest } from '../api/sprints'
+import type { Sprint } from '../api/sprints'
 import * as tagsApi from '../api/tags'
 import type { Tag } from '../api/tags'
 import * as ticketsApi from '../api/tickets'
@@ -305,13 +304,6 @@ function sleeveTitle(seq: number): string | undefined {
 /** タグは2つまで出し、3つ目からは `+N` にまとめる（5.4「タグ」） */
 const TAGS_SHOWN = 2
 
-/** スプリントの開始ダイアログ（5.4「開始のダイアログ」） */
-const showSprintStart = ref(false)
-/** スプリントの終了確認（5.4「終了の確認」） */
-const confirmSprintFinish = ref(false)
-/** 開始ダイアログへ返す検証エラー（`details[].field` → メッセージ） */
-const sprintStartErrors = ref<Record<string, string>>({})
-
 /**
  * いま進行中のスプリント（`ApiDesign.md` 9.12.1 は同時に1本だけを許す）。
  *
@@ -348,26 +340,6 @@ const activeSprintPeriod = computed(() => {
  * **絞り込み中は実際の対象より少なく出る。**
  */
 const onstageCount = computed(() => staged.value.staged.length)
-
-/**
- * 終了したときの内訳（5.4「終了の確認」）。**押す前に数で出す。**
- *
- * **数えるのはスプリントの対象であって、オンステージ段の行ではない**
- * 手元の行から数えると、
- *
- * - **オンステージから降りた対象が漏れる**（対象に入ったあとバックログ段へ
- *   戻した行）。実際に「完了した 0 件」と出しながら1件が消えた
- * - フィルタで絞っている間は、絞られた行が数から落ちる
- *
- * サーバが `ticket_count` / `closed_count` を返しているので（`ApiDesign.md`
- * 9.12）、**そちらを正本にする。**
- */
-const finishPreview = computed(() => {
-  const sp = activeSprint.value
-  const total = sp?.ticket_count ?? 0
-  const closed = sp?.closed_count ?? 0
-  return { total, closed, remaining: total - closed }
-})
 
 /** 操作の結果は操作した場所に出す（6.4）。作成と並べ替えで1つの欄を使い回す */
 const result = ref('')
@@ -1059,65 +1031,8 @@ function openNewEpicModal(): void {
 
 // ── スプリントの運用（5.4「スプリントを開始・終了する」）──────
 
-/**
- * スプリントを始める（`ApiDesign.md` 9.12.1）。
- *
- * **対象を送らない。** 「オンステージ段に出ている行」の判定は `staged_at` だけ
- * では決まらない（子は親と一緒に運ばれる）ので、サーバが部分木ごと取る。
- *
- * **成功したら語彙と一覧の両方を取り直す。** 語彙は見出しに出す進行中の
- * スプリントのため、一覧はチケットの `sprint` 欄が変わったためである。
- */
-async function runStartSprint(body: StartSprintRequest): Promise<void> {
-  busy.value = true
-  sprintStartErrors.value = {}
-  try {
-    const sprint = await sprintsApi.startSprint(projectKey.value, body)
-    showSprintStart.value = false
-    await Promise.all([loadVocabulary(), loadTickets()])
-    result.value = uiText("✓ スプリント「{value0}」を開始しました（対象 {value1} 件）", { value0: sprint.name, value1: sprint.ticket_count })
-  } catch (e) {
-    const err = toApiError(e)
-    if (err.status === 422) {
-      const fields: Record<string, string> = {}
-      for (const d of err.details) fields[d.field] = d.message
-      sprintStartErrors.value = fields
-    } else {
-      // 409（進行中が既にある）と 403 はモーダルを閉じて画面上部へ出す。
-      // **409 は他の人が同時に始めたときに来る**——画面はボタンを出さない
-      // ことで先に防いでいるが、手元の語彙が古ければすり抜ける。
-      showSprintStart.value = false
-      error.value = err
-      if (err.status === 409) await loadVocabulary()
-    }
-  } finally {
-    busy.value = false
-  }
-}
-
-/**
- * スプリントを終える（`ApiDesign.md` 9.12.2）。
- *
- * **終わったら一覧を引き直す。** 外れる行と残る行が同時に決まるので、
- * 手元で差分を当てずにサーバの答えを採る（5.4「終了の確認」）。
- */
-async function runFinishSprint(): Promise<void> {
-  const sprint = activeSprint.value
-  if (!sprint) return
-  busy.value = true
-  try {
-    const done = await sprintsApi.finishSprint(projectKey.value, sprint.id)
-    confirmSprintFinish.value = false
-    await Promise.all([loadVocabulary(), loadTickets()])
-    result.value = uiText("✓ スプリント「{value0}」を終了しました（完了 {value1} / {value2} 件）", { value0: done.name, value1: done.closed_count, value2: done.ticket_count })
-  } catch (e) {
-    confirmSprintFinish.value = false
-    error.value = toApiError(e)
-    await loadVocabulary()
-  } finally {
-    busy.value = false
-  }
-}
+/** 開始のダイアログ・終了の確認と送る処理は部品が持つ。ボタンはオンステージ段の見出しにある */
+const sprintDialogs = useTemplateRef<InstanceType<typeof BacklogSprintDialogs>>('sprintDialogs')
 
 // ── キーボード（`GuiDesign.md` 9.1）─────────────────────────
 
@@ -1535,14 +1450,14 @@ watch(projectKey, (key) => {
                 type="button"
                 class="secondary small"
                 :disabled="busy"
-                @click="confirmSprintFinish = true"
+                @click="sprintDialogs?.openFinish()"
               > {{ $ui('スプリントを終了') }} </button>
               <button
                 v-else
                 type="button"
                 class="secondary small"
                 :disabled="busy"
-                @click="showSprintStart = true"
+                @click="sprintDialogs?.openStart()"
               > {{ $ui('スプリントを開始') }} </button>
             </template>
           </div>
@@ -1898,28 +1813,13 @@ watch(projectKey, (key) => {
         :group="group"
       />
 
-      <!-- スプリントの開始（5.4「開始のダイアログ」） -->
-      <SprintStartModal
-        v-if="showSprintStart"
+      <!-- スプリントの開始・終了のダイアログ（5.4）。見出しのボタンが開く -->
+      <BacklogSprintDialogs
+        ref="sprintDialogs"
+        :ctx="backlogCtx"
+        :project-key="projectKey"
+        :active-sprint="activeSprint"
         :onstage-count="onstageCount"
-        :busy="busy"
-        :field-errors="sprintStartErrors"
-        @close="showSprintStart = false"
-        @start="runStartSprint"
-      />
-
-      <!-- スプリントの終了（5.4「終了の確認」）。**「外れます」と書き、
-           「削除されます」と書かない**——チケットは消えず、状態フィルタで
-           完了を選べば戻ってくる。取り返しがつかないと読める言葉を、
-           取り返しのつく操作に使わない（6.3）。だから `danger` も付けない -->
-      <ConfirmDialog
-        v-if="confirmSprintFinish && activeSprint"
-        :title="$ui('スプリントを終了しますか？')"
-        :message="$ui('{value0} を終了します。対象の {value1} 件のうち、完了しているのは {value2} 件です。完了したものは一覧から外れ、未完了の {value3} 件はオンステージに残ります。', { value0: activeSprint.name, value1: finishPreview.total, value2: finishPreview.closed, value3: finishPreview.remaining })"
-        :confirm-label="$ui('終了する')"
-        :busy="busy"
-        @cancel="confirmSprintFinish = false"
-        @confirm="runFinishSprint"
       />
     </template>
 
