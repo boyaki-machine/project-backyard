@@ -99,7 +99,6 @@ test.describe('URL の直打ちと不正値', () => {
     await page.goto('/p/fes/timeline?span=toString')
     // 外枠（メニュー）までは出る。落ちるのはタイムラインの描画
     await expect(page.getByRole('link', { name: 'タイムライン', exact: true })).toBeVisible()
-    test.fail(true, 'pb-439：spanOf が `in` で読むので、toString を期間として受け取り、描画が例外で止まる')
     await expect(bar(page, 412)).toBeVisible({ timeout: 3000 })
     await expect(zoomText(page)).toHaveText(zoomLabel(ZOOMS.min))
     expect(errors).toEqual([])
