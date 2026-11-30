@@ -25,6 +25,8 @@ export interface TicketDetailContext {
   created: (t: TicketDetail) => void
   /** 詳細の欄の失敗（`fieldError`）に出す。区画の外に出すもの（子の作成）もここを通す */
   fail: (field: string, message: string) => void
+  /** 詳細の欄の失敗を消す（書き込みを送る前に） */
+  clearFail: () => void
   errorFor: (field: string) => string
   /**
    * 区画が自分の失敗の文言を出した。移る前の片付け（`finishEditing`）が、待っている間に
