@@ -32,3 +32,24 @@ export interface TicketDetailContext {
    */
   countFailure: () => void
 }
+
+/**
+ * `Enter` で確定する（5.5「編集の単位」）。**IME の変換確定を確定と読み違えない。**
+ *
+ * 日本語入力では、変換候補を確定する `Enter` も `keydown` として飛んでくる。
+ * その keydown は `isComposing: true`（`keyCode` は 229）で来るが、**Vue の
+ * `.enter` 修飾子はこれを区別しない**。素直に書くと、**変換を確定したつもりの
+ * `Enter` が欄の確定として処理され、変換前の文字列のまま編集モードを抜ける。**
+ *
+ * **`.prevent` を修飾子で付けてはいけない。** あちらはハンドラより先に
+ * `preventDefault()` を呼ぶので、**変換確定そのものを止めてしまう**。
+ * 変換中でないと分かってから止める。
+ *
+ * `keyCode === 229` も見るのは、`isComposing` を立てない実装が残っているため
+ * （古い WebKit）。**どちらか一方でも真なら変換中として扱う。**
+ */
+export function onEnterCommit(e: KeyboardEvent, commit: () => void): void {
+  if (e.isComposing || e.keyCode === 229) return
+  e.preventDefault()
+  commit()
+}

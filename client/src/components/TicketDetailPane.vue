@@ -51,14 +51,14 @@ import TicketActivity from './TicketActivity.vue'
 import TicketComments from './TicketComments.vue'
 import TicketWork from './TicketWork.vue'
 import TicketLinkModal from './TicketLinkModal.vue'
+import TicketDoD from './TicketDoD.vue'
 import TicketReferences from './TicketReferences.vue'
+import { onEnterCommit } from './ticketDetailContext'
 import type { TicketDetailContext } from './ticketDetailContext'
 import UserActionsMenu from './UserActionsMenu.vue'
 import type { ActionItem } from './UserActionsMenu.vue'
 import { ApiError } from '../api/client'
 import { statusLabel } from '../lib/catalogLabels'
-import * as dodApi from '../api/dod'
-import type { TicketDoDItem } from '../api/dod'
 import * as linksApi from '../api/links'
 import { LAG_LINK_TYPES, MAX_LAG_DAYS, choiceToLink, formatLagClock, linkLabel, linkLabelTitle, parseLagClock } from '../api/links'
 import type { LinkChoice, TicketLink } from '../api/links'
@@ -392,27 +392,6 @@ async function startEdit(field: EditField): Promise<void> {
   else inputRef.value?.focus()
 }
 
-/**
- * `Enter` で確定する（5.5「編集の単位」）。**IME の変換確定を確定と読み違えない。**
- *
- * 日本語入力では、変換候補を確定する `Enter` も `keydown` として飛んでくる。
- * その keydown は `isComposing: true`（`keyCode` は 229）で来るが、**Vue の
- * `.enter` 修飾子はこれを区別しない**。素直に書くと、**変換を確定したつもりの
- * `Enter` が欄の確定として処理され、変換前の文字列のまま編集モードを抜ける。**
- *
- * **`.prevent` を修飾子で付けてはいけない。** あちらはハンドラより先に
- * `preventDefault()` を呼ぶので、**変換確定そのものを止めてしまう**。
- * 変換中でないと分かってから止める。
- *
- * `keyCode === 229` も見るのは、`isComposing` を立てない実装が残っているため
- * （古い WebKit）。**どちらか一方でも真なら変換中として扱う。**
- */
-function onEnterCommit(e: KeyboardEvent, commit: () => void): void {
-  if (e.isComposing || e.keyCode === 229) return
-  e.preventDefault()
-  commit()
-}
-
 /** `Esc`：編集前の値へ戻す（5.5）。**別の領域のクリックは保存であって取消ではない** */
 function cancelEdit(): void {
   editing.value = null
@@ -637,13 +616,12 @@ async function finishEditing(): Promise<boolean> {
   // 一覧の行を押したときは、blur で本文の確定が既に走っている。**それを待ち、失敗していたら
   // 送り直さずに止まる**——送り直すと、利用者が失敗を見る前に同じ変更をもう1回送る。
   // 本文の確定は、ほかの書き込みを送っている間は始まらない（`commitDoDEditValue` の busy）ので先に待つ
-  if (dodCommit !== null) await dodCommit
+  const dod = dodRef.value
+  const dodInFlight = dod?.inFlight() ?? null
+  if (dodInFlight !== null) await dodInFlight
   await untilIdle()
   if (failures !== mark) return false
-  if (dodEditingId.value !== null) {
-    await commitDoDEdit()
-    if (dodEditingId.value !== null) return false
-  }
+  if (dod && !(await dod.commitOpen())) return false
   await untilIdle()
   return failures === mark
 }
@@ -848,144 +826,8 @@ const detailCtx: TicketDetailContext = {
 
 /** コードと参考リンク（5.5、`ApiDesign.md` 9.10.2）。`[⋯]` の「参考リンクを追加」が開く */
 const referencesRef = useTemplateRef<InstanceType<typeof TicketReferences>>('referencesRef')
-
-// ── 完了条件（5.5、`ApiDesign.md` 9.9）。手順18b ──────────────
-
-/**
- * **詳細応答（9.5.1）の `dod` をそのまま使う。** `GET .../dod` は呼ばない
- * ——同じ一覧が入っており、画面を開いた時点で見えているものだからである
- * （8章の「起動時1〜2本」）。サーバが `sort_order` → `created_at` の昇順で
- * 返すので、**画面で並べ替え直さない。**
- */
-const dodItems = computed(() => ticket.value?.dod ?? [])
-
-/** 追加欄。**セクション末尾に常設する**——列挙するときは続けて何件も打つ（5.5） */
-const newDoD = ref('')
-const dodError = ref('')
-
-/** 本文の編集。**その場で編集に入る**（「編集の単位」の文字欄と同じ） */
-const dodEditingId = ref<string | null>(null)
-const dodDraft = ref('')
-
-/** 削除の確認（6.3）。物理削除で戻せない */
-const dodToDelete = ref<TicketDoDItem | null>(null)
-
-async function addDoD(): Promise<void> {
-  const t = ticket.value
-  const body = newDoD.value.trim()
-  if (t === null || body === '' || busy.value) return
-  busy.value = true
-  dodError.value = ''
-  try {
-    // **`sort_order` は送らない**——省くと末尾に置かれ（9.9）、画面は
-    // 並べ替えを持たない。`type` と `is_satisfied` は**生成された型が
-    // 必須にしている**（既定値を持つ項目は省略可にならない）ので、
-    // **サーバの既定と同じ値を明示して送る**——挙動は省いたときと変わらない
-    const created = await dodApi.createDoD(props.projectKey, t.seq, {
-      type: 'manual',
-      body,
-      is_satisfied: false,
-    })
-    t.dod = [...t.dod, created]
-    // 切り替え先の追加欄は空いているはずで、そこへ打ち始めた分を消さない（pb-435）
-    if (!movedAway(t.seq)) newDoD.value = ''
-    emit('updated', t)
-  } catch (e) {
-    if (movedAway(t.seq)) return
-    dodError.value = toApiError(e).message
-  } finally {
-    busy.value = false
-  }
-}
-
-function startDoDEdit(item: TicketDoDItem): void {
-  if (!canEdit.value) return
-  dodEditingId.value = item.id
-  dodDraft.value = item.body
-  dodError.value = ''
-}
-
-function cancelDoDEdit(): void {
-  dodEditingId.value = null
-  dodDraft.value = ''
-}
-
-/**
- * 送っている本文の確定。`Enter` の後に `blur` も来るので、2回目は同じ確定を待つ
- * （`commitEdit` と同じ形）。移る前の片付け（`finishEditing`）もこれを待つ
- */
-let dodCommit: Promise<void> | null = null
-
-function commitDoDEdit(): Promise<void> {
-  if (dodCommit !== null) return dodCommit
-  dodCommit = commitDoDEditValue().finally(() => { dodCommit = null })
-  return dodCommit
-}
-
-async function commitDoDEditValue(): Promise<void> {
-  const id = dodEditingId.value
-  const body = dodDraft.value.trim()
-  const item = dodItems.value.find((d) => d.id === id)
-  if (id === null || item === undefined || busy.value) return
-  // **変わっていないなら送らない**（5.5「編集の単位」）
-  if (body === '' || body === item.body) {
-    cancelDoDEdit()
-    return
-  }
-  // **失敗したら編集のまま留め、下書きを捨てない**（5.5「確定が失敗したら」。pb-436）
-  if (await patchDoD(id, { body })) cancelDoDEdit()
-}
-
-/**
- * チェックの付け外し。**付けた時点で `PATCH`**（選択式と同じ扱い）。
- *
- * **サーバが `satisfied_at` と `satisfied_by` を同時に動かす**ので、
- * 応答の1件をそのまま入れ替える（手元で組み立てない）。
- */
-async function toggleDoD(item: TicketDoDItem, next: boolean): Promise<void> {
-  await patchDoD(item.id, { is_satisfied: next })
-}
-
-/** 送れて反映できたら true */
-async function patchDoD(
-  id: string,
-  patch: Parameters<typeof dodApi.updateDoD>[3],
-): Promise<boolean> {
-  const t = ticket.value
-  if (t === null || busy.value) return false
-  busy.value = true
-  dodError.value = ''
-  try {
-    const updated = await dodApi.updateDoD(props.projectKey, t.seq, id, patch)
-    const i = t.dod.findIndex((d) => d.id === id)
-    if (i >= 0) t.dod[i] = updated
-    emit('updated', t)
-    return true
-  } catch (e) {
-    if (!movedAway(t.seq)) dodError.value = toApiError(e).message
-    return false
-  } finally {
-    busy.value = false
-  }
-}
-
-async function runDeleteDoD(): Promise<void> {
-  const t = ticket.value
-  const target = dodToDelete.value
-  if (t === null || target === null) return
-  busy.value = true
-  dodError.value = ''
-  try {
-    await dodApi.deleteDoD(props.projectKey, t.seq, target.id)
-    t.dod = t.dod.filter((d) => d.id !== target.id)
-    emit('updated', t)
-  } catch (e) {
-    dodError.value = toApiError(e).message
-  } finally {
-    dodToDelete.value = null
-    busy.value = false
-  }
-}
+/** 完了条件（5.5、`ApiDesign.md` 9.9）。移る前の片付け（`finishEditing`）が書きかけを確定する */
+const dodRef = useTemplateRef<InstanceType<typeof TicketDoD>>('dodRef')
 
 // ── 関連チケット（5.5、`ApiDesign.md` 9.10.1）。手順18b ───────
 
@@ -1553,10 +1395,8 @@ watch(
   () => [props.projectKey, props.seq],
   () => {
     cancelEdit()
-    // **区画ごとの書きかけも戻す**（pb-433）。残すと、前のチケットで打った完了条件が
-    // 切り替え先へ足され、開いたままのずらしの編集が同じ関連を持つチケットへ戻ったときに見える
-    newDoD.value = ''
-    dodError.value = ''
+    // **区画ごとの書きかけも戻す**（pb-433）。残すと、開いたままのずらしの編集が同じ関連を
+    // 持つチケットへ戻ったときに見える。完了条件の追加欄は `TicketDoD` が戻す
     lagEditing.value = null
     linkError.value = ''
     void load()
@@ -1570,7 +1410,7 @@ watch(
  * 空へ戻すので、同じ文言が続いても数え漏れない。**宣言より後に置く**（上の watch と同じ理由）
  */
 let failures = 0
-for (const source of [fieldError, dodError, linkError] as const) {
+for (const source of [fieldError, linkError] as const) {
   watch(source, (now) => {
     if (now) failures++
   })
@@ -2304,76 +2144,7 @@ defineExpose({
 
         <TicketReferences ref="referencesRef" :ctx="detailCtx" :project-key="projectKey" :can-edit="canEdit" />
 
-        <!-- 完了条件（5.5「完了条件（DoD）」）。**0件でも見出しを出す**——
-             追加の入口がこのセクションの中にあり、隠すと到達できない -->
-        <section class="block">
-          <h3 class="block-title">{{ $ui('完了条件 (DoD)') }}</h3>
-          <ul v-if="dodItems.length > 0" class="dod-list">
-            <li v-for="d in dodItems" :key="d.id" class="dod-row">
-              <!-- **付け外した時点で `PATCH`**（選択式と同じ扱い。5.5） -->
-              <input
-                :id="`dod-${d.id}`"
-                type="checkbox"
-                class="dod-check"
-                :checked="d.is_satisfied"
-                :disabled="!canEdit || busy"
-                :aria-label="$ui('完了条件「{value0}」を満たした', { value0: d.body })"
-                @change="toggleDoD(d, ($event.target as HTMLInputElement).checked)"
-              />
-
-              <!-- 本文をクリックするとその場で編集に入る（「編集の単位」） -->
-              <template v-if="dodEditingId === d.id">
-                <input
-                  v-model="dodDraft"
-                  type="text"
-                  class="dod-input"
-                  :aria-label="$ui('完了条件の本文')"
-                  :disabled="busy"
-                  @keydown.enter="onEnterCommit($event, commitDoDEdit)"
-                  @keydown.escape="cancelDoDEdit"
-                  @blur="commitDoDEdit"
-                />
-              </template>
-              <button
-                v-else-if="canEdit"
-                type="button"
-                class="dod-body editable"
-                :class="{ satisfied: d.is_satisfied }"
-                @click="startDoDEdit(d)"
-              >
-                {{ d.body }}
-              </button>
-              <span v-else class="dod-body" :class="{ satisfied: d.is_satisfied }">
-                {{ d.body }}
-              </span>
-
-              <button
-                v-if="canEdit"
-                type="button"
-                class="ref-action ref-danger"
-                @click="dodToDelete = d"
-              > {{ $ui('削除') }} </button>
-            </li>
-          </ul>
-          <p v-else class="ref-empty">{{ $ui('完了条件はまだありません') }}</p>
-
-          <!-- **追加はモーダルにしない**（5.5）。列挙するときは続けて何件も打つ。
-               **送っている間は disabled ではなく readonly**——disabled はブラウザがフォーカスを外し、
-               キーボードの人が次の1件を打てなくなる（9.1。pb-434）。二重送信は addDoD の busy で防ぐ -->
-          <form v-if="canEdit" class="dod-add" @submit.prevent="addDoD">
-            <input
-              v-model="newDoD"
-              type="text"
-              class="dod-input"
-              :placeholder="$ui('完了条件を追加…')"
-              :aria-label="$ui('完了条件を追加')"
-              :readonly="busy"
-              :aria-busy="busy"
-            />
-            <button type="submit" class="secondary" :disabled="newDoD.trim() === '' || busy"> {{ $ui('追加') }} </button>
-          </form>
-          <p v-if="dodError" class="field-error" role="alert">{{ dodError }}</p>
-        </section>
+        <TicketDoD ref="dodRef" :ctx="detailCtx" :project-key="projectKey" :seq="seq" :can-edit="canEdit" />
 
         <!-- 関連チケット（5.5「関連チケット」）。**双方向を1つのリストに混ぜる**
              ——サーバが `outgoing` と `incoming` の両方を1本で返す（9.10.1） -->
@@ -2717,17 +2488,6 @@ defineExpose({
       :with-dependencies="timelineFields"
       @close="showLinkModal = false"
       @save="saveLink"
-    />
-
-    <ConfirmDialog
-      v-if="dodToDelete"
-      :title="$ui('完了条件を削除しますか？')"
-      :message="$ui('「{value0}」を削除します。元に戻せません。', { value0: dodToDelete.body })"
-      :confirm-label="$ui('削除する')"
-      danger
-      :busy="busy"
-      @cancel="dodToDelete = null"
-      @confirm="runDeleteDoD"
     />
 
     <ConfirmDialog
@@ -3339,83 +3099,6 @@ defineExpose({
 
 .child:hover {
   background: var(--pb-hover);
-}
-
-/* ── 完了条件（5.5「完了条件（DoD）」）。手順18b ─────────────── */
-
-.dod-list {
-  list-style: none;
-}
-
-.dod-row {
-  display: flex;
-  align-items: center;
-  gap: var(--pb-space-2);
-  min-width: 0;
-  padding: var(--pb-space-1) var(--pb-space-2);
-  border-radius: var(--pb-radius);
-}
-
-.dod-row:hover {
-  background: var(--pb-hover);
-}
-
-.dod-check {
-  flex: none;
-  margin: 0;
-}
-
-/* **主役には `flex: 1 1 auto` と `min-width` を添える**（6.7）。
-   添えないと `flex: none` のチェックと `[削除]` が残って本文が先に潰れる */
-.dod-body {
-  flex: 1 1 auto;
-  min-width: 6em;
-  padding: 0;
-  border: none;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  /* **折り返す。** 完了条件は文であって識別子ではないので、省略すると読めない */
-  overflow-wrap: anywhere;
-}
-
-.dod-body.editable {
-  cursor: text;
-}
-
-.dod-body.editable:hover {
-  text-decoration: underline dotted;
-}
-
-/* 満たしたものは淡くする。**取り消し線は引かない**——条件は「消えた」のではなく
-   「満たされた」であり、後から読み返す対象として残る */
-.dod-body.satisfied {
-  color: var(--pb-text-muted);
-}
-
-.dod-input {
-  flex: 1 1 auto;
-  min-width: 6em;
-  height: 30px;
-  padding: 0 var(--pb-space-2);
-  border: 1px solid var(--pb-border);
-  border-radius: var(--pb-radius);
-  background: var(--pb-bg);
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-}
-
-.dod-add {
-  display: flex;
-  align-items: center;
-  gap: var(--pb-space-2);
-  min-width: 0;
-  margin-top: var(--pb-space-2);
-  /* 一覧の行と左端をそろえる（行は `padding` を持つ） */
-  padding: 0 var(--pb-space-2);
 }
 
 /* ── 関連チケット（5.5「関連チケット」）。手順18b ─────────────── */
