@@ -10,8 +10,8 @@ import type { ActorSelectOption } from '../components/ActorSelect.vue'
 import EmptyState from '../components/EmptyState.vue'
 import EpicFilter from '../components/EpicFilter.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
-import NewTicketModal from '../components/NewTicketModal.vue'
-import type { NewTicketDefaults } from '../components/NewTicketModal.vue'
+import BacklogNewTicket from '../components/BacklogNewTicket.vue'
+import type { BacklogContext } from '../components/backlogContext'
 import PageHeader from '../components/PageHeader.vue'
 import PlannedPeriodFilter from '../components/PlannedPeriodFilter.vue'
 import SplitPane from '../components/SplitPane.vue'
@@ -38,7 +38,6 @@ import {
   ticketTypeLabels,
 } from '../api/tickets'
 import type {
-  CreateTicketRequest,
   Ticket,
   TicketDetail,
   TicketPriority,
@@ -505,8 +504,6 @@ async function reloadEpics(): Promise<void> {
     // 選択肢が古いままになるだけで、作成そのものは成功している
   }
 }
-
-const epicSeqSet = computed(() => new Set(epics.value.map((e) => e.seq)))
 
 /**
  * **完了・棚に戻ったものを含むエピックの番号**（5.4「段に置けるもの」）。
@@ -1041,113 +1038,23 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
 }
 
 // ── 新規チケット（5.4.3）───────────────────────────────────
-
-const showNewModal = ref(false)
-const newDefaults = ref<NewTicketDefaults>({})
-/** 新規エピックとして開いているか（5.4.3「新規エピック」） */
-const newEpicMode = ref(false)
-const newFieldErrors = ref<Record<string, string>>({})
-
 /**
- * 親チケットの選択肢（5.4.3）。**いま一覧に出ているチケット**から選ぶ。
- *
- * **エピックで絞り込み中は「そのエピック配下かつ未完了」に絞る**——絞り込んで
- * 作業しているときに、視野の外のチケットを親に選べても選ぶ理由がない。
- * **エピックは入れない**——エピック欄で選ぶ（5.4.3「親チケットとエピック」）。
- * 以前は、選択中のエピック自身をここへ足していた。
+ * 作成・スプリントの操作の部品へ渡す文脈（`backlogContext.ts`）。書き込み中の印と結果の欄を共有する
  */
-const parentCandidates = computed<Ticket[]>(() => {
-  if (epicSeqs.value.length === 0) return tickets.value
-  return tickets.value.filter((t) => t.closed_at === null)
-})
+const backlogCtx: BacklogContext = {
+  busy, result, error, toApiError, loadTickets, loadVocabulary, reloadEpics,
+}
 
-/**
- * グループ化中にセクション内から作成した場合、**その軸の値を初期値に入れる**（5.4.3）。
- *
- * 状態の軸だけは初期値を持たない——ワークフローの入口はサーバが決めるため、
- * モーダルに状態の欄そのものが無い（9.3）。
- *
- * **エピックを1つだけ選んでいるときは、そのエピックがエピック欄の初期値になる**（5.4）。
- * 2つ以上のときは入れない——どちらの配下に作るのかを決められない。
- */
+const newTicket = useTemplateRef<InstanceType<typeof BacklogNewTicket>>('newTicket')
+
+/** 新規チケットを開く。セクションから開いたら、その軸の値が初期値に入る（5.4.3） */
 function openNewModal(sectionKey?: string): void {
-  const defaults: NewTicketDefaults = {}
-  if (
-    sectionKey !== undefined &&
-    group.value !== '' &&
-    sectionKey !== 'none' &&
-    sectionKey !== 'top'
-  ) {
-    if (group.value === 'parent') {
-      // エピックのセクションなら、エピック欄に入れる（親チケット欄の候補にエピックは無い。5.4.3）
-      const seq = Number(sectionKey)
-      if (epicSeqSet.value.has(seq)) defaults.epic_seq = seq
-      else defaults.parent_seq = seq
-    }
-    if (group.value === 'tag') defaults.tag_ids = [sectionKey]
-    // **スプリントの軸だけ初期値を持たない**。9.3 が `sprint_id` を
-    // 受け付けなくなったためで、所属はスプリントを開始したときに決まる。
-    // 状態の軸が初期値を持たないのと同じ形である。
-    if (group.value === 'assignee') defaults.assignee_id = sectionKey
-  }
-  if (
-    defaults.parent_seq === undefined &&
-    defaults.epic_seq === undefined &&
-    epicSeqs.value.length === 1
-  ) {
-    defaults.epic_seq = epicSeqs.value[0]
-  }
-  newEpicMode.value = false
-  newDefaults.value = defaults
-  newFieldErrors.value = {}
-  result.value = ''
-  showNewModal.value = true
+  newTicket.value?.open(sectionKey)
 }
 
-/**
- * 新規エピック（5.4.3「新規エピック」）。`エピック[…]` のパネルから開く。
- *
- * **同じモーダルを種別エピックに固定して使う。** 初期値は持たない——絞り込み中の
- * エピックを親に入れると、エピックの入れ子ができる。
- */
+/** 新規エピック（5.4.3「新規エピック」） */
 function openNewEpicModal(): void {
-  newEpicMode.value = true
-  newDefaults.value = {}
-  newFieldErrors.value = {}
-  result.value = ''
-  showNewModal.value = true
-}
-
-/**
- * 作成する。**チケット詳細へは飛ばさない。** 一覧を取り直し、結果を操作した場所に出す（6.4）。
- */
-async function createTicket(body: CreateTicketRequest): Promise<void> {
-  busy.value = true
-  newFieldErrors.value = {}
-  try {
-    const created = await ticketsApi.createTicket(projectKey.value, body)
-    showNewModal.value = false
-    // **エピックは行に出ない**ので、取り直すのは語彙のほう（5.4.3「新規エピック」）
-    if (created.type === 'epic') await reloadEpics()
-    else await loadTickets()
-    result.value = uiText("✓ {value0}-{value1}「{value2}」を作成しました", { value0: projectKey.value, value1: created.seq, value2: created.title })
-  } catch (e) {
-    const err = toApiError(e)
-    if (err.status === 422) {
-      // `field` は 2.5 の形式で必ず入る（`ErrorDetail` の required）
-      const fields: Record<string, string> = {}
-      for (const d of err.details) fields[d.field] = d.message
-      newFieldErrors.value = fields
-    }
-    // 欄に紐づかない理由は、モーダルを閉じずに伝える必要がある。
-    // 422 以外（403 など）はここで拾って画面上部へ出す。
-    if (err.status !== 422) {
-      showNewModal.value = false
-      error.value = err
-    }
-  } finally {
-    busy.value = false
-  }
+  newTicket.value?.openEpic()
 }
 
 // ── スプリントの運用（5.4「スプリントを開始・終了する」）──────
@@ -1218,7 +1125,7 @@ async function runFinishSprint(): Promise<void> {
 function onKeydown(e: KeyboardEvent): void {
   if (e.metaKey || e.ctrlKey || e.altKey) return
   // モーダルが開いている間は背後の一覧へフォーカスを移さない（9.2 のトラップ）
-  if (showNewModal.value) return
+  if (newTicket.value?.isOpen) return
   const el = e.target as HTMLElement | null
   // 入力中は横取りしない（AppShell の `[` と同じ扱い）
   if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return
@@ -1979,19 +1886,16 @@ watch(projectKey, (key) => {
       </template>
     </div>
 
-      <NewTicketModal
-        v-if="showNewModal"
+      <BacklogNewTicket
+        ref="newTicket"
+        :ctx="backlogCtx"
         :project-key="projectKey"
         :members="members"
         :tags="tags"
-        :candidates="parentCandidates"
+        :tickets="tickets"
         :epics="epics"
-        :epic-mode="newEpicMode"
-        :defaults="newDefaults"
-        :busy="busy"
-        :field-errors="newFieldErrors"
-        @close="showNewModal = false"
-        @save="createTicket"
+        :epic-seqs="epicSeqs"
+        :group="group"
       />
 
       <!-- スプリントの開始（5.4「開始のダイアログ」） -->
