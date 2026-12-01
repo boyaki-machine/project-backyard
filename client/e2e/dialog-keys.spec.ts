@@ -129,7 +129,6 @@ test.describe('チケットの削除の確認', () => {
   }
 
   test('開くと ID の欄に、Tab は外へ出ず、Esc で閉じて操作メニューへ戻る', async ({ page }) => {
-    test.fail(true, '開いた時点は配下を数えている間で ID の欄が無く、欄が出てもフォーカスが移らない（起票済み）')
     await open(page)
     const menu = pane(page).getByRole('button', { name: 'demo-620 の操作メニュー' })
     await menu.click()
@@ -146,6 +145,29 @@ test.describe('チケットの削除の確認', () => {
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     expect(await focusOnOpener(page)).toBe(true)
+  })
+
+  test('配下を数えている間は［キャンセル］に置き、数え終えて ID の欄が出たら欄へ移す', async ({ page }) => {
+    const f = await open(page)
+    const release = f.hold('GET', /\/projects\/demo\/tickets\?.*parent=620/)
+    await pane(page).getByRole('button', { name: 'demo-620 の操作メニュー' }).click()
+    await page.getByRole('menuitem', { name: /このチケットを削除/ }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByTestId('delete-counting')).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'キャンセル' })).toBeFocused()
+    release()
+    await expect(dialog.locator('input[name="confirm_ticket_id"]')).toBeFocused()
+  })
+
+  test('配下が無ければ ID の欄は出ず、［キャンセル］に置く（削除するには置かない）', async ({ page }) => {
+    await mockWorld(page, { tickets: [tk(630, '子の無い仕事')], permissions: [...EDIT_PERMS, 'ticket.delete'] })
+    await openDetail(page, 630, '子の無い仕事')
+    await pane(page).getByRole('button', { name: 'demo-630 の操作メニュー' }).click()
+    await page.getByRole('menuitem', { name: /このチケットを削除/ }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('button', { name: '削除する' })).toBeEnabled()
+    await expect(dialog.locator('input[name="confirm_ticket_id"]')).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: 'キャンセル' })).toBeFocused()
   })
 
   test('ID が合ったときだけ Enter で消す。IME の変換を確定する Enter では消さない', async ({ page }) => {
