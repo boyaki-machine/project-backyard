@@ -154,6 +154,10 @@ function choose(item: ActionItem): void {
   if (item.disabled) return
   open.value = false
   detach()
+  // **知らせる前に［⋯］へフォーカスを戻す。** 押した項目はメニューごと消えるので、
+  // 項目から開いたダイアログが「開いた要素」として覚えるのはこのボタンになり、
+  // 閉じたときにここへ戻れる（`GuiDesign.md` 9.2）
+  trigger.value?.focus()
   emit('select', item.key)
 }
 

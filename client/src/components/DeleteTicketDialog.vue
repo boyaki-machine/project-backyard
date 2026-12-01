@@ -13,7 +13,7 @@
  * 作りはプロジェクト削除（`DeleteProjectDialog`）と同じ。ID と完全に一致したときだけ押せる。
  * **サーバは ID を照合しない**——確認は画面の受け持ちである（9.5.3）。
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import Modal from './Modal.vue'
 import { onEnterCommit } from './ticketDetailContext'
@@ -44,6 +44,29 @@ const needsId = computed(() => !props.counting && props.descendants !== 0)
 const matched = computed(() => typed.value.trim() === props.fullId)
 
 const canConfirm = computed(() => !props.busy && !props.counting && (!needsId.value || matched.value))
+
+const idInput = useTemplateRef<HTMLInputElement>('idInput')
+const cancelButton = useTemplateRef<HTMLButtonElement>('cancelButton')
+
+/**
+ * フォーカスの置き場（`GuiDesign.md` 9.2）。`Modal` は本文の最初の入力へ置くが、
+ * 配下を数えている間は ID の欄がまだ無く、見出しの ✕ に落ちる。
+ * **数えている間と、ID が要らないときは［キャンセル］**——取り消せない操作の側に
+ * 既定のフォーカスを置かない。**ID の欄が出たら、その欄へ移す。**
+ *
+ * `Modal` の onMounted（子）が先に走るので、ここで置き直したものが残る。
+ */
+onMounted(async () => {
+  await nextTick()
+  if (needsId.value) idInput.value?.focus()
+  else cancelButton.value?.focus()
+})
+
+watch(needsId, async (now) => {
+  if (!now) return
+  await nextTick()
+  idInput.value?.focus()
+})
 </script>
 
 <template>
@@ -63,6 +86,7 @@ const canConfirm = computed(() => !props.busy && !props.counting && (!needsId.va
       <label v-if="needsId" class="field">
         <span class="label"> {{ $ui('確認のため、チケットの ID') }} <code>{{ fullId }}</code> {{ $ui('を入力してください') }} </span>
         <input
+          ref="idInput"
           v-model="typed"
           type="text"
           name="confirm_ticket_id"
@@ -76,7 +100,7 @@ const canConfirm = computed(() => !props.busy && !props.counting && (!needsId.va
     </div>
 
     <template #footer>
-      <button type="button" class="secondary" :disabled="busy" @click="emit('cancel')"> {{ $ui('キャンセル') }} </button>
+      <button ref="cancelButton" type="button" class="secondary" :disabled="busy" @click="emit('cancel')"> {{ $ui('キャンセル') }} </button>
       <button type="button" class="danger" :disabled="!canConfirm" @click="emit('confirm')"> {{ $ui('削除する') }} </button>
     </template>
   </Modal>
