@@ -200,8 +200,19 @@ test('通知の既読：失敗したら未読のまま残し、文言を出す',
   await expect(row.getByRole('button', { name: '未読に戻す' })).toBeVisible()
 })
 
+test('通知の既読の切り替え：遅い間に二度押しても1件しか送らない', async ({ page }) => {
+  await world(page)
+  await page.route(/\/api\/v1\/me\/notifications\/n1$/, (route) => reply(route, { ...NOTIFICATIONS[0], read_at: T0 + 1 }))
+  const f = await faults(page)
+  await page.goto('/notifications')
+  const row = page.locator('article').filter({ hasText: NOTIFICATIONS[0].title }).first()
+  await pressTwiceThenFail(page, f, 'PATCH', /\/me\/notifications\/n1$/, row.getByRole('button', { name: '既読にする' }))
+  // 失敗の後は押せる状態に戻り、もう一度で既読になる
+  await row.getByRole('button', { name: '既読にする' }).click()
+  await expect(row.getByRole('button', { name: '未読に戻す' })).toBeVisible()
+})
+
 test('通知の削除：遅い間に二度押しても1件しか送らない', async ({ page }) => {
-  test.fail(true, '削除に押している間の防ぎが無く、DELETE を2件送る（起票済み）')
   await world(page)
   await page.route(/\/api\/v1\/me\/notifications\/n1$/, (route) => route.fulfill({ status: 204 }))
   const f = await faults(page)
