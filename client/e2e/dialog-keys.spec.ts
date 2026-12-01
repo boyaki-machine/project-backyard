@@ -388,7 +388,6 @@ test.describe('主要画面のキーボード', () => {
   }
 
   test('ログイン：メール → パスワード → ログインの順に進み、第2要素へ移ると確認コードの欄にフォーカスがある', async ({ page }) => {
-    test.fail(true, '確認コードの欄が送信中で無効のうちに focus() しており、フォーカスがどこにも来ない（起票済み）')
     await page.route('**/api/v1/**', async (route) => {
       const path = new URL(route.request().url()).pathname
       if (path === '/api/v1/me') return reply(route, { error: { code: 'unauthenticated', message: 'ログインしてください' } }, 401)
