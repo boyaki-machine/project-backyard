@@ -37,12 +37,15 @@ const total = ref(0)
 const page = ref(1)
 const loading = ref(false)
 const error = ref<string | null>(null)
+/** 取得に失敗したときの取り直し方（最初から／続き）。操作の失敗では立てない——［再試行］を出すのは取得の失敗だけ（6.2） */
+const failedLoad = ref<{ reset: boolean } | null>(null)
 
 const hasMore = computed(() => items.value.length < total.value)
 
 async function load(reset: boolean) {
   loading.value = true
   error.value = null
+  failedLoad.value = null
   try {
     const next = reset ? 1 : page.value + 1
     const res = await listNotifications(filter.value, next, PER_PAGE)
@@ -51,6 +54,7 @@ async function load(reset: boolean) {
     page.value = next
   } catch (e: unknown) {
     error.value = e instanceof Error ? e.message : uiText('通知を読み込めませんでした')
+    failedLoad.value = { reset }
   } finally {
     loading.value = false
   }
@@ -170,7 +174,10 @@ async function readAll() {
     </div>
 
     <div class="list">
-      <p v-if="error" class="alert" role="alert">{{ error }}</p>
+      <p v-if="error" class="alert" role="alert">
+        {{ error }}
+        <button v-if="failedLoad" type="button" class="secondary notifications-retry" @click="load(failedLoad.reset)">{{ $ui('再試行') }}</button>
+      </p>
 
       <EmptyState v-if="!loading && items.length === 0 && !error" :title="$ui('通知はありません')" />
 
@@ -245,6 +252,10 @@ async function readAll() {
 .alert {
   margin: var(--pb-space-2) var(--pb-space-4);
   color: var(--pb-danger-text);
+}
+
+.notifications-retry {
+  margin-left: var(--pb-space-2);
 }
 
 .day-label {

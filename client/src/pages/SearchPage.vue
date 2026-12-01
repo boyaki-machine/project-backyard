@@ -341,6 +341,8 @@ const perPage = ref(200)
 const loading = ref(false)
 const loaded = ref(false)
 const error = ref<ApiError | null>(null)
+/** 一覧の取得に失敗したか。行の操作の失敗では立てない——［再試行］を出すのは取得の失敗だけ（6.2） */
+const loadFailed = ref(false)
 const result = ref('')
 const busy = ref(false)
 
@@ -378,6 +380,7 @@ async function loadTickets(): Promise<void> {
   const mine = ++fetchSeq
   loading.value = true
   error.value = null
+  loadFailed.value = false
   try {
     const res = await ticketsApi.listTickets(projectKey.value, {
       // **棚に戻ったものも常に含める**（5.13）
@@ -406,6 +409,7 @@ async function loadTickets(): Promise<void> {
   } catch (e) {
     if (mine !== fetchSeq) return
     error.value = toApiError(e)
+    loadFailed.value = true
     // 古い一覧を新しい条件の結果として見せない（6.2）
     tickets.value = []
     total.value = 0
@@ -835,7 +839,10 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
         </div>
 
         <p v-if="result" class="search-result">{{ result }}</p>
-        <p v-if="error" class="search-error" role="alert">✕ {{ errorMessage }}</p>
+        <p v-if="error" class="search-error" role="alert">
+          ✕ {{ errorMessage }}
+          <button v-if="loadFailed" type="button" class="secondary search-retry" @click="loadTickets">{{ $ui('再試行') }}</button>
+        </p>
 
         <p v-if="loading && !loaded" class="search-muted" aria-busy="true">{{ $ui('読み込み中…') }}</p>
         <template v-else-if="!error">
@@ -1168,6 +1175,10 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
 .search-error {
   margin: 0 0 var(--pb-space-3);
   color: var(--pb-danger-text);
+}
+
+.search-retry {
+  margin-left: var(--pb-space-2);
 }
 
 .search-empty,

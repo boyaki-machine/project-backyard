@@ -339,7 +339,10 @@ function asApiError(e: unknown): ApiError {
 
     <template v-else>
     <p v-if="loading" class="muted">{{ $ui('読み込み中…') }}</p>
-    <p v-else-if="loadError" class="error" role="alert">{{ loadError.message }}</p>
+    <p v-else-if="loadError" class="error" role="alert">
+      {{ loadError.message }}
+      <button type="button" class="secondary app-settings-retry" @click="load">{{ $ui('再試行') }}</button>
+    </p>
 
     <template v-else>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
@@ -517,6 +520,9 @@ function asApiError(e: unknown): ApiError {
 }
 .error {
   color: var(--pb-danger-text);
+}
+.app-settings-retry {
+  margin-left: var(--pb-space-2);
 }
 .group {
   margin-top: var(--pb-space-6);

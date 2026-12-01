@@ -684,7 +684,10 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
       <nav class="docs-tree-pane" :aria-label="$ui('文書ツリー')">
         <div class="docs-tree-scroll">
           <p v-if="treeLoading" class="docs-tree-note">{{ $ui('読み込み中…') }}</p>
-          <p v-else-if="treeError" class="docs-tree-note docs-tree-error">✕ {{ treeError }}</p>
+          <p v-else-if="treeError" class="docs-tree-note docs-tree-error" role="alert">
+            ✕ {{ treeError }}
+            <button type="button" class="secondary docs-retry" @click="loadTree">{{ $ui('再試行') }}</button>
+          </p>
           <DocTree
             v-else-if="tree.length > 0"
             :items="tree"
@@ -787,7 +790,11 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
         <template #primary>
           <section class="docs-preview" :aria-label="$ui('本文')">
             <p v-if="docLoading" class="docs-note">{{ $ui('読み込み中…') }}</p>
-            <p v-else-if="docError" class="docs-note docs-tree-error">✕ {{ docError }}</p>
+            <p v-else-if="docError" class="docs-note docs-tree-error" role="alert">
+              ✕ {{ docError }}
+              <!-- 取り直すのは本文の読み込みの失敗だけ。削除・最新の取り直しの失敗では本文が残っている（6.2） -->
+              <button v-if="doc === null" type="button" class="secondary docs-retry" @click="loadDoc(currentPath)">{{ $ui('再試行') }}</button>
+            </p>
 
             <!-- 文書が1件も無いとき（5.10「空状態」）。**`doc.edit` を持たない人には
                  一言だけを出し、ボタンを置かない**（設計原則4） -->
@@ -976,6 +983,11 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
 
 .docs-tree-error {
   color: var(--pb-danger-text);
+}
+
+.docs-retry {
+  display: block;
+  margin-top: var(--pb-space-2);
 }
 
 .docs-tree-foot {
