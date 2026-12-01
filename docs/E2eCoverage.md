@@ -19,7 +19,7 @@
 | 対象 | 数 | 数え方 |
 |---|---|---|
 | ルート | 29 | `routes.ts` の `path:` の数。うち1件はプラグインのビューで、登録表（`plugins/registry.ts`）から作る。いまは `timeline` の1つ |
-| spec（PC） | 83 | `ls client/e2e/*.spec.ts` |
+| spec（PC） | 85 | `ls client/e2e/*.spec.ts` |
 | spec（モバイル） | 13 | `ls client/e2e/mobile/*.spec.ts` |
 
 ## 表
@@ -28,45 +28,45 @@
 
 | ルート | 正常 | 準正常 | 異常 | 境界 | 文字 | 操作 | 遷移 | 権限 | 保持 | a11y |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `/` | —（`/projects` へ送るだけ） | — | — | — | — | — | 予定 | — | — | — |
-| `/login` | auth-flows、m/settings | auth-flows | 予定 | auth-flows | auth-flows | 予定 | auth-flows | —（公開の頁） | —（保つ状態が無い） | 予定 |
-| `/projects` | projects-archived、m/home | 予定 | 予定 | 予定 | 予定 | projects-archived | m/home | system-roles | 予定 | 予定 |
-| `/notifications` | notifications、m/home | notifications | 予定 | notifications | 予定 | notifications | notifications | —（本人の通知だけを出す） | 予定 | 予定 |
+| `/` | —（`/projects` へ送るだけ） | — | — | — | — | — | route-guards | — | — | — |
+| `/login` | auth-flows、m/settings | auth-flows | 予定 | auth-flows | auth-flows | 予定 | auth-flows、deep-link-login、route-guards | —（公開の頁） | —（保つ状態が無い） | 予定 |
+| `/projects` | projects-archived、m/home | 予定 | 予定 | 予定 | 予定 | projects-archived | m/home | system-roles | route-guards（?new=1）。アーカイブ済みを出すチェックは保たない | 予定 |
+| `/notifications` | notifications、m/home | notifications | 予定 | notifications | 予定 | notifications | notifications | —（本人の通知だけを出す） | route-guards | 予定 |
 | `/more` | m/shell、m/admin | —（項目を並べるだけ） | —（API を呼ばない） | — | — | m/home-screen | view-mode、m/shell | m/shell | m/home-screen | —（モバイル専用。キーボードで使わない） |
-| `/403` | project-roles、project-members | —（静的な案内） | — | — | — | — | backlog-query-navigation | —（公開の頁） | — | — |
-| `/404` | system-roles | —（静的な案内） | — | — | — | — | backlog-query-navigation | —（公開の頁） | — | — |
-| `/:pathMatch(.*)*` | —（`/404` と同じ頁） | — | — | — | — | — | 予定 | — | — | — |
+| `/403` | project-roles、project-members | —（静的な案内） | — | — | — | — | backlog-query-navigation、route-guards | —（公開の頁） | — | — |
+| `/404` | system-roles | —（静的な案内） | — | — | — | — | backlog-query-navigation、route-guards、deep-link-login | —（公開の頁） | — | — |
+| `/:pathMatch(.*)*` | —（`/404` と同じ頁） | — | — | — | — | — | route-guards | — | — | — |
 
 ### プロジェクトの画面
 
 | ルート | 正常 | 準正常 | 異常 | 境界 | 文字 | 操作 | 遷移 | 権限 | 保持 | a11y |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `/p/:key` | dashboard-onstage、dashboard-trends、m/home | dashboard-onstage、dashboard-trends | dashboard-onstage、dashboard-trends | dashboard-trends | 予定 | dashboard-trends | dashboard-onstage、m/home | 予定 | 予定 | dashboard-trends |
+| `/p/:key` | dashboard-onstage、dashboard-trends、m/home | dashboard-onstage、dashboard-trends | dashboard-onstage、dashboard-trends | dashboard-trends | 予定 | dashboard-trends | dashboard-onstage、m/home | 予定 | —（保つ状態を持たない） | dashboard-trends |
 | `/p/:key/backlog` | backlog-server、backlog-create-sprint、m/backlog | backlog-create-sprint、backlog-drag-bounds | backlog-query-navigation | backlog-drag-bounds | 予定 | backlog-drag-bounds、backlog-stage-actions、m/backlog | backlog-query-navigation | backlog-create-sprint、backlog-stage-actions、m/backlog | backlog-query-navigation、backlog-server | backlog-query-navigation |
-| `/p/:key/tickets` | —（バックログへ送るだけ） | — | — | — | — | — | 予定 | — | — | — |
-| `/p/:key/tickets/:seq` | ticket-detail-server、ticket-detail-sections、m/ticket-detail | ticket-detail-sections | ticket-detail-sections、ticket-detail-navigation | ticket-detail-sections、ticket-detail-server | 予定 | description-autosave、editor-keys、ticket-delete-subtree | ticket-detail-navigation | ticket-detail-sections、m/ticket-detail | ticket-detail-navigation | ticket-detail-navigation |
-| `/p/:key/search` | search-tree、filters-two-rows、m/home | 予定 | 予定 | 予定 | 予定 | search-tree | search-detail-links、m/home | 予定 | search-tree | 予定 |
-| `/p/:key/gantt` | gantt、gantt-edit、agent-planning、m/gantt | gantt-edit、link-lag | 予定 | gantt、link-lag | 予定 | gantt-edit、gantt-excel、focus-mode | gantt、m/gantt | gantt-edit、m/gantt | gantt | gantt-edit |
+| `/p/:key/tickets` | —（バックログへ送るだけ） | — | — | — | — | — | route-guards | — | — | — |
+| `/p/:key/tickets/:seq` | ticket-detail-server、ticket-detail-sections、m/ticket-detail | ticket-detail-sections | ticket-detail-sections、ticket-detail-navigation | ticket-detail-sections、ticket-detail-server | 予定 | description-autosave、editor-keys、ticket-delete-subtree | ticket-detail-navigation、deep-link-login、route-guards | ticket-detail-sections、m/ticket-detail | ticket-detail-navigation | ticket-detail-navigation |
+| `/p/:key/search` | search-tree、filters-two-rows、m/home | 予定 | 予定 | 予定 | 予定 | search-tree | search-detail-links、m/home、route-guards | 予定 | search-tree | 予定 |
+| `/p/:key/gantt` | gantt、gantt-edit、agent-planning、m/gantt | gantt-edit、link-lag | 予定 | gantt、link-lag | 予定 | gantt-edit、gantt-excel、focus-mode | gantt、m/gantt、route-guards | gantt-edit、m/gantt | gantt | gantt-edit |
 | `/p/:key/timeline` | timeline-page、timeline-server、m/timeline | timeline-menu-nav、timeline-deps-ripple | timeline-menu-nav、timeline-deps-ripple | timeline-time-bounds | 予定 | timeline-page、timeline-deps-ripple | timeline-menu-nav | timeline-menu-nav、timeline-deps-ripple | timeline-time-bounds | timeline-deps-ripple |
-| `/p/:key/insights` | agent-usage、m/settings | agent-usage | agent-usage | agent-usage | 予定 | 予定／m/settings | 予定 | m/settings | —（期間を保たない） | 予定 |
-| `/p/:key/docs` | doc-classification、m/docs | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | doc-classification、m/docs | 予定 | 予定 |
-| `/p/:key/docs/:path` | 予定／m/docs | 予定／m/docs | 予定 | 予定 | 予定 | 予定 | 予定 | doc-classification、m/docs | 予定 | 予定 |
-| `/p/:key/settings` | project-settings-views、project-role-table、m/project-settings | project-settings-views、project-members | 予定 | 予定 | 予定 | project-delete、project-role-table | 予定 | project-members、project-roles、project-role-table、project-delete | 予定／m/project-settings | 予定 |
-| `/p/:key/settings/agents` | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | —（保つ状態が無い） | 予定 |
-| `/p/:key/board` | —（未実装のプレースホルダ。文言は user-guidance と i18n-pages が見る） | — | — | — | — | — | — | — | — | — |
-| `/p/:key/history` | —（未実装のプレースホルダ。文言は i18n-pages が見る） | — | — | — | — | — | — | — | — | — |
+| `/p/:key/insights` | agent-usage、m/settings | agent-usage | agent-usage | agent-usage | 予定 | 予定／m/settings | route-guards | m/settings | —（期間を保たない） | 予定 |
+| `/p/:key/docs` | doc-classification、m/docs | 予定 | 予定 | 予定 | 予定 | 予定 | route-guards | doc-classification、m/docs | 予定 | 予定 |
+| `/p/:key/docs/:path` | 予定／m/docs | 予定／m/docs | 予定 | 予定 | 予定 | 予定 | deep-link-login | doc-classification、m/docs | 予定 | 予定 |
+| `/p/:key/settings` | project-settings-views、project-role-table、m/project-settings | project-settings-views、project-members | 予定 | 予定 | 予定 | project-delete、project-role-table | deep-link-login、route-guards | project-members、project-roles、project-role-table、project-delete | m/project-settings（PC はタブを保たない） | 予定 |
+| `/p/:key/settings/agents` | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | route-guards | 予定 | —（保つ状態が無い） | 予定 |
+| `/p/:key/board` | —（未実装のプレースホルダ。文言は user-guidance と i18n-pages が見る） | — | — | — | — | — | —（未実装のプレースホルダ） | — | — | — |
+| `/p/:key/history` | —（未実装のプレースホルダ。文言は i18n-pages が見る） | — | — | — | — | — | —（未実装のプレースホルダ） | — | — | — |
 
 ### 管理と自分の設定
 
 | ルート | 正常 | 準正常 | 異常 | 境界 | 文字 | 操作 | 遷移 | 権限 | 保持 | a11y |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `/admin/users` | avatar、system-roles、agent-controls、m/admin | 予定 | 予定 | 予定 | 予定 | 予定 | m/admin | system-roles、m/admin | —（絞り込みを保たない） | 予定 |
-| `/admin/users/:id` | system-roles、m/admin | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | system-roles | — | 予定 |
-| `/admin/settings` | work-sweep、delegation-feature-toggle、m/admin | server-error-message | 予定 | 予定 | 予定 | work-sweep | 予定 | system-roles、m/admin | —（タブを保たない） | 予定 |
-| `/admin/audit` | audit-page、m/admin | 予定 | 予定 | 予定 | 予定 | audit-page | 予定 | m/admin | —（絞り込みを保たない） | 予定 |
-| `/me` | avatar、i18n-menu、m/settings | auth-flows | 予定 | 予定 | 予定 | avatar、view-mode | 予定 | —（本人だけの頁） | view-mode、m/settings | 予定 |
-| `/me/tokens` | 予定 | 予定 | 予定 | 予定 | 予定 | 予定／m/settings | 予定 | —（本人だけの頁） | — | 予定 |
-| `/me/agents` | agent-controls、agent-evaluate-grant、agent-planning、m/agents | agent-connect-guidance、agent-wait-platform | 予定 | 予定 | 予定 | agent-bridge-platform、m/agents | 予定 | —（本人だけの頁） | — | 予定 |
+| `/admin/users` | avatar、system-roles、agent-controls、m/admin | 予定 | 予定 | 予定 | 予定 | 予定 | m/admin、route-guards | system-roles、m/admin | —（絞り込みを保たない） | 予定 |
+| `/admin/users/:id` | system-roles、m/admin | 予定 | 予定 | 予定 | 予定 | 予定 | system-roles（一覧から開く・直に開く） | system-roles | — | 予定 |
+| `/admin/settings` | work-sweep、delegation-feature-toggle、m/admin | server-error-message | 予定 | 予定 | 予定 | work-sweep | route-guards | system-roles、m/admin | —（タブを保たない） | 予定 |
+| `/admin/audit` | audit-page、m/admin | 予定 | 予定 | 予定 | 予定 | audit-page | route-guards | m/admin | —（絞り込みを保たない） | 予定 |
+| `/me` | avatar、i18n-menu、m/settings | auth-flows | 予定 | 予定 | 予定 | avatar、view-mode | auth-flows、route-guards | —（本人だけの頁） | view-mode、m/settings | 予定 |
+| `/me/tokens` | 予定 | 予定 | 予定 | 予定 | 予定 | 予定／m/settings | route-guards | —（本人だけの頁） | — | 予定 |
+| `/me/agents` | agent-controls、agent-evaluate-grant、agent-planning、m/agents | agent-connect-guidance、agent-wait-platform | 予定 | 予定 | 予定 | agent-bridge-platform、m/agents | route-guards | —（本人だけの頁） | — | 予定 |
 
 ### 画面をまたぐもの
 
