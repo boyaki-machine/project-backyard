@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 import { hasPassword, login, submitLogin } from './fixtures/session'
-import { api } from './fixtures/api'
+import { api, retryOn429 } from './fixtures/api'
 
 /**
  * ログイン・ログアウト・パスワード変更の強制・第2要素・セッション切れ（PC、実サーバ）。
@@ -269,10 +269,10 @@ test.describe('第2要素（TOTP）', () => {
     // 本人として登録する。**ログインの回数を節約するため、API で1回だけ入る**
     const ctx = await browser.newContext()
     const req: APIRequestContext = ctx.request
-    const res = await req.post('/api/v1/auth/login', { data: { email: user.email, password: user.password } })
+    const res = await retryOn429(() => req.post('/api/v1/auth/login', { data: { email: user.email, password: user.password } }))
     expect(res.status()).toBe(200)
     const h = { 'X-PB-CSRF': (await ctx.cookies()).find((c) => c.name === 'pb_csrf')!.value }
-    const reg = await req.post('/api/v1/me/mfa/totp', { headers: h, data: { name: 'e2e' } })
+    const reg = await retryOn429(() => req.post('/api/v1/me/mfa/totp', { headers: h, data: { name: 'e2e' } }))
     expect(reg.status()).toBe(201)
     const body = (await reg.json()) as { id: string; secret: string }
     secret = body.secret
