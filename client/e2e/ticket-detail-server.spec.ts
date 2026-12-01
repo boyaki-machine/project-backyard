@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 import { hasPassword, login } from './fixtures/session'
 import { jp, LIMITS } from './fixtures/ticket-detail-world'
@@ -33,7 +33,7 @@ async function teardown({ page, key, headers }: Ctx): Promise<void> {
   expect(removed.status(), await removed.text()).toBe(204)
 }
 
-async function ticket(req: APIRequestContext, c: Ctx, title: string, extra: Record<string, unknown> = {}): Promise<number> {
+async function ticket(req: ReturnType<typeof api>, c: Ctx, title: string, extra: Record<string, unknown> = {}): Promise<number> {
   const r = await req.post(`/api/v1/projects/${c.key}/tickets`, { headers: c.headers, data: { type: 'task', title, ...extra } })
   expect(r.status(), await r.text()).toBe(201)
   return (await r.json()).seq as number
@@ -46,7 +46,7 @@ const section = (page: Page, heading: string) =>
 test('サーバの上限：題名・参照の URL・ラベル・メモ・ずらしは上限ちょうどを受け、上限＋1を 422 で弾く', async ({ page }) => {
   const c = await setup(page)
   try {
-    const req = page.request
+    const req = api(page)
     // 題名の上限は画面の maxlength と同じ値（ApiDesign.md 9.3）
     const ok = await ticket(req, c, jp(200))
     const over = await req.post(`/api/v1/projects/${c.key}/tickets`, { headers: c.headers, data: { type: 'task', title: jp(201) } })
@@ -93,8 +93,8 @@ test('サーバの上限：題名・参照の URL・ラベル・メモ・ずら�
 test('画面から：完了条件・参考リンク・関連・ずらしを足し、再読み込みしても残る。重複の 409 はモーダルの中に本物の文言で出る', async ({ page }) => {
   const c = await setup(page)
   try {
-    const me = await ticket(page.request, c, '実サーバで詳細を確かめる')
-    const other = await ticket(page.request, c, '関連の相手になる仕事')
+    const me = await ticket(api(page), c, '実サーバで詳細を確かめる')
+    const other = await ticket(api(page), c, '関連の相手になる仕事')
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(`/p/${c.key}/tickets/${me}`)
     await expect(pane(page).locator('.title-view')).toHaveText('実サーバで詳細を確かめる')
@@ -148,7 +148,7 @@ test('画面から：完了条件・参考リンク・関連・ずらしを足�
 test('画面から：裏で題名が変わったあとに予定を直すと、本物の 409 を欄の下に出して入力を残す', async ({ page }) => {
   const c = await setup(page)
   try {
-    const me = await ticket(page.request, c, '版の競合を確かめる')
+    const me = await ticket(api(page), c, '版の競合を確かめる')
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(`/p/${c.key}/tickets/${me}`)
     await expect(pane(page).locator('.title-view')).toHaveText('版の競合を確かめる')

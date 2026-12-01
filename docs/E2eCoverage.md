@@ -19,7 +19,7 @@
 | 対象 | 数 | 数え方 |
 |---|---|---|
 | ルート | 29 | `routes.ts` の `path:` の数。うち1件はプラグインのビューで、登録表（`plugins/registry.ts`）から作る。いまは `timeline` の1つ |
-| spec（PC） | 87 | `ls client/e2e/*.spec.ts` |
+| spec（PC） | 91 | `ls client/e2e/*.spec.ts` |
 | spec（モバイル） | 13 | `ls client/e2e/mobile/*.spec.ts` |
 
 ## 表
@@ -52,7 +52,7 @@
 | `/p/:key/docs` | doc-classification、docs-flows、m/docs | docs-flows | 予定 | docs-flows | docs-flows | docs-flows | route-guards | doc-classification、docs-flows、m/docs | docs-flows | 予定 |
 | `/p/:key/docs/:path` | docs-flows、m/docs | docs-flows、m/docs | 予定 | docs-flows | docs-flows | docs-flows | deep-link-login、docs-flows | doc-classification、docs-flows、m/docs | —（書きかけを保たない。設計で決める） | 予定 |
 | `/p/:key/settings` | project-settings-views、project-role-table、m/project-settings | project-settings-views、project-members | 予定 | 予定 | 予定 | project-delete、project-role-table | deep-link-login、route-guards | project-members、project-roles、project-role-table、project-delete | m/project-settings（PC はタブを保たない） | 予定 |
-| `/p/:key/settings/agents` | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | route-guards | 予定 | —（保つ状態が無い） | 予定 |
+| `/p/:key/settings/agents` | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | route-guards | agents-setup、route-guards | —（保つ状態が無い） | 予定 |
 | `/p/:key/board` | —（未実装のプレースホルダ。文言は user-guidance と i18n-pages が見る） | — | — | — | — | — | —（未実装のプレースホルダ） | — | — | — |
 | `/p/:key/history` | —（未実装のプレースホルダ。文言は i18n-pages が見る） | — | — | — | — | — | —（未実装のプレースホルダ） | — | — | — |
 
@@ -60,13 +60,13 @@
 
 | ルート | 正常 | 準正常 | 異常 | 境界 | 文字 | 操作 | 遷移 | 権限 | 保持 | a11y |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `/admin/users` | avatar、system-roles、agent-controls、m/admin | 予定 | 予定 | 予定 | 予定 | 予定 | m/admin、route-guards | system-roles、m/admin | —（絞り込みを保たない） | 予定 |
-| `/admin/users/:id` | system-roles、m/admin | 予定 | 予定 | 予定 | 予定 | 予定 | system-roles（一覧から開く・直に開く） | system-roles | — | 予定 |
-| `/admin/settings` | work-sweep、delegation-feature-toggle、m/admin | server-error-message | 予定 | 予定 | 予定 | work-sweep | route-guards | system-roles、m/admin | —（タブを保たない） | 予定 |
+| `/admin/users` | avatar、system-roles、agent-controls、admin-users、m/admin | admin-users | 予定 | admin-users | admin-users | admin-users | m/admin、route-guards | system-roles、m/admin | —（絞り込みを保たない） | 予定 |
+| `/admin/users/:id` | system-roles、m/admin | admin-users（自分自身の無効化・削除の拒否） | 予定 | 予定 | admin-users | 予定 | system-roles（一覧から開く・直に開く） | system-roles | — | 予定 |
+| `/admin/settings` | work-sweep、delegation-feature-toggle、m/admin | server-error-message、me-and-settings | 予定 | me-and-settings（値域の外・空・知らないキー） | 予定 | work-sweep、me-and-settings | route-guards | system-roles、m/admin | —（タブを保たない） | 予定 |
 | `/admin/audit` | audit-page、m/admin | 予定 | 予定 | 予定 | 予定 | audit-page | route-guards | m/admin | —（絞り込みを保たない） | 予定 |
-| `/me` | avatar、i18n-menu、m/settings | auth-flows | 予定 | 予定 | 予定 | avatar、view-mode | auth-flows、route-guards | —（本人だけの頁） | view-mode、m/settings | 予定 |
-| `/me/tokens` | 予定 | 予定 | 予定 | 予定 | 予定 | 予定／m/settings | route-guards | —（本人だけの頁） | — | 予定 |
-| `/me/agents` | agent-controls、agent-evaluate-grant、agent-planning、m/agents | agent-connect-guidance、agent-wait-platform | 予定 | 予定 | 予定 | agent-bridge-platform、m/agents | route-guards | —（本人だけの頁） | — | 予定 |
+| `/me` | avatar、i18n-menu、m/settings | auth-flows | 予定 | me-and-settings | me-and-settings | avatar、view-mode | auth-flows、route-guards | —（本人だけの頁） | view-mode、m/settings | 予定 |
+| `/me/tokens` | me-tokens | me-tokens | 予定 | me-tokens | 予定 | me-tokens、m/settings | route-guards | —（本人だけの頁） | — | 予定 |
+| `/me/agents` | agent-controls、agent-evaluate-grant、agent-planning、agents-setup、m/agents | agent-connect-guidance、agent-wait-platform | 予定 | agents-setup | 予定 | agent-bridge-platform、agents-setup、m/agents | route-guards | —（本人だけの頁） | — | 予定 |
 
 ### 画面をまたぐもの
 
