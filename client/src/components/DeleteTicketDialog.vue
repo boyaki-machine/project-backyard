@@ -16,6 +16,7 @@
 import { computed, ref } from 'vue'
 
 import Modal from './Modal.vue'
+import { onEnterCommit } from './ticketDetailContext'
 
 const props = withDefaults(
   defineProps<{
@@ -69,7 +70,7 @@ const canConfirm = computed(() => !props.busy && !props.counting && (!needsId.va
           autocapitalize="off"
           spellcheck="false"
           :disabled="busy"
-          @keydown.enter="canConfirm && emit('confirm')"
+          @keydown.enter="onEnterCommit($event, () => canConfirm && emit('confirm'))"
         />
       </label>
     </div>

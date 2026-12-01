@@ -17,6 +17,7 @@ import type { LinkChoice, TicketLink } from '../api/links'
 import type { Ticket } from '../api/tickets'
 import { ticketTypeIcons, ticketTypeLabels } from '../api/tickets'
 import { statusLabel } from '../lib/catalogLabels'
+import { onEnterCommit } from './ticketDetailContext'
 import type { TicketDetailContext } from './ticketDetailContext'
 
 const props = defineProps<{
@@ -274,7 +275,7 @@ watch(linkError, (now) => {
               step="1"
               :disabled="busy"
               :aria-label="$ui('ずらし（日）')"
-              @keydown.enter.prevent="saveLag(l)"
+              @keydown.enter="onEnterCommit($event, () => saveLag(l))"
               @keydown.esc.prevent="cancelLag"
             />
             {{ $ui('日') }}
@@ -287,7 +288,7 @@ watch(linkError, (now) => {
             placeholder="0:00:00"
             :disabled="busy"
             :aria-label="$ui('ずらし（時:分:秒）')"
-            @keydown.enter.prevent="saveLag(l)"
+            @keydown.enter="onEnterCommit($event, () => saveLag(l))"
             @keydown.esc.prevent="cancelLag"
           />
           <button type="button" class="ref-action" :disabled="busy" @click="saveLag(l)">{{ $ui('保存') }}</button>

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 
-import { mockBacklogWorld, openBacklog, row, SPRINT_PERMS } from './fixtures/backlog-world'
+import { mockBacklogWorld, openBacklog, row, rowOf, SPRINT_PERMS } from './fixtures/backlog-world'
 import { faults } from './fixtures/faults'
 import { EDIT_PERMS, mockWorld, openDetail, pane, tk } from './fixtures/ticket-detail-world'
 import { mockSession } from './mobile/fixtures'
@@ -149,7 +149,6 @@ test.describe('チケットの削除の確認', () => {
   })
 
   test('ID が合ったときだけ Enter で消す。IME の変換を確定する Enter では消さない', async ({ page }) => {
-    test.fail(true, 'ID の欄の @keydown.enter が変換中かを見ず、IME の確定の Enter で消す（起票済み）')
     const f = await open(page)
     await pane(page).getByRole('button', { name: 'demo-620 の操作メニュー' }).click()
     await page.getByRole('menuitem', { name: /このチケットを削除/ }).click()
@@ -271,7 +270,6 @@ test.describe('アクセストークンの発行', () => {
 // ── パスキーの登録 ─────────────────────────────────────────────
 
 test('パスキーの名前：英字の後に IME で変換して確定する Enter で、登録を始めない', async ({ page }) => {
-  test.fail(true, '名前の欄の @keydown.enter が変換中かを見ず、確定の Enter で登録を始める（起票済み）')
   await mockSession(page)
   await page.route('**/api/v1/me/passkeys', (route) => reply(route, { items: [] }))
   await page.route('**/api/v1/me/mfa', (route) => reply(route, { totp: [], recovery_codes: null }))
@@ -285,6 +283,25 @@ test('パスキーの名前：英字の後に IME で変換して確定する En
   await imeEnter(page, 'しごと', '仕事')
   await page.waitForTimeout(300)
   expect(f.count('POST', /\/me\/passkeys\/options$/), 'IME の確定の Enter で登録を始めた').toBe(0)
+})
+
+// ── 担当の絞り込み ─────────────────────────────────────────────
+
+test('担当の絞り込み：候補が1人に絞れていても、IME の変換を確定する Enter では選ばず、続く Enter で選ぶ', async ({ page }) => {
+  const w = await mockBacklogWorld(page, { items: [row(1, 'いちの仕事')] })
+  await openBacklog(page)
+  await rowOf(page, 'いちの仕事').getByTitle('担当を変える').click()
+  const search = page.getByRole('textbox', { name: '担当を名前で絞り込む' })
+  await expect(search).toBeFocused()
+  // 「検」で候補は1人（検証 八郎）に絞れている。続けて「証」を変換して確定する
+  await page.keyboard.insertText('検')
+  await imeEnter(page, 'しょう', '証')
+  await page.waitForTimeout(300)
+  const patches = () => w.sent.filter((s) => s.method === 'PATCH' && /\/tickets\/1$/.test(s.path)).length
+  expect(patches(), 'IME の確定の Enter で担当を選んだ').toBe(0)
+  await expect(search).toHaveValue('検証')
+  await search.press('Enter')
+  await expect.poll(patches).toBe(1)
 })
 
 // ── 自前のダイアログ：予定期間 ─────────────────────────────────
