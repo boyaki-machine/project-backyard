@@ -19,7 +19,7 @@
 | 対象 | 数 | 数え方 |
 |---|---|---|
 | ルート | 29 | `routes.ts` の `path:` の数。うち1件はプラグインのビューで、登録表（`plugins/registry.ts`）から作る。いまは `timeline` の1つ |
-| spec（PC） | 82 | `ls client/e2e/*.spec.ts` |
+| spec（PC） | 83 | `ls client/e2e/*.spec.ts` |
 | spec（モバイル） | 13 | `ls client/e2e/mobile/*.spec.ts` |
 
 ## 表
@@ -29,7 +29,7 @@
 | ルート | 正常 | 準正常 | 異常 | 境界 | 文字 | 操作 | 遷移 | 権限 | 保持 | a11y |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `/` | —（`/projects` へ送るだけ） | — | — | — | — | — | 予定 | — | — | — |
-| `/login` | 予定／m/settings（並びとパスキーの開始） | 予定 | 予定 | —（入力の上限は API の結合テストで見る） | 予定 | 予定 | 予定 | —（公開の頁） | —（保つ状態が無い） | 予定 |
+| `/login` | auth-flows、m/settings | auth-flows | 予定 | auth-flows | auth-flows | 予定 | auth-flows | —（公開の頁） | —（保つ状態が無い） | 予定 |
 | `/projects` | projects-archived、m/home | 予定 | 予定 | 予定 | 予定 | projects-archived | m/home | system-roles | 予定 | 予定 |
 | `/notifications` | notifications、m/home | notifications | 予定 | notifications | 予定 | notifications | notifications | —（本人の通知だけを出す） | 予定 | 予定 |
 | `/more` | m/shell、m/admin | —（項目を並べるだけ） | —（API を呼ばない） | — | — | m/home-screen | view-mode、m/shell | m/shell | m/home-screen | —（モバイル専用。キーボードで使わない） |
@@ -64,7 +64,7 @@
 | `/admin/users/:id` | system-roles、m/admin | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | system-roles | — | 予定 |
 | `/admin/settings` | work-sweep、delegation-feature-toggle、m/admin | server-error-message | 予定 | 予定 | 予定 | work-sweep | 予定 | system-roles、m/admin | —（タブを保たない） | 予定 |
 | `/admin/audit` | audit-page、m/admin | 予定 | 予定 | 予定 | 予定 | audit-page | 予定 | m/admin | —（絞り込みを保たない） | 予定 |
-| `/me` | avatar、i18n-menu、m/settings | 予定 | 予定 | 予定 | 予定 | avatar、view-mode | 予定 | —（本人だけの頁） | view-mode、m/settings | 予定 |
+| `/me` | avatar、i18n-menu、m/settings | auth-flows | 予定 | 予定 | 予定 | avatar、view-mode | 予定 | —（本人だけの頁） | view-mode、m/settings | 予定 |
 | `/me/tokens` | 予定 | 予定 | 予定 | 予定 | 予定 | 予定／m/settings | 予定 | —（本人だけの頁） | — | 予定 |
 | `/me/agents` | agent-controls、agent-evaluate-grant、agent-planning、m/agents | agent-connect-guidance、agent-wait-platform | 予定 | 予定 | 予定 | agent-bridge-platform、m/agents | 予定 | —（本人だけの頁） | — | 予定 |
 
@@ -74,8 +74,8 @@
 
 | 観点 | 何を見るか | spec |
 |---|---|---|
-| 異常（セッション切れ） | 操作中に 401 を受けたらログインへ送り、ログイン後に元の頁へ戻る | 予定 |
-| 正常（ログアウト） | ログアウトの後、戻るで前の頁の中身が出ない | 予定 |
+| 異常（セッション切れ） | 操作中に 401 を受けたらログインへ送り、ログイン後に元の頁へ戻る | auth-flows |
+| 正常（ログアウト） | ログアウトの後、戻るで前の頁の中身が出ない | auth-flows |
 | 異常（前のログインの応答） | ログインし直した後に、前のログインの定期取得の応答を捨てる | polling-races |
 | 文字（英語表示） | 実装済みの全画面が英語の設定で英語になる | i18n-pages、i18n-menu、server-error-message |
 | 操作（集中モード） | メニューを畳む・全画面との行き来 | focus-mode |

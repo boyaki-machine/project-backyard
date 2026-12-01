@@ -70,10 +70,32 @@ export async function login(page: Page, account: Account = 'admin'): Promise<voi
   }
 
   await page.goto('/login')
-  await page.locator('input[name="email"]').fill(email)
-  await page.locator('input[name="password"]').fill(password)
-  await page.locator('button[type="submit"]').click()
+  expect(await submitLogin(page, email, password)).toBe(200)
   await expect(page).toHaveURL(/\/projects$/)
   mkdirSync(stateDir, { recursive: true })
   writeFileSync(file, JSON.stringify(await page.context().cookies()))
+}
+
+/**
+ * ログイン画面のフォームを送る。**429 なら `Retry-After` だけ待って押し直す。**
+ * 戻り値は `POST /auth/login` の状態コード（画面が送らなかったら null）。
+ *
+ * ログインは IP あたり 10回/分（`ApiDesign.md` 2.9）で、全件の実行では全 spec が分け合う。
+ * ログイン画面そのものを試す spec（`auth-flows`）が枠を使うと、ここで 429 を受けることがある。
+ */
+export async function submitLogin(page: Page, email: string, password: string): Promise<number | null> {
+  await page.locator('input[name="email"]').fill(email)
+  await page.locator('input[name="password"]').fill(password)
+  for (let i = 0; i < 4; i++) {
+    const sent = page
+      .waitForResponse((r) => r.url().endsWith('/api/v1/auth/login') && r.request().method() === 'POST', { timeout: 5_000 })
+      .catch(() => null)
+    await page.locator('button[type="submit"]').click()
+    const res = await sent
+    if (res === null) return null
+    if (res.status() !== 429) return res.status()
+    test.info().setTimeout(test.info().timeout + 70_000)
+    await page.waitForTimeout((Number(res.headers()['retry-after'] ?? '60') + 1) * 1000)
+  }
+  throw new Error('ログインが 429 を返し続けた')
 }
