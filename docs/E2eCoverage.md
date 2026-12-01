@@ -19,7 +19,7 @@
 | 対象 | 数 | 数え方 |
 |---|---|---|
 | ルート | 29 | `routes.ts` の `path:` の数。うち1件はプラグインのビューで、登録表（`plugins/registry.ts`）から作る。いまは `timeline` の1つ |
-| spec（PC） | 85 | `ls client/e2e/*.spec.ts` |
+| spec（PC） | 86 | `ls client/e2e/*.spec.ts` |
 | spec（モバイル） | 13 | `ls client/e2e/mobile/*.spec.ts` |
 
 ## 表
@@ -31,7 +31,7 @@
 | `/` | —（`/projects` へ送るだけ） | — | — | — | — | — | route-guards | — | — | — |
 | `/login` | auth-flows、m/settings | auth-flows | 予定 | auth-flows | auth-flows | 予定 | auth-flows、deep-link-login、route-guards | —（公開の頁） | —（保つ状態が無い） | 予定 |
 | `/projects` | projects-archived、m/home | 予定 | 予定 | 予定 | 予定 | projects-archived | m/home | system-roles | route-guards（?new=1）。アーカイブ済みを出すチェックは保たない | 予定 |
-| `/notifications` | notifications、m/home | notifications | 予定 | notifications | 予定 | notifications | notifications | —（本人の通知だけを出す） | route-guards | 予定 |
+| `/notifications` | notifications、m/home | notifications | 予定 | notifications | ticket-text | notifications | notifications | —（本人の通知だけを出す） | route-guards | 予定 |
 | `/more` | m/shell、m/admin | —（項目を並べるだけ） | —（API を呼ばない） | — | — | m/home-screen | view-mode、m/shell | m/shell | m/home-screen | —（モバイル専用。キーボードで使わない） |
 | `/403` | project-roles、project-members | —（静的な案内） | — | — | — | — | backlog-query-navigation、route-guards | —（公開の頁） | — | — |
 | `/404` | system-roles | —（静的な案内） | — | — | — | — | backlog-query-navigation、route-guards、deep-link-login | —（公開の頁） | — | — |
@@ -41,13 +41,13 @@
 
 | ルート | 正常 | 準正常 | 異常 | 境界 | 文字 | 操作 | 遷移 | 権限 | 保持 | a11y |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `/p/:key` | dashboard-onstage、dashboard-trends、m/home | dashboard-onstage、dashboard-trends | dashboard-onstage、dashboard-trends | dashboard-trends | 予定 | dashboard-trends | dashboard-onstage、m/home | 予定 | —（保つ状態を持たない） | dashboard-trends |
-| `/p/:key/backlog` | backlog-server、backlog-create-sprint、m/backlog | backlog-create-sprint、backlog-drag-bounds | backlog-query-navigation | backlog-drag-bounds | 予定 | backlog-drag-bounds、backlog-stage-actions、m/backlog | backlog-query-navigation | backlog-create-sprint、backlog-stage-actions、m/backlog | backlog-query-navigation、backlog-server | backlog-query-navigation |
+| `/p/:key` | dashboard-onstage、dashboard-trends、m/home | dashboard-onstage、dashboard-trends | dashboard-onstage、dashboard-trends | dashboard-trends | ticket-text | dashboard-trends | dashboard-onstage、m/home | 予定 | —（保つ状態を持たない） | dashboard-trends |
+| `/p/:key/backlog` | backlog-server、backlog-create-sprint、m/backlog | backlog-create-sprint、backlog-drag-bounds | backlog-query-navigation | backlog-drag-bounds | ticket-text | backlog-drag-bounds、backlog-stage-actions、m/backlog | backlog-query-navigation | backlog-create-sprint、backlog-stage-actions、m/backlog | backlog-query-navigation、backlog-server | backlog-query-navigation |
 | `/p/:key/tickets` | —（バックログへ送るだけ） | — | — | — | — | — | route-guards | — | — | — |
-| `/p/:key/tickets/:seq` | ticket-detail-server、ticket-detail-sections、m/ticket-detail | ticket-detail-sections | ticket-detail-sections、ticket-detail-navigation | ticket-detail-sections、ticket-detail-server | 予定 | description-autosave、editor-keys、ticket-delete-subtree | ticket-detail-navigation、deep-link-login、route-guards | ticket-detail-sections、m/ticket-detail | ticket-detail-navigation | ticket-detail-navigation |
-| `/p/:key/search` | search-tree、filters-two-rows、m/home | 予定 | 予定 | 予定 | 予定 | search-tree | search-detail-links、m/home、route-guards | 予定 | search-tree | 予定 |
-| `/p/:key/gantt` | gantt、gantt-edit、agent-planning、m/gantt | gantt-edit、link-lag | 予定 | gantt、link-lag | 予定 | gantt-edit、gantt-excel、focus-mode | gantt、m/gantt、route-guards | gantt-edit、m/gantt | gantt | gantt-edit |
-| `/p/:key/timeline` | timeline-page、timeline-server、m/timeline | timeline-menu-nav、timeline-deps-ripple | timeline-menu-nav、timeline-deps-ripple | timeline-time-bounds | 予定 | timeline-page、timeline-deps-ripple | timeline-menu-nav | timeline-menu-nav、timeline-deps-ripple | timeline-time-bounds | timeline-deps-ripple |
+| `/p/:key/tickets/:seq` | ticket-detail-server、ticket-detail-sections、m/ticket-detail | ticket-detail-sections | ticket-detail-sections、ticket-detail-navigation | ticket-detail-sections、ticket-detail-server、ticket-text | ticket-text | description-autosave、editor-keys、ticket-delete-subtree | ticket-detail-navigation、deep-link-login、route-guards | ticket-detail-sections、m/ticket-detail | ticket-detail-navigation | ticket-detail-navigation |
+| `/p/:key/search` | search-tree、filters-two-rows、m/home | ticket-text（記号を含む検索語） | 予定 | 予定 | ticket-text | search-tree | search-detail-links、m/home、route-guards | 予定 | search-tree | 予定 |
+| `/p/:key/gantt` | gantt、gantt-edit、agent-planning、m/gantt | gantt-edit、link-lag | 予定 | gantt、link-lag | ticket-text | gantt-edit、gantt-excel、focus-mode | gantt、m/gantt、route-guards | gantt-edit、m/gantt | gantt | gantt-edit |
+| `/p/:key/timeline` | timeline-page、timeline-server、m/timeline | timeline-menu-nav、timeline-deps-ripple | timeline-menu-nav、timeline-deps-ripple | timeline-time-bounds | ticket-text | timeline-page、timeline-deps-ripple | timeline-menu-nav | timeline-menu-nav、timeline-deps-ripple | timeline-time-bounds | timeline-deps-ripple |
 | `/p/:key/insights` | agent-usage、m/settings | agent-usage | agent-usage | agent-usage | 予定 | 予定／m/settings | route-guards | m/settings | —（期間を保たない） | 予定 |
 | `/p/:key/docs` | doc-classification、m/docs | 予定 | 予定 | 予定 | 予定 | 予定 | route-guards | doc-classification、m/docs | 予定 | 予定 |
 | `/p/:key/docs/:path` | 予定／m/docs | 予定／m/docs | 予定 | 予定 | 予定 | 予定 | deep-link-login | doc-classification、m/docs | 予定 | 予定 |
