@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
 import { login } from './fixtures/session'
+import { api } from './fixtures/api'
 
 test('agent applies an approved plan through MCP and sees dates and dependencies in gantt', async ({ page, playwright, baseURL }, info) => {
   test.setTimeout(90_000)
@@ -9,11 +10,11 @@ test('agent applies an approved plan through MCP and sees dates and dependencies
   const headers = { 'X-PB-CSRF': csrf }
   const key = `plan-${Date.now()}`
   const base = `/api/v1/projects/${key}`
-  const created = await page.request.post('/api/v1/projects', { headers, data: { key, name: 'Agent planning regression', workflow_template: 'simple' } })
+  const created = await api(page).post('/api/v1/projects', { headers, data: { key, name: 'Agent planning regression', workflow_template: 'simple' } })
   expect(created.status()).toBe(201)
   let agentID = ''
   try {
-    const agentResponse = await page.request.post('/api/v1/me/agents', { headers, data: { project_key: key, display_name: key, client_kind: 'other' } })
+    const agentResponse = await api(page).post('/api/v1/me/agents', { headers, data: { project_key: key, display_name: key, client_kind: 'other' } })
     expect(agentResponse.status()).toBe(201)
     agentID = (await agentResponse.json()).id
     await page.goto('/me/agents')

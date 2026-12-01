@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { login } from './fixtures/session'
+import { api } from './fixtures/api'
 
 /** 見えている部品の上端を行として数える（4px 以内は同じ行） */
 async function rowTops(page: Page, selector: string): Promise<number[]> {
@@ -70,7 +71,7 @@ test('チケット検索のタグと着手日で絞り込める', async ({ page 
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
 
-  const tags = (await (await page.request.get('/api/v1/projects/demo/tags')).json()) as {
+  const tags = (await (await api(page).get('/api/v1/projects/demo/tags')).json()) as {
     items: { id: string; name: string }[]
   }
   test.skip(tags.items.length === 0, 'タグが要る')

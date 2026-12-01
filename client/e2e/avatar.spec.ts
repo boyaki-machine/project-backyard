@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { accountEmail, hasPassword, login } from './fixtures/session'
+import { api } from './fixtures/api'
 
 test('crop, register, display and remove a user icon', async ({ page }, testInfo) => {
   test.skip(!hasPassword(), 'Development account is required')
@@ -192,7 +193,7 @@ test('registered member icon appears in icon columns and actor choices', async (
     await expect(newTicket).toBeVisible()
     await newTicket.getByRole('button', { name: 'キャンセル' }).click()
 
-    const tickets = await page.request.get('/api/v1/projects/demo/tickets')
+    const tickets = await api(page).get('/api/v1/projects/demo/tickets')
     expect(tickets.ok()).toBe(true)
     const ticketItems = (await tickets.json()).items as { seq: number }[]
     expect(ticketItems.length).toBeGreaterThan(0)
@@ -216,7 +217,7 @@ test('registered member icon appears in icon columns and actor choices', async (
       await page.screenshot({ path: testInfo.outputPath(`avatar-choice-${width}.png`) })
     }
   } finally {
-    const removed = await page.request.delete('/api/v1/me/avatar', { headers: { 'X-PB-CSRF': csrf } })
+    const removed = await api(page).delete('/api/v1/me/avatar', { headers: { 'X-PB-CSRF': csrf } })
     expect(removed.status()).toBe(200)
     expect((await removed.json()).actor.avatar_url).toBeNull()
   }

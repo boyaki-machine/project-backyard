@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { accountEmail, hasPassword, login } from './fixtures/session'
+import { retryOn429 } from './fixtures/api'
 
 /**
  * 文書（Docs）の作成・編集・移動・削除と、重複・権限・競合・境界値（`GuiDesign.md` 5.10、`ApiDesign.md` 10章。実サーバ）。
@@ -21,11 +22,7 @@ let key = ''
 
 async function api(page: Page, method: 'get' | 'post' | 'patch' | 'delete' | 'put', path: string, data?: unknown, extra: Record<string, string> = {}) {
   const h = { 'X-PB-CSRF': (await page.context().cookies()).find((c) => c.name === 'pb_csrf')!.value, ...extra }
-  for (let i = 0; ; i++) {
-    const r = await page.request[method](`/api/v1${path}`, { headers: h, data })
-    if (r.status() !== 429 || i === 3) return r
-    await page.waitForTimeout((Number(r.headers()['retry-after'] ?? '5') + 1) * 1000)
-  }
+  return retryOn429(() => page.request[method](`/api/v1${path}`, { headers: h, data }))
 }
 
 async function docOf(path: string) {
@@ -55,7 +52,7 @@ test.afterAll(async () => {
   await api(admin, 'post', `/projects/${key}/archive`)
   const removed = await api(admin, 'delete', `/projects/${key}`, { confirm_key: key })
   expect(removed.status(), await removed.text()).toBe(204)
-  expect((await admin.request.get(`/api/v1/projects/${key}`)).status()).toBe(404)
+  expect((await retryOn429(() => admin.request.get(`/api/v1/projects/${key}`))).status()).toBe(404)
   await admin.context().close()
 })
 

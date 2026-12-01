@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
 import { login } from './fixtures/session'
+import { api } from './fixtures/api'
 
 test('usage keeps missing values, resubmissions and pages visible at desktop and phone widths', async ({ page }, info) => {
   test.setTimeout(90_000)
@@ -9,17 +10,17 @@ test('usage keeps missing values, resubmissions and pages visible at desktop and
   const headers = { 'X-PB-CSRF': csrf }
   const key = `usage-${Date.now()}`
   const base = `/api/v1/projects/${key}`
-  const created = await page.request.post('/api/v1/projects', { headers, data: { key, name: 'Agent usage regression', workflow_template: 'simple' } })
+  const created = await api(page).post('/api/v1/projects', { headers, data: { key, name: 'Agent usage regression', workflow_template: 'simple' } })
   expect(created.status(), await created.text()).toBe(201)
   try {
-    const ticketResponse = await page.request.post(`${base}/tickets`, { headers, data: { type: 'task', title: 'Usage fixture' } })
+    const ticketResponse = await api(page).post(`${base}/tickets`, { headers, data: { type: 'task', title: 'Usage fixture' } })
     expect(ticketResponse.status()).toBe(201)
     const ticket = await ticketResponse.json()
     for (let i = 0; i < 51; i++) {
-      const response = await page.request.post(`${base}/tickets/${ticket.seq}/reports`, { headers, data: { status: i ? 'completed' : 'partial', ...(i ? {} : { cost: { tokens: 0, turns: 0, wall_clock_min: 0 } }) } })
+      const response = await api(page).post(`${base}/tickets/${ticket.seq}/reports`, { headers, data: { status: i ? 'completed' : 'partial', ...(i ? {} : { cost: { tokens: 0, turns: 0, wall_clock_min: 0 } }) } })
       expect(response.status(), await response.text()).toBe(201)
     }
-    const response = await page.request.get(`${base}/agent-usage`)
+    const response = await api(page).get(`${base}/agent-usage`)
     expect(response.status(), await response.text()).toBe(200)
     const usage = await response.json()
     expect(usage.totals.runs_count).toBe(51)

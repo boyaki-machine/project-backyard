@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { login } from './fixtures/session'
+import { api } from './fixtures/api'
 
 /** バックログが出す行（ストーリーとタスク）の題名。画面と同じ条件で API から引く */
 async function backlogTitles(page: Page, key: string): Promise<string[]> {
-  const res = await page.request.get(
+  const res = await api(page).get(
     `/api/v1/projects/${key}/tickets?search_mode=backlog&type=story,task&per_page=200`,
   )
   expect(res.ok()).toBe(true)
@@ -22,13 +23,13 @@ test('メニューでプロジェクトを切り替えると、バックログ�
   const headers = { 'X-PB-CSRF': (await page.context().cookies()).find((c) => c.name === 'pb_csrf')!.value }
   const suffix = Date.now().toString(36)
   const target = { key: `sw-e2e-${suffix}`, name: `Switch target ${suffix}` }
-  const created = await page.request.post('/api/v1/projects', {
+  const created = await api(page).post('/api/v1/projects', {
     headers, data: { key: target.key, name: target.name, workflow_template: 'simple' },
   })
   expect(created.status(), await created.text()).toBe(201)
 
   try {
-    const ticket = await page.request.post(`/api/v1/projects/${target.key}/tickets`, {
+    const ticket = await api(page).post(`/api/v1/projects/${target.key}/tickets`, {
       headers, data: { type: 'task', title: `Switch target row ${suffix}` },
     })
     expect(ticket.status()).toBe(201)
@@ -37,8 +38,8 @@ test('メニューでプロジェクトを切り替えると、バックログ�
     expect(from.titles.length).toBeGreaterThan(0)
     await switchProject(page, from, to)
   } finally {
-    await page.request.post(`/api/v1/projects/${target.key}/archive`, { headers })
-    const removed = await page.request.delete(`/api/v1/projects/${target.key}`, { headers, data: { confirm_key: target.key } })
+    await api(page).post(`/api/v1/projects/${target.key}/archive`, { headers })
+    const removed = await api(page).delete(`/api/v1/projects/${target.key}`, { headers, data: { confirm_key: target.key } })
     expect(removed.status()).toBe(204)
   }
 })

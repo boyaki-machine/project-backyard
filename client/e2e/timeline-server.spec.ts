@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { hasPassword, login } from './fixtures/session'
+import { api as withRetry } from './fixtures/api'
 
 /**
  * タイムライン（PC）を実サーバで確かめる（Development.md 8.8。pb-428）。
@@ -20,7 +21,7 @@ interface Ctx { page: Page; key: string; headers: Record<string, string> }
 
 async function api(c: Ctx, method: 'get' | 'post' | 'patch', path: string, data?: unknown, ifMatch?: number) {
   const headers = ifMatch === undefined ? c.headers : { ...c.headers, 'If-Match': `"${ifMatch}"` }
-  const r = await c.page.request[method](`/api/v1/projects/${c.key}${path}`, { headers, data })
+  const r = await withRetry(c.page)[method](`/api/v1/projects/${c.key}${path}`, { headers, data })
   expect(r.ok(), `${method} ${path}: ${await r.text()}`).toBe(true)
   return r.json()
 }
@@ -30,7 +31,7 @@ async function setup(page: Page): Promise<Ctx & { seqs: number[]; t0: number }> 
   await login(page)
   const headers = { 'X-PB-CSRF': (await page.context().cookies()).find((c) => c.name === 'pb_csrf')!.value }
   const key = `tlsrv${Date.now().toString(36)}${test.info().workerIndex}`
-  const made = await page.request.post('/api/v1/projects', { headers, data: { key, name: 'タイムラインの実サーバ', workflow_template: 'simple' } })
+  const made = await withRetry(page).post('/api/v1/projects', { headers, data: { key, name: 'タイムラインの実サーバ', workflow_template: 'simple' } })
   expect(made.status(), await made.text()).toBe(201)
   const c: Ctx = { page, key, headers }
   const epic = await api(c, 'post', '/tickets', { type: 'epic', title: '本番の流れ' })
@@ -49,8 +50,8 @@ async function setup(page: Page): Promise<Ctx & { seqs: number[]; t0: number }> 
 }
 
 async function teardown({ page, key, headers }: Ctx): Promise<void> {
-  await page.request.post(`/api/v1/projects/${key}/archive`, { headers })
-  const removed = await page.request.delete(`/api/v1/projects/${key}`, { headers, data: { confirm_key: key } })
+  await withRetry(page).post(`/api/v1/projects/${key}/archive`, { headers })
+  const removed = await withRetry(page).delete(`/api/v1/projects/${key}`, { headers, data: { confirm_key: key } })
   expect(removed.status(), await removed.text()).toBe(204)
 }
 
