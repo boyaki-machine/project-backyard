@@ -95,12 +95,12 @@ interface ReadCase {
 
 const READS: ReadCase[] = [
   { name: 'プロジェクト一覧', url: '/projects', get: /^\/api\/v1\/projects\?/, loaded: 'デモの計画', retry: true },
-  { name: '通知', url: '/notifications', get: /^\/api\/v1\/me\/notifications\?/, loaded: '計画の変更を承認してください', retry: false },
+  { name: '通知', url: '/notifications', get: /^\/api\/v1\/me\/notifications\?/, loaded: '計画の変更を承認してください', retry: true },
   { name: 'アカウント一覧', url: '/admin/users', get: /^\/api\/v1\/admin\/users\?/, loaded: '山田 太郎', retry: true },
   { name: 'ユーザー詳細', url: `/admin/users/${USER_ID}`, get: new RegExp(`^/api/v1/admin/users/${USER_ID}$`), loaded: 'yamada@example.com', retry: true },
-  { name: 'アプリケーション設定', url: '/admin/settings', get: /^\/api\/v1\/admin\/settings$/, loaded: 'ログレベル', retry: false },
+  { name: 'アプリケーション設定', url: '/admin/settings', get: /^\/api\/v1\/admin\/settings$/, loaded: 'ログレベル', retry: true },
   { name: '監査ログ', url: '/admin/audit', get: /^\/api\/v1\/admin\/audit\?/, loaded: 'login.success', retry: true },
-  { name: '自分の設定（第2要素）', url: '/me', get: /^\/api\/v1\/me\/mfa$/, loaded: '手元の認証アプリ', retry: false },
+  { name: '自分の設定（第2要素）', url: '/me', get: /^\/api\/v1\/me\/mfa$/, loaded: '手元の認証アプリ', retry: true },
   { name: 'アクセストークン', url: '/me/tokens', get: /^\/api\/v1\/me\/tokens$/, loaded: 'CLI (MacBook)', retry: true },
   { name: '自分のエージェント', url: '/me/agents', get: /^\/api\/v1\/me\/agents$/, loaded: 'Claude Code 4', retry: true },
 ]

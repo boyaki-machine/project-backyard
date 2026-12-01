@@ -769,7 +769,11 @@ function asApiError(e: unknown): ApiError {
 
             <!-- 結果は MFA の表の直上ではなくこの領域に出す（6.4）。
                  パスワードの結果欄と混ざらないようにする -->
-            <p v-if="mfaError" class="alert" role="alert">{{ mfaError.message }}</p>
+            <p v-if="mfaError" class="alert" role="alert">
+              {{ mfaError.message }}
+              <!-- 取り直すのは読み込みの失敗だけ。削除・作り直しの失敗では表が残っている（6.2） -->
+              <button v-if="mfa === null" type="button" class="secondary" @click="loadMfa">{{ $ui('再試行') }}</button>
+            </p>
             <p v-else-if="mfaNotice" class="ok" role="status">{{ mfaNotice }}</p>
           </div>
 

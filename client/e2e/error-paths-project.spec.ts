@@ -222,7 +222,6 @@ const SEARCH = /\/projects\/demo\/tickets\?(?!.*search_mode=backlog)(?!.*type=ep
 test.describe('検索', () => {
   for (const fault of FAULTS) {
     test(`結果の取得の ${fault}：理由を出し、［再試行］で取り直す`, async ({ page }) => {
-      test.fail(true, '読み込みの失敗に「再試行」が無い（起票済み）')
       await mockBacklogWorld(page, { items: [row(1, 'いちの仕事')] })
       const f = await faults(page)
       f.failNext('GET', SEARCH, fault)
@@ -269,7 +268,6 @@ test.describe('文書', () => {
   for (const [what, get] of [['目次', /\/projects\/demo\/docs$/], ['本文', /\/projects\/demo\/docs\/rules$/]] as const) {
     for (const fault of FAULTS) {
       test(`${what}の取得の ${fault}：理由を出し、［再試行］で取り直す`, async ({ page }) => {
-        test.fail(true, '読み込みの失敗に「再試行」が無い（起票済み）')
         const f = await mockDocs(page)
         f.failNext('GET', get, fault)
         await page.setViewportSize({ width: 1440, height: 900 })
