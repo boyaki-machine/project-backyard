@@ -12,7 +12,7 @@
  * - **画面は自動で流さない**。「いま」の線だけが動く
  * - 状態はすべて URL のクエリ（`parent`・`zoom`・`baseline`・担当・状態・タグ）
  */
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
@@ -22,19 +22,15 @@ import PageHeader from '../../components/PageHeader.vue'
 import NewTicketModal from '../../components/NewTicketModal.vue'
 import type { NewTicketDefaults } from '../../components/NewTicketModal.vue'
 import TicketDetailPane from '../../components/TicketDetailPane.vue'
-import UserActionsMenu from '../../components/UserActionsMenu.vue'
 import type { ActionItem } from '../../components/UserActionsMenu.vue'
 import { ApiError } from '../../api/client'
 import * as projectsApi from '../../api/projects'
 import * as tagsApi from '../../api/tags'
 import type { Tag } from '../../api/tags'
-import { statusCategoryLabels, statusCategoryOrder } from '../../api/tickets'
 import * as ticketsApi from '../../api/tickets'
 import type { CreateTicketRequest, TicketDetail } from '../../api/tickets'
-import { statusLabel } from '../../lib/catalogLabels'
 import { currentTimezone } from '../../lib/datetime'
 import { sleeveBackground } from '../../lib/epicSleeve'
-import { lagText } from '../../lib/lagText'
 import { uiNumber, uiText } from '../../locales/ui'
 import { useAuthStore } from '../../stores/auth'
 import { useProjectStore } from '../../stores/project'
@@ -56,14 +52,8 @@ import {
   changeOf,
   changedSeqs,
   collisions,
-  depEndAt,
-  depPath,
-  depTypeOf,
-  depViolated,
-  depWouldCycle,
   deviationOf,
   deviationTag,
-  expectOf,
   extendToNowDue,
   fsMarks,
   isDepType,
@@ -79,48 +69,22 @@ import {
 } from './model'
 import type {
   Bar,
-  DepBox,
-  DepEnd,
-  DepPath,
-  DepType,
   Baseline,
   BaselineItem,
   BaselineSummary,
-  RescheduleChange,
-  RescheduleRequest,
-  RescheduleResult,
   RowLayout,
   TlEpic,
   TlLink,
   TlList,
   TlTicket,
 } from './model'
-import {
-  MIN,
-  PPS_MAX,
-  PPS_MIN,
-  SEC,
-  SPAN_ORDER,
-  ZOOMS,
-  ZOOM_ORDER,
-  atOf,
-  clock,
-  fromLocalInput,
-  isWallMultiple,
-  monthDay,
-  needsRewindow,
-  ppsForSpan,
-  snapTo,
-  spanOf,
-  tickScale,
-  toLocalInput,
-  wallTicks,
-  windowRange,
-  zoomAt,
-  zoomOf,
-} from './time'
-import type { SpanKey, ZoomKey } from './time'
-import { useMiddleDragPan } from '../../composables/useMiddleDragPan'
+import { SEC, clock, snapTo } from './time'
+import TimelineHeaderTools from './TimelineHeaderTools.vue'
+import type { TimelineHeaderContext, TimelineMenu } from './TimelineHeaderTools.vue'
+import { useTimelineClock } from './useTimelineClock'
+import { useTimelineDeps } from './useTimelineDeps'
+import { useTimelineRipple } from './useTimelineRipple'
+import type { GhostView } from './useTimelineRipple'
 
 const route = useRoute()
 const router = useRouter()
@@ -174,34 +138,6 @@ const rowFilter = computed<number[]>(() =>
     .map((v) => Number(v))
     .filter((n) => Number.isInteger(n) && n > 0),
 )
-
-const STATE_KEYS = ['status', 'status_category', 'open'] as const
-
-const stateValue = computed<string>(() => {
-  for (const k of STATE_KEYS) {
-    const v = queryValue(k)
-    if (v !== '') return `${k}:${v}`
-  }
-  return ''
-})
-
-function setState(selected: string): void {
-  const patch: Record<string, string> = {}
-  for (const k of STATE_KEYS) patch[k] = ''
-  if (selected !== '') {
-    const at = selected.indexOf(':')
-    patch[selected.slice(0, at)] = selected.slice(at + 1)
-  }
-  setQuery(patch)
-}
-
-const filterCount = computed(
-  () => (queryValue('assignee') !== '' ? 1 : 0) + (queryValue('tag') !== '' ? 1 : 0) + (stateValue.value !== '' ? 1 : 0),
-)
-
-function clearFilters(): void {
-  setQuery({ assignee: '', tag: '', status: '', status_category: '', open: '' })
-}
 
 const fetchQuery = computed<tlApi.TimelineQuery>(() => ({
   parent: queryValue('parent'),
@@ -674,14 +610,9 @@ function onTrackDown(ev: PointerEvent, rowSeq: number): void {
   el.addEventListener('pointercancel', cancel)
 }
 
-// ── 見出しの道具（開いているパネルは1つだけ）──────────────────
+// ── 見出しの道具（TimelineHeaderTools。開いているパネルは1つだけ）──────────
 
-const openMenu = ref<'rows' | 'filter' | 'baseline' | 'span' | null>(null)
-const toolsEl = useTemplateRef<HTMLElement>('toolsEl')
-
-function toggleMenu(m: 'rows' | 'filter' | 'baseline' | 'span'): void {
-  openMenu.value = openMenu.value === m ? null : m
-}
+const openMenu = ref<TimelineMenu | null>(null)
 
 // ── メニュー `[⋯]`（5.15「ヘッダとメニュー」。pb-322・pb-324）──────────────
 //
@@ -703,50 +634,20 @@ const moreItems = computed<ActionItem[]>(() => {
 
 function onMore(key: string): void {
   if (key === 'create') createFromMenu()
-  else if (key === 'baseline') openMenu.value = 'baseline'
   else if (key === 'step') (step.value === null ? startStep() : endStep())
   else if (key === 'save') openSave()
   else if (key === 'epics') openEpicPicker()
 }
 
-function onDocumentPointerDown(e: PointerEvent): void {
-  if (openMenu.value === null) return
-  const t = e.target as HTMLElement
-  if (toolsEl.value?.contains(t) || t.closest?.('[role="dialog"], [role="menu"], .actions-panel')) return
-  openMenu.value = null
-}
+// ── 時刻・拡大縮小・スクロール・表示期間・目盛り（useTimelineClock）──────────
 
-/** 行の候補：タイムライン対象エピック（`sort_key` の順） */
-const rowChoices = computed(() => {
-  const chosen = new Set(timelineEpics.value)
-  return epicChoices.choices.value.filter((c) => chosen.has(c.seq))
-})
-const rowSelected = computed(() => (rowFilter.value.length > 0 ? rowFilter.value : rowChoices.value.map((c) => c.seq)))
-const rowFiltered = computed(() => rowFilter.value.length > 0 && rowFilter.value.length < rowChoices.value.length)
-const rowSummary = computed(() => {
-  if (!rowFiltered.value) return ''
-  const names = rowChoices.value.filter((c) => rowFilter.value.includes(c.seq)).map((c) => c.title)
-  if (names.length === 0) return ''
-  return names.length > 1 ? uiText('{value0}ほか{value1}', { value0: names[0], value1: names.length - 1 }) : names[0]!
-})
-
-function setRows(seqs: number[]): void {
-  const all = rowChoices.value.map((c) => c.seq)
-  const picked = all.filter((s) => seqs.includes(s))
-  setQuery({ parent: picked.length === 0 || picked.length === all.length ? '' : picked.join(',') })
-}
-
-// ── 時刻・拡大縮小・スクロール ─────────────────────────────────
-
-const now = ref(Date.now())
-const tickNow = ref(Date.now())
-const pps = ref(ZOOMS[zoomOf(route.query.zoom)])
-const withSec = computed(() => pps.value >= 1)
-const scroller = useTemplateRef<HTMLDivElement>('scroller')
-// 中ボタンのドラッグで横へ送る（5.15。ガントの 5.14「拡大縮小」に揃える）。描き直しは onScroll が受け持つ
-useMiddleDragPan(scroller)
-const scrollLeft = ref(0)
-const bodyW = ref(800)
+const {
+  now, tickNow, pps, withSec, scroller, scrollLeft, bodyW, range, X, trackW,
+  onScroll, pickZoom, currentZoom, onWheel, toNow, scrollToTime, zoomText,
+  spanKey, atMs, spanChip, pickSpan, pickAt,
+  visible, axisTicks, gridLines, nowInRange, cornerDate, cornerZone,
+  unplace,
+} = useTimelineClock({ route, setQuery, viewTz, baseTz, step, loaded, labelW: LW })
 
 const liveBars = computed<Bar[]>(() => tickets.value.map((t) => barOf(t, now.value)).filter((b): b is Bar => b !== null))
 
@@ -799,222 +700,6 @@ const display = computed<{ mode: 'day' | 'step'; bars: Bar[]; base: Map<number, 
     : []
   return { mode: 'day', bars: liveBars.value, base, gone }
 })
-
-/**
- * 描く範囲（5.15「時間軸の範囲」。pb-320）。**見えている左端 `winLeft` から1画面を真ん中に、前後3画面ずつ。**
- * チケットの有無で切れない。端へ近づいたら `placeLeft` で描き直す
- */
-const winLeft = ref(Date.now())
-/** 1画面ぶんの時間（ms） */
-const viewMs = computed(() => (bodyW.value / pps.value) * SEC)
-const range = computed(() => windowRange(winLeft.value, viewMs.value))
-
-/** スクロールの位置の時刻 */
-function timeAtScroll(px = 0): number {
-  return range.value.t0 + ((scrollLeft.value + px) / pps.value) * SEC
-}
-
-/** 見えている左端の時刻。スクロールと描き直しのたびに覚える（幅が変わったときに保つため） */
-let lastLeft = winLeft.value
-
-/** 見えている左端を `left` にして描き直す（見ている時刻を動かさない） */
-async function placeLeft(left: number): Promise<void> {
-  lastLeft = left
-  winLeft.value = left
-  await nextTick()
-  const el = scroller.value
-  if (!el) return
-  el.scrollLeft = X(left)
-  scrollLeft.value = el.scrollLeft
-}
-
-function X(t: number): number {
-  return (t - range.value.t0) * (pps.value / SEC)
-}
-const trackW = computed(() => Math.max(0, X(range.value.t1)))
-
-let rewindowing = false
-function onScroll(): void {
-  scrollLeft.value = scroller.value?.scrollLeft ?? 0
-  // 端へ近づいたら描き直す（チケットの無い過去・未来へも行ける）
-  if (rewindowing || !placed) return
-  const left = timeAtScroll()
-  lastLeft = left
-  if (!needsRewindow(range.value, left, viewMs.value)) return
-  rewindowing = true
-  void placeLeft(left).finally(() => (rewindowing = false))
-}
-
-/** 1秒の幅を変える。**`anchorPx`（本体の左端からの位置）の下の時刻を動かさない** */
-async function setPps(next: number, anchorPx: number): Promise<void> {
-  const el = scroller.value
-  const clamped = Math.min(PPS_MAX, Math.max(PPS_MIN, next))
-  if (!el) {
-    pps.value = clamped
-    return
-  }
-  const t = range.value.t0 + ((el.scrollLeft + anchorPx) / pps.value) * SEC
-  pps.value = clamped
-  await placeLeft(t - (anchorPx / clamped) * SEC)
-}
-
-/** 段階のボタンの中心：「いま」が見えていれば「いま」、そうでなければ本体の中央 */
-function levelAnchor(): number {
-  const x = X(now.value) - scrollLeft.value
-  return x >= 0 && x <= bodyW.value ? x : bodyW.value / 2
-}
-
-function pickZoom(k: ZoomKey): void {
-  // 倍率を変えたら表示期間は外す（5.15「表示期間」）
-  setQuery({ zoom: k === 'min' ? '' : k, span: '', at: '' })
-}
-
-watch(
-  () => route.query.zoom,
-  (z) => {
-    if (spanOf(route.query.span) === null) void setPps(ZOOMS[zoomOf(z)], levelAnchor())
-  },
-)
-
-// ── 表示期間（5.15「表示期間」。pb-320）──────────────────────────
-
-const spanKey = computed<SpanKey | null>(() => spanOf(route.query.span))
-const atMs = computed<number | null>(() => atOf(route.query.at))
-const spanLabelSources: Record<SpanKey, string> = { '1h': '1時間', '3h': '3時間', '6h': '6時間', '12h': '12時間', '1d': '1日' }
-/** ヘッダの札：選んだ期間と開始（`1日・10/25 06:00`）。どちらも無ければ「表示期間」 */
-const spanChip = computed(() => {
-  const parts: string[] = []
-  if (spanKey.value !== null) parts.push(uiText(spanLabelSources[spanKey.value]))
-  if (atMs.value !== null) parts.push(`${monthDay(viewTz.value, atMs.value)} ${clock(viewTz.value, atMs.value)}`)
-  return parts.length > 0 ? parts.join('・') : uiText('表示期間')
-})
-/** 開始日時の入力（見る人のタイムゾーンの壁時計） */
-const atInput = computed(() => (atMs.value === null ? '' : toLocalInput(viewTz.value, atMs.value)))
-/**
- * 入力中の開始日時。**入力欄は URL の値ではなくこれを表示する**——画面は「⟳ ○秒前」で毎秒描き直され、
- * Vue は描き直しのたびに `value` を書き戻すので、URL の値で束ねるとカレンダーが確定前に入れた値が消える。
- * URL の値が変わったとき・パネルを開いたときだけ合わせ直す
- */
-const atDraft = ref('')
-watch(
-  [atInput, () => openMenu.value === 'span'],
-  ([v]) => {
-    atDraft.value = v
-  },
-  { immediate: true },
-)
-
-/** URL の表示期間を当てる。期間があればその幅に収め、開始日時（無ければ「いま」を 30%）を左に置く */
-async function applySpan(): Promise<void> {
-  const k = spanKey.value
-  const at = atMs.value
-  if (k === null) {
-    if (at !== null) await placeLeft(at)
-    return
-  }
-  pps.value = ppsForSpan(k, bodyW.value, PPS_MIN, PPS_MAX)
-  await placeLeft(at ?? now.value - viewMs.value * 0.3)
-}
-
-function pickSpan(raw: string): void {
-  setQuery({ span: spanOf(raw) ?? '' })
-}
-
-function pickAt(raw: string): void {
-  const t = raw === '' ? null : fromLocalInput(viewTz.value, raw)
-  setQuery({ at: t === null ? '' : String(t) })
-}
-
-watch([() => route.query.span, () => route.query.at], () => {
-  if (placed) void applySpan()
-})
-
-const currentZoom = computed(() => zoomAt(pps.value))
-
-function onWheel(e: WheelEvent): void {
-  if (!(e.ctrlKey || e.metaKey)) return
-  e.preventDefault()
-  const el = scroller.value
-  if (!el) return
-  const px = e.clientX - el.getBoundingClientRect().left - LW
-  if (spanKey.value !== null || atMs.value !== null) setQuery({ span: '', at: '' })
-  void setPps(pps.value * Math.exp(-e.deltaY * 0.002), Math.max(0, px))
-}
-
-/** `[いま]`：「いま」を本体の幅の 30% の位置へ送る */
-function toNow(): void {
-  scrollToTime(now.value)
-}
-
-function scrollToTime(t: number): void {
-  void placeLeft(t - viewMs.value * 0.3)
-}
-
-const zoomText = computed(() => {
-  const p = pps.value
-  if (p >= 1) return uiText('1秒＝{value0}px', { value0: +p.toFixed(2) })
-  if (p * 60 >= 6) return uiText('1分＝{value0}px', { value0: +(p * 60).toFixed(1) })
-  return uiText('1時間＝{value0}px', { value0: Math.round(p * 3600) })
-})
-
-// ── 時間軸の目盛り ───────────────────────────────────────────
-
-const visible = computed(() => {
-  const x0 = Math.max(0, scrollLeft.value - 80)
-  const x1 = Math.min(trackW.value, scrollLeft.value + bodyW.value + 80)
-  const toT = (x: number) => range.value.t0 + (x / pps.value) * SEC
-  return { x0, x1, t0: toT(x0), t1: toT(x1) }
-})
-
-const scale = computed(() => tickScale(pps.value))
-const NOW_TAG_W = 64
-
-const axisTicks = computed(() => {
-  const { t0, t1 } = visible.value
-  const sc = scale.value
-  const nx = X(now.value)
-  const near = (x: number, w: number) => step.value === null && x + w > nx - NOW_TAG_W / 2 - 4 && x < nx + NOW_TAG_W / 2 + 4
-  const ticks: { x: number; major: boolean }[] = []
-  const minors: { x: number; text: string }[] = []
-  const majors: { x: number; text: string; left: boolean }[] = []
-  for (const t of wallTicks(viewTz.value, t0, t1, sc.minor)) {
-    const x = X(t)
-    const major = isWallMultiple(viewTz.value, t, sc.major)
-    ticks.push({ x, major })
-    // 日の変わり目（0時）は時刻の代わりに日付（5.15「拡大縮小」。pb-320）
-    const midnight = isWallMultiple(viewTz.value, t, 86400)
-    if (major) {
-      const text = midnight ? monthDay(viewTz.value, t) : clock(viewTz.value, t, sc.major < 60)
-      const w = text.length * 7 + 8
-      if (!near(x, w)) majors.push({ x, text, left: false })
-      else if (!near(x - w - 8, w)) majors.push({ x, text, left: true })
-    } else {
-      const text = midnight ? monthDay(viewTz.value, t) : clock(viewTz.value, t, sc.minor < 60)
-      if (!near(x, text.length * 6.5 + 6)) minors.push({ x, text })
-    }
-  }
-  return { ticks, minors, majors }
-})
-
-const gridLines = computed(() => {
-  const { t0, t1 } = visible.value
-  const sc = scale.value
-  return wallTicks(viewTz.value, t0, t1, sc.fine).map((t) => ({
-    x: X(t) - visible.value.x0,
-    cls: isWallMultiple(viewTz.value, t, sc.major) ? 'M' : isWallMultiple(viewTz.value, t, sc.minor) ? 'm' : 'f',
-  }))
-})
-
-/** 角の日付は、見えている左端の日（日をまたいで送ったとき、どの日を見ているかが分かる） */
-/** 「いま」が描く範囲にあるか（外なら線と札を描かない。スクロールの幅を広げない） */
-const nowInRange = computed(() => now.value >= range.value.t0 && now.value <= range.value.t1)
-
-const cornerDate = computed(() => monthDay(viewTz.value, timeAtScroll()))
-const cornerZone = computed(() =>
-  baseTz.value === viewTz.value
-    ? uiText('基準 {value0}', { value0: baseTz.value })
-    : uiText('表示 {value0}（基準 {value1}）', { value0: viewTz.value, value1: baseTz.value }),
-)
 
 // ── 行とバー ─────────────────────────────────────────────────
 
@@ -1175,15 +860,6 @@ interface RowView {
   ghosts: GhostView[]
 }
 
-interface GhostView {
-  key: string
-  x: number
-  w: number
-  y: number
-  cls: string
-  label: string
-}
-
 function spanX(s: number | null, e: number | null): { x: number; w: number } {
   const a = s ?? e ?? 0
   const z = e ?? s ?? 0
@@ -1245,235 +921,8 @@ const rowViews = computed<RowView[]>(() =>
   }),
 )
 
-// ── 依存線（5.15「依存線」。pb-332）──────────────────────────────
+// ── 連鎖のずらし（試算の影 → 確定。useTimelineRipple）──────────────
 
-/** ポインタを載せたバー（その依存線を濃く太くする） */
-const hoverSeq = ref<number | null>(null)
-
-/** 各バーの位置（本体の座標。y は行の上端からのバーの中ほど） */
-const barBoxes = computed(() => {
-  const out = new Map<number, DepBox & { bar: Bar }>()
-  let top = 0
-  for (const rv of rowViews.value) {
-    for (const v of rv.bars) {
-      if (!v.bar.gone) out.set(v.bar.seq, { xs: v.x, xf: v.x + v.w, y: top + v.y + BAR_H / 2, bar: v.bar })
-    }
-    top += rv.row.height
-  }
-  return out
-})
-
-function depWhat(type: DepType): string {
-  switch (type) {
-    case 'FS':
-      return uiText('隙間を空けない')
-    case 'SS':
-      return uiText('開始をそろえる')
-    case 'FF':
-      return uiText('終了をそろえる')
-    case 'SF':
-      return uiText('開始に終了をそろえる')
-  }
-}
-
-interface DepLine {
-  key: string
-  path: DepPath
-  bad: boolean
-  hot: boolean
-  tag: string
-  tagW: number
-  title: string
-}
-
-const depLines = computed<DepLine[]>(() => {
-  if (display.value.mode !== 'day') return []
-  const boxes = barBoxes.value
-  const out: DepLine[] = []
-  for (const l of links.value) {
-    if (!isDepType(l.link_type)) continue
-    const a = boxes.get(l.source_seq)
-    const b = boxes.get(l.target_seq)
-    if (!a || !b) continue
-    // 同じ行で接している FS は継ぎ目の ◆ で示す（rowViews の fs）
-    if (l.link_type === 'FS' && a.bar.epic === b.bar.epic && a.bar.e !== null && b.bar.s !== null && b.bar.s - a.bar.e <= 0) continue
-    const bad = depViolated(l, a.bar, b.bar)
-    const lag = lagText(l.lag_days, l.lag_seconds)
-    const tag = [bad ? '⚠' : '', l.link_type !== 'FS' ? l.link_type : '', lag].filter((w) => w !== '').join(' ')
-    out.push({
-      key: l.id,
-      path: depPath(l.link_type, a, b),
-      bad,
-      hot: hoverSeq.value === l.source_seq || hoverSeq.value === l.target_seq,
-      tag,
-      tagW: tag.length * 6.2 + 6,
-      title: uiText('{type}：{a} → {b}（{what}{lag}）', {
-        type: l.link_type,
-        a: a.bar.title,
-        b: b.bar.title,
-        what: depWhat(l.link_type),
-        lag: lag ? ` ${lag}` : '',
-      }),
-    })
-  }
-  return out
-})
-
-// ── 依存を引く（5.15「依存を引く」。pb-332）────────────────────────
-
-interface LinkDrag {
-  src: number
-  srcEnd: DepEnd
-  /** ポインタ（本体の座標） */
-  x: number
-  y: number
-  target: number | null
-  targetEnd: DepEnd
-  type: DepType
-  /** 落とせない理由。落とせるなら空 */
-  reason: string
-}
-
-const linkDrag = shallowRef<LinkDrag | null>(null)
-/** 依存を引いた後の click を、詳細を開く操作として扱わない */
-let suppressClick = false
-
-function canLinkFrom(v: BarView): boolean {
-  return display.value.mode === 'day' && canPlan.value && !v.bar.gone && trial.value === null && !committing.value
-}
-
-/** 画面の座標を本体の座標（`X()` と同じ原点、y は行の上端から）にする */
-function toBody(clientX: number, clientY: number): { x: number; y: number } {
-  const canvas = scroller.value?.querySelector('.tl-canvas')
-  const r = canvas?.getBoundingClientRect()
-  return r ? { x: clientX - r.left - LW, y: clientY - r.top - AH } : { x: 0, y: 0 }
-}
-
-/** 掴んだ端・指した端の座標 */
-function endPoint(seq: number, end: DepEnd): { x: number; y: number } | null {
-  const b = barBoxes.value.get(seq)
-  return b ? { x: end === 'S' ? b.xs : b.xf, y: b.y } : null
-}
-
-const linkDragView = computed(() => {
-  const d = linkDrag.value
-  if (!d) return null
-  const from = endPoint(d.src, d.srcEnd)
-  if (!from) return null
-  const to = d.target !== null && d.reason === '' ? endPoint(d.target, d.targetEnd) : null
-  const label = d.target === null ? '' : d.reason !== '' ? d.reason : `${d.type} pb-${d.src} → pb-${d.target}`
-  return { from, to, x: d.x, y: d.y, label, ng: d.target !== null && d.reason !== '' }
-})
-
-function onBarDown(ev: PointerEvent, v: BarView): void {
-  if (ev.button !== 0 || !canLinkFrom(v)) return
-  const el = ev.currentTarget as HTMLElement
-  const rect = el.getBoundingClientRect()
-  const srcEnd = depEndAt(ev.clientX, rect.left, rect.right, { s: v.bar.s !== null, e: v.bar.e !== null })
-  const x0 = ev.clientX
-  const y0 = ev.clientY
-  let started = false
-  ev.preventDefault()
-  el.setPointerCapture(ev.pointerId)
-  const move = (m: PointerEvent) => {
-    if (!started) {
-      // 3px 未満はクリック（選んで詳細を開く）
-      if (Math.hypot(m.clientX - x0, m.clientY - y0) < 3) return
-      started = true
-      result.value = null
-    }
-    edgeScroll(m.clientX)
-    const p = toBody(m.clientX, m.clientY)
-    const hit = (document.elementFromPoint(m.clientX, m.clientY) as HTMLElement | null)?.closest<HTMLElement>('.bar[data-seq]')
-    const tseq = hit ? Number(hit.dataset.seq) : Number.NaN
-    const tbox = Number.isInteger(tseq) ? barBoxes.value.get(tseq) : undefined
-    if (!hit || !tbox) {
-      linkDrag.value = { src: v.bar.seq, srcEnd, x: p.x, y: p.y, target: null, targetEnd: 'S', type: depTypeOf(srcEnd, 'S'), reason: '' }
-      return
-    }
-    const hr = hit.getBoundingClientRect()
-    const targetEnd = depEndAt(m.clientX, hr.left, hr.right, { s: tbox.bar.s !== null, e: tbox.bar.e !== null })
-    const type = depTypeOf(srcEnd, targetEnd)
-    let reason = ''
-    if (tseq === v.bar.seq) reason = uiText('自分自身には引けません')
-    else if (links.value.some((l) => l.source_seq === v.bar.seq && l.target_seq === tseq && l.link_type === type)) reason = uiText('同じ依存がすでにあります')
-    else if (depWouldCycle(links.value, v.bar.seq, tseq)) reason = uiText('依存が輪になるため引けません')
-    linkDrag.value = { src: v.bar.seq, srcEnd, x: p.x, y: p.y, target: tseq, targetEnd, type, reason }
-  }
-  const end = (commit: boolean) => {
-    el.removeEventListener('pointermove', move)
-    el.removeEventListener('pointerup', up)
-    el.removeEventListener('pointercancel', cancel)
-    const d = linkDrag.value
-    linkDrag.value = null
-    if (started) suppressClick = true
-    flushDeferred()
-    if (commit && d && d.target !== null && d.reason === '') void createDependency(d)
-  }
-  const up = () => end(true)
-  const cancel = () => end(false)
-  el.addEventListener('pointermove', move)
-  el.addEventListener('pointerup', up)
-  el.addEventListener('pointercancel', cancel)
-}
-
-/** 本体の左右の端 32px に寄せると横へ送る（5.15「依存を引く」） */
-function edgeScroll(clientX: number): void {
-  const el = scroller.value
-  if (!el) return
-  const r = el.getBoundingClientRect()
-  if (clientX < r.left + LW + 32) el.scrollLeft -= 16
-  else if (clientX > r.right - 32) el.scrollLeft += 16
-  onScroll()
-}
-
-function onBarClick(v: BarView, e: MouseEvent): void {
-  if (suppressClick) {
-    suppressClick = false
-    return
-  }
-  if (v.bar.gone || display.value.mode === 'step') return
-  openDetail(v.bar.seq, e)
-}
-
-/** 作れたら、先行を動かさずに連鎖の試算を出す（そろえる。9.17.2） */
-async function createDependency(d: LinkDrag): Promise<void> {
-  const label = `${d.type} pb-${d.src} → pb-${d.target}`
-  try {
-    await tlApi.createDependency(projectKey.value, d.src, d.target!, d.type)
-  } catch (e) {
-    setResult('error', toApiError(e).message)
-    return
-  }
-  await reloadNow()
-  const t = ticketOf(d.src)
-  if (!t || t.start_at === null || t.due_at === null || trial.value !== null) {
-    setResult('ok', uiText('依存を作りました（{value0}）', { value0: label }))
-    return
-  }
-  await startTrial(d.src, 'align', undefined, label)
-}
-
-// ── 連鎖のずらし（試算の影 → 確定）──────────────────────────
-
-interface Trial {
-  seq: number
-  title: string
-  /** `align` は依存を作った直後に、きっかけを動かさずに後ろをそろえる（5.15「依存を引く」） */
-  op: 'end' | 'start' | 'now' | 'compact' | 'align'
-  /** `align` のとき、作った依存（`FS pb-218 → pb-220`） */
-  note: string
-  version: number
-  body: RescheduleRequest
-  from: number | null
-  to: number | null
-  result: RescheduleResult | null
-  stale: boolean
-  showAlt: boolean
-}
-
-const trial = shallowRef<Trial | null>(null)
-const committing = ref(false)
 /** 操作の結果（通知の行。6.4。トーストにしない） */
 const result = ref<{ kind: 'ok' | 'error'; text: string } | null>(null)
 let resultTimer: ReturnType<typeof setTimeout> | undefined
@@ -1484,128 +933,8 @@ function setResult(kind: 'ok' | 'error', text: string): void {
   if (kind === 'ok') resultTimer = setTimeout(() => (result.value = null), 8000)
 }
 
-const activeChanges = computed<RescheduleChange[]>(() => {
-  const t = trial.value
-  if (!t?.result) return []
-  if (t.showAlt && t.result.alternative) return t.result.alternative.changes
-  return t.result.changes
-})
-
 function ticketOf(seq: number): TlTicket | undefined {
   return tickets.value.find((t) => t.seq === seq)
-}
-
-async function startTrial(seq: number, op: Trial['op'], edge?: { start_at?: number; due_at?: number }, note = ''): Promise<void> {
-  const t = ticketOf(seq)
-  if (!t) return
-  const body: RescheduleRequest =
-    op === 'compact'
-      ? { op: 'compact', on_block: 'reject', dry_run: true }
-      : { op: 'move', on_block: 'reject', dry_run: true, ...edge }
-  const isStart = op === 'start'
-  const tr: Trial = {
-    seq,
-    title: t.title,
-    op,
-    note,
-    version: t.version,
-    body,
-    from: op === 'align' ? null : isStart ? t.start_at : t.due_at,
-    to: op === 'align' ? null : isStart ? (edge?.start_at ?? null) : (edge?.due_at ?? null),
-    result: null,
-    stale: false,
-    showAlt: false,
-  }
-  result.value = null
-  trial.value = tr
-  pending.value = new Set([seq])
-  await runTrial(tr)
-}
-
-async function runTrial(tr: Trial): Promise<void> {
-  try {
-    const res = await tlApi.reschedule(projectKey.value, tr.seq, tr.version, tr.body)
-    if (trial.value !== tr) return
-    const target = res.changes.find((c) => c.seq === tr.seq)
-    if (target) {
-      tr.from = tr.op === 'start' ? target.before.start_at : target.before.due_at
-      tr.to = tr.op === 'start' ? target.after.start_at : target.after.due_at
-    }
-    // 依存を作った直後で、そろえるものが無ければ試算を出さない
-    if (tr.op === 'align' && res.result === 'ok' && res.changes.length === 0) {
-      trial.value = null
-      setResult('ok', uiText('依存を作りました（{value0}）', { value0: tr.note }))
-      flushDeferred()
-      return
-    }
-    trial.value = { ...tr, result: res }
-  } catch (e) {
-    if (trial.value !== tr) return
-    trial.value = null
-    setResult('error', toApiError(e).message)
-    flushDeferred()
-  } finally {
-    pending.value = new Set()
-    override.value = new Map()
-  }
-}
-
-function cancelTrial(): void {
-  if (trial.value === null || committing.value) return
-  // 依存を作った直後なら、依存は残して予定だけ動かさない
-  if (trial.value.op === 'align') setResult('ok', uiText('依存を作りました（{value0}）。予定は動かしていません', { value0: trial.value.note }))
-  trial.value = null
-  pending.value = new Set()
-  override.value = new Map()
-  flushDeferred()
-}
-
-async function commitTrial(useAlt = false): Promise<void> {
-  const tr = trial.value
-  const res = tr?.result
-  if (!tr || !res || committing.value) return
-  if (useAlt && !res.alternative) return
-  if (!useAlt && res.result !== 'ok') return
-  if (useAlt) trial.value = { ...tr, showAlt: true }
-  const changes = useAlt ? res.alternative!.changes : res.changes
-  const body: RescheduleRequest = {
-    ...tr.body,
-    dry_run: false,
-    on_block: useAlt ? 'shrink' : 'reject',
-    expect: expectOf(changes, tr.seq),
-  }
-  committing.value = true
-  try {
-    const done = await tlApi.reschedule(projectKey.value, tr.seq, tr.version, body)
-    const items = done.items ?? []
-    for (const it of items) myVersions.set(it.seq, it.version)
-    if (items.length > 0) {
-      const by = new Map(items.map((i) => [i.seq, i]))
-      tickets.value = tickets.value.map((t) => (by.has(t.seq) ? { ...t, ...by.get(t.seq)! } : t))
-    }
-    trial.value = null
-    setResult('ok', uiText('確定しました（{value0}件を動かしました）', { value0: done.changes.length }))
-  } catch (e) {
-    const err = toApiError(e)
-    if (err.status === 409) {
-      // 他の人が先に動かした（`stale_plan`）か、きっかけの版が違う。取り直して試算し直し、もう一度確認を求める
-      await reloadNow()
-      const fresh = ticketOf(tr.seq)
-      if (fresh) {
-        const again: Trial = { ...tr, version: fresh.version, result: null, stale: true, showAlt: false }
-        trial.value = again
-        committing.value = false
-        await runTrial(again)
-        if (trial.value) trial.value = { ...trial.value, stale: true }
-        return
-      }
-    }
-    trial.value = null
-    setResult('error', err.message)
-  } finally {
-    committing.value = false
-    flushDeferred()
-  }
 }
 
 /** 試算し直す前に、いまの状態を取り直して当てる（定期取得の結果は待たない） */
@@ -1622,111 +951,18 @@ async function reloadNow(): Promise<void> {
   }
 }
 
-function ghostsFor(r: RowLayout): GhostView[] {
-  const t = trial.value
-  if (!t?.result) return []
-  const out: GhostView[] = []
-  const alt = t.showAlt && t.result.alternative !== null
-  for (const c of activeChanges.value) {
-    const bar = r.bars.find((b) => b.seq === c.seq)
-    if (!bar) continue
-    const y = laneTop(r.lane.get(keyOf(bar)) ?? 0)
-    const x = X(c.after.start_at)
-    const w = Math.max(3, X(c.after.due_at) - x)
-    const ds = c.after.start_at - c.before.start_at
-    const de = c.after.due_at - c.before.due_at
-    let label: string
-    if (c.seq === t.seq) {
-      label =
-        t.op === 'start'
-          ? uiText('開始 {value0}', { value0: clock(viewTz.value, c.after.start_at, withSec.value) })
-          : uiText('終了 {value0}', { value0: clock(viewTz.value, c.after.due_at, withSec.value) })
-    } else if (ds === de) {
-      label = fmtSigned(ds)
-    } else {
-      label = [ds !== 0 ? uiText('始{value0}', { value0: fmtSigned(ds) }) : '', de !== 0 ? uiText('終{value0}', { value0: fmtSigned(de) }) : '']
-        .filter((p) => p !== '')
-        .join(' ')
-    }
-    out.push({ key: `g${c.seq}`, x, w, y, cls: `${c.seq === t.seq ? 'src' : ''} ${alt ? 'sug' : ''}`, label })
-  }
-  const block = t.result.block
-  if (t.result.result === 'blocked' && block && !alt) {
-    const bar = r.bars.find((b) => b.seq === block.seq)
-    if (bar) {
-      const { x, w } = spanX(bar.s, bar.e)
-      const label =
-        block.code === 'overlaps_previous'
-          ? uiText('前は動かしません')
-          : uiText('{value0} 足りません', { value0: fmtDur(block.short_ms) })
-      out.push({ key: `b${block.seq}`, x, w, y: laneTop(r.lane.get(keyOf(bar)) ?? 0), cls: 'block', label })
-    }
-  }
-  return out
-}
-
-/** 影が画面の外にあれば、その時刻（`[13:20 の影へ →]`） */
-const farGhost = computed<number | null>(() => {
-  const t = trial.value
-  if (!t?.result) return null
-  let at: number | null = null
-  for (const c of activeChanges.value) at = Math.max(at ?? 0, c.after.start_at)
-  if (at === null) return null
-  const x = X(at)
-  return x < scrollLeft.value || x > scrollLeft.value + bodyW.value - 40 ? at : null
+const { trial, committing, activeChanges, startTrial, cancelTrial, commitTrial, ghostsFor, farGhost, trialNotice } = useTimelineRipple({
+  projectKey, tickets, pending, override, myVersions, result, setResult, flushDeferred, toApiError,
+  reloadNow, ticketOf, X, spanX, scrollLeft, bodyW, viewTz, withSec,
 })
 
-/** 試算の通知の中身 */
-const trialNotice = computed(() => {
-  const t = trial.value
-  if (!t) return null
-  const what = t.op === 'start' ? uiText('開始') : uiText('終了')
-  const opName =
-    t.op === 'now' ? uiText('［いままで延ばす］') : t.op === 'compact' ? uiText('［ここで詰める］') : t.op === 'align' ? uiText('［依存に合わせる］') : ''
-  const head =
-    t.op === 'align'
-      ? uiText('依存を作りました（{value0}）', { value0: t.note })
-      : t.from !== null && t.to !== null
-      ? uiText('{value0} の{value1} {value2} → {value3}（{value4}）', {
-          value0: shortTitle(t.title),
-          value1: what,
-          value2: clock(viewTz.value, t.from, withSec.value),
-          value3: clock(viewTz.value, t.to, withSec.value),
-          value4: fmtSigned(t.to - t.from),
-        })
-      : shortTitle(t.title)
-  if (!t.result) return { kind: 'pending' as const, opName, head, tail: uiText('試算しています…'), alt: '' }
-  if (t.result.result === 'ok') {
-    const moved = t.result.changes.filter((c) => c.seq !== t.seq)
-    const names = moved.map((c) => shortTitle(ticketOf(c.seq)?.title ?? `pb-${c.seq}`, 8)).join('・')
-    const tk = ticketOf(t.seq)
-    const tail =
-      moved.length > 0
-        ? t.op === 'align'
-          ? uiText('依存に合わせて{value0}件が動きます（{value1}）', { value0: moved.length, value1: names })
-          : uiText('後ろの{value0}件が動きます（{value1}）', { value0: moved.length, value1: names })
-        : !tk?.no_overlap
-          ? uiText('時間重複チェック無しなので、ほかは動きません')
-          : t.to !== null && t.from !== null && t.to < t.from
-          ? uiText('後ろは動きません（隙間が空きます）')
-          : uiText('隙間で吸収し、後ろは動きません')
-    return { kind: 'ok' as const, opName, head, tail, alt: '' }
-  }
-  const msg = t.result.block?.message ?? ''
-  let alt = ''
-  if (t.result.alternative) {
-    const shrunk = t.result.alternative.changes.filter((c) => c.reason === 'shrink' && c.seq !== t.seq)
-    alt = shrunk
-      .map((c) =>
-        uiText('{value0} を {value1}', {
-          value0: shortTitle(ticketOf(c.seq)?.title ?? `pb-${c.seq}`, 8),
-          value1: fmtDur(c.after.due_at - c.after.start_at),
-        }),
-      )
-      .join('、')
-    if (alt === '') alt = uiText('縮めて')
-  }
-  return { kind: 'blocked' as const, opName, head, tail: msg, alt }
+// ── 依存線と依存を引く（useTimelineDeps）──────────────────────────
+
+const { hoverSeq, depLines, linkDrag, linkDragView, onBarDown, onBarClick } = useTimelineDeps({
+  projectKey, links, mode: computed(() => display.value.mode), rowViews, canPlan,
+  trialOpen: computed(() => trial.value !== null), committing, scroller, labelW: LW, axisH: AH,
+  result, onScroll, flushDeferred, setResult, toApiError, reloadNow, ticketOf, openDetail,
+  alignAfter: (seq: number, note: string) => startTrial(seq, 'align', undefined, note),
 })
 
 // ── ドラッグ ─────────────────────────────────────────────────
@@ -1937,24 +1173,19 @@ const stepName = computed(() => {
   return v ? fullNameOf(v) : uiText('いま（当日の予定）')
 })
 
-const zoomLabelSources: Record<ZoomKey, string> = { sec: '秒', min: '分', hour: '時' }
+// ── 見出しの道具へ渡す文脈 ─────────────────────────────────────
 
-const baselineChip = computed(() =>
-  selectedBaseline.value ? nameOf(selectedBaseline.value) : uiText('重ねない'),
-)
-
-function baselineMenuItems(): { key: string; label: string; danger: boolean }[] {
-  return [{ key: 'delete', label: uiText('この版を消す'), danger: true }]
+const headerCtx: TimelineHeaderContext = {
+  openMenu, queryValue, setQuery, rowFilter, timelineEpics, epicChoices: epicChoices.choices, sleeveStyle, members, statuses, tags,
+  currentZoom, pickZoom, toNow, spanKey, atMs, spanChip, pickAt, pickSpan, viewTz,
+  selectedBaseline, selectedBaselineId, baselineList, nameOf, canManageBaselines, deleting, startStep,
+  pollWarn, pollAge, moreItems, onMore,
 }
 
 // ── 起動と追随 ───────────────────────────────────────────────
 
-let clockTimer: ReturnType<typeof setInterval> | undefined
-let resizeObserver: ResizeObserver | null = null
-let placed = false
-
 function startAll(): void {
-  placed = false
+  unplace()
   loaded.value = false
   tickets.value = []
   epics.value = []
@@ -1979,50 +1210,19 @@ function startAll(): void {
 onMounted(() => {
   loadPaneWidth()
   window.addEventListener('keydown', onKeydown, true)
-  document.addEventListener('pointerdown', onDocumentPointerDown)
   document.addEventListener('visibilitychange', onVisibility)
   startAll()
   pollTimer = setInterval(poll, POLL_MS)
-  clockTimer = setInterval(() => {
-    const t = Date.now()
-    tickNow.value = t
-    // 「いま」の線は、秒の段階では毎秒、それ以外は毎分だけ描き直す
-    if (withSec.value || Math.floor(t / MIN) !== Math.floor(now.value / MIN)) now.value = t
-  }, SEC)
-  resizeObserver = new ResizeObserver(() => {
-    bodyW.value = Math.max(100, (scroller.value?.clientWidth ?? 900) - LW)
-  })
-  if (scroller.value) resizeObserver.observe(scroller.value)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown, true)
-  document.removeEventListener('pointerdown', onDocumentPointerDown)
   document.removeEventListener('visibilitychange', onVisibility)
   clearInterval(pollTimer)
-  clearInterval(clockTimer)
   clearTimeout(otherTimer)
   clearTimeout(flashTimer)
   clearTimeout(resultTimer)
-  resizeObserver?.disconnect()
   projectStore.clearCurrent()
-})
-
-// 最初に取れたら「いま」を `[いま]` と同じ位置に置く
-watch(loaded, async (v) => {
-  if (!v || placed) return
-  await nextTick()
-  bodyW.value = Math.max(100, (scroller.value?.clientWidth ?? 900) - LW)
-  if (spanKey.value !== null || atMs.value !== null) await applySpan()
-  else await placeLeft(now.value - viewMs.value * 0.3)
-  placed = true
-})
-
-// 幅が変わったら、見ている左端を保って描き直す。表示期間が付いていれば同じ期間が収まるように合わせ直す
-watch(bodyW, (w, old) => {
-  if (!placed || w === old) return
-  if (spanKey.value !== null) pps.value = ppsForSpan(spanKey.value, w, PPS_MIN, PPS_MAX)
-  void placeLeft(lastLeft)
 })
 
 watch(fetchKey, () => {
@@ -2041,151 +1241,7 @@ watch(projectKey, (key, prev) => {
   <div class="tl-page" :data-mode="display.mode">
     <PageHeader :title="$ui('タイムライン')">
       <template #actions>
-        <div ref="toolsEl" class="tl-tools">
-          <!-- 行（見る人ごとの絞り込み。URL の parent） -->
-          <div class="tl-dd">
-            <button type="button" class="tl-chip" :class="{ on: rowFiltered }" :aria-expanded="openMenu === 'rows'" @click="toggleMenu('rows')">
-              <span class="k">{{ $ui('表示するエピック') }}</span> {{ rowSelected.length }}/{{ rowChoices.length }} ▾
-            </button>
-            <div v-if="openMenu === 'rows'" class="tl-panel">
-              <p class="ph">{{ $ui('見る行（エピック）を選ぶ。URL に残ります') }}</p>
-              <label v-for="c in rowChoices" :key="c.seq" class="tl-check">
-                <input
-                  type="checkbox"
-                  :checked="rowSelected.includes(c.seq)"
-                  @change="setRows(($event.target as HTMLInputElement).checked ? [...rowSelected, c.seq] : rowSelected.filter((s) => s !== c.seq))"
-                />
-                <span class="sw" :style="sleeveStyle(c.seq)" aria-hidden="true"></span>
-                <span class="tl-check-title">{{ c.title }}</span>
-              </label>
-              <div class="pf">
-                <button type="button" class="secondary small" @click="setRows([])">{{ $ui('全行') }}</button>
-              </div>
-            </div>
-          </div>
-          <span v-if="rowSummary" class="tl-rowsum" :title="rowSummary">{{ rowSummary }}</span>
-
-          <div class="tl-dd">
-            <button type="button" class="tl-chip" :class="{ on: filterCount > 0 }" :aria-expanded="openMenu === 'filter'" @click="toggleMenu('filter')">
-              {{ $ui('絞り込み') }}<template v-if="filterCount > 0">（{{ filterCount }}）</template> ▾
-            </button>
-            <div v-if="openMenu === 'filter'" class="tl-panel tl-filter">
-              <label class="filter">
-                <span class="filter-label">{{ $ui('担当') }}</span>
-                <select :value="queryValue('assignee')" @change="setQuery({ assignee: ($event.target as HTMLSelectElement).value })">
-                  <option value="">{{ $ui('すべて') }}</option>
-                  <option value="me">{{ $ui('自分') }}</option>
-                  <option value="none">{{ $ui('未割当') }}</option>
-                  <option v-for="m in members" :key="m.actor_id" :value="m.actor_id">{{ m.display_name }}</option>
-                </select>
-              </label>
-              <label class="filter">
-                <span class="filter-label">{{ $ui('状態') }}</span>
-                <select :value="stateValue" @change="setState(($event.target as HTMLSelectElement).value)">
-                  <option value="">{{ $ui('すべて') }}</option>
-                  <optgroup :label="$ui('進み具合')">
-                    <option value="open:true">{{ $ui('未完了') }}</option>
-                    <option value="open:false">{{ $ui('完了') }}</option>
-                  </optgroup>
-                  <optgroup :label="$ui('区分')">
-                    <option v-for="c in statusCategoryOrder" :key="c" :value="`status_category:${c}`">{{ statusCategoryLabels[c] }}</option>
-                  </optgroup>
-                  <optgroup :label="$ui('ステータス')">
-                    <option v-for="s in statuses" :key="s.key" :value="`status:${s.key}`">{{ statusLabel(s.key, s.name) }}</option>
-                  </optgroup>
-                </select>
-              </label>
-              <label class="filter">
-                <span class="filter-label">{{ $ui('タグ') }}</span>
-                <select :value="queryValue('tag')" @change="setQuery({ tag: ($event.target as HTMLSelectElement).value })">
-                  <option value="">{{ $ui('すべて') }}</option>
-                  <option value="none">{{ $ui('未分類') }}</option>
-                  <option v-for="t in tags" :key="t.id" :value="t.id">{{ t.name }}</option>
-                </select>
-              </label>
-              <button type="button" class="secondary small" :disabled="filterCount === 0" @click="clearFilters">{{ $ui('解除') }}</button>
-            </div>
-          </div>
-
-          <div class="tl-seg" role="group" :aria-label="$ui('拡大縮小の段階')">
-            <button v-for="k in ZOOM_ORDER" :key="k" type="button" :aria-pressed="currentZoom === k" @click="pickZoom(k)">
-              {{ $ui(zoomLabelSources[k]) }}
-            </button>
-          </div>
-          <button type="button" class="secondary small" @click="toNow">{{ $ui('いま') }}</button>
-          <!-- 表示期間（5.15「表示期間」。pb-320）。開始日時と期間で、本体の幅にちょうど収める。
-               ヘッダが詰まるので、選んだ期間の札だけを出し、入力はパネルに畳む。
-               チップは見出しの右寄りにあるので、パネルはチップの右端に揃えて左へ開く（右へ開くと画面の外へ切れる） -->
-          <div class="tl-dd">
-            <button type="button" class="tl-chip" :class="{ on: spanKey !== null || atMs !== null }" :aria-expanded="openMenu === 'span'" @click="toggleMenu('span')">
-              {{ spanChip }} ▾
-            </button>
-            <div v-if="openMenu === 'span'" class="tl-panel right tl-span" role="group" :aria-label="$ui('表示期間')">
-              <label class="filter">
-                <span class="filter-label">{{ $ui('開始日時') }}</span>
-                <input
-                  type="datetime-local"
-                  class="tl-at"
-                  :value="atDraft"
-                  :title="$ui('開始日時（空なら「いま」）')"
-                  @input="atDraft = ($event.target as HTMLInputElement).value"
-                  @change="pickAt(($event.target as HTMLInputElement).value)"
-                />
-              </label>
-              <label class="filter">
-                <span class="filter-label">{{ $ui('期間') }}</span>
-                <select class="tl-spansel" :value="spanKey ?? ''" @change="pickSpan(($event.target as HTMLSelectElement).value)">
-                  <option value="">{{ $ui('指定しない') }}</option>
-                  <option v-for="k in SPAN_ORDER" :key="k" :value="k">{{ $ui(spanLabelSources[k]) }}</option>
-                </select>
-              </label>
-              <button type="button" class="secondary small" :disabled="spanKey === null && atMs === null" @click="setQuery({ span: '', at: '' })">{{ $ui('解除') }}</button>
-            </div>
-          </div>
-          <span class="tl-vsep" aria-hidden="true"></span>
-
-          <!-- 重ねている版の札（押せない表示。pb-322）。重ねていなければ出さない -->
-          <span v-if="selectedBaseline !== null" class="tl-chip tl-chip-static on" :title="baselineChip">
-            <span class="k">{{ $ui('当初計画') }}</span> {{ baselineChip }}
-          </span>
-          <span class="tl-poll mono" :class="{ warn: pollWarn }" :title="$ui('5秒ごとに取り直します')">{{ pollAge }}</span>
-          <!-- メニュー（5.15「ヘッダとメニュー」）。版の一覧はこの下に開く -->
-          <div class="tl-dd tl-more">
-            <UserActionsMenu :items="moreItems" :label="$ui('タイムラインのメニュー')" @select="onMore" />
-            <div v-if="openMenu === 'baseline'" class="tl-panel right tl-versions">
-              <p class="ph">{{ $ui('重ねる版（保存した日時の新しい順）') }}</p>
-              <label class="tl-check">
-                <input type="radio" name="tl-baseline" :checked="selectedBaselineId === null" @change="setQuery({ baseline: 'none' }); openMenu = null" />
-                {{ $ui('重ねない') }}
-              </label>
-              <p v-if="baselineList.length === 0" class="tl-hint">{{ $ui('保存した版はまだありません') }}</p>
-              <div v-for="b in baselineList" :key="b.id" class="tl-vrow">
-                <label class="tl-check">
-                  <input
-                    type="radio"
-                    name="tl-baseline"
-                    :checked="selectedBaselineId === b.id"
-                    @change="setQuery({ baseline: b.id === baselineList[0]?.id ? '' : b.id }); openMenu = null"
-                  />
-                  <span class="tl-check-title">{{ nameOf(b) }}</span>
-                  <span class="tl-who">{{ b.created_by.display_name }}</span>
-                </label>
-                <UserActionsMenu
-                  v-if="canManageBaselines"
-                  compact
-                  :items="baselineMenuItems()"
-                  :label="$ui('{value0} の版の操作', { value0: nameOf(b) })"
-                  @select="deleting = b"
-                />
-              </div>
-              <div class="pf">
-                <button type="button" class="secondary small" :disabled="baselineList.length === 0" @click="startStep">
-                  {{ $ui('タイムライン変更推移を見る（最初の版 → いま）') }}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <TimelineHeaderTools :ctx="headerCtx" />
       </template>
     </PageHeader>
 
@@ -2536,32 +1592,7 @@ watch(projectKey, (key, prev) => {
     max-width: 100%;
   }
 
-  /* `.tl-page` を前に付ける。下の `.tl-tools`（nowrap）が後に書かれており、同じ強さだと負ける */
-  .tl-page .tl-tools {
-    flex-wrap: wrap;
-    row-gap: var(--pb-space-2);
-  }
-
-  /* ［⋯］は折り返した行の右端へ寄せる。メニューも版の一覧もボタンの右端に揃えて左へ開くので、
-     左寄りに置くと画面の左へはみ出す */
-  .tl-page .tl-more {
-    margin-left: auto;
-  }
-
-  /* 道具のパネル（表示するエピック・絞り込み・表示期間・版の一覧）は、見出しの直下に横幅いっぱいで出す。
-     チップに揃えて開くと、折り返した後のチップの位置しだいで左右どちらかが画面の外へ切れる。
-     基準を見出し（position: relative）へ移すため、`.tl-dd` の基準を外す */
-  .tl-page .tl-dd {
-    position: static;
-  }
-
-  .tl-page .tl-tools .tl-panel {
-    top: calc(100% + 4px);
-    left: var(--pb-space-3);
-    right: var(--pb-space-3);
-    min-width: 0;
-    max-width: none;
-  }
+  /* 道具そのものの折り返しと、パネルを見出しの直下に出すのは TimelineHeaderTools が持つ */
 }
 
 .mono {
@@ -2573,229 +1604,11 @@ watch(projectKey, (key, prev) => {
   color: var(--pb-text-muted);
 }
 
-/* ── 見出しの道具 ── */
-.tl-tools {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: nowrap;
-  min-width: 0;
-}
-
-.tl-dd {
-  position: relative;
-  flex: none;
-}
-
-.tl-chip {
-  font: inherit;
-  font-size: 12px;
-  color: var(--pb-text);
-  background: var(--pb-bg);
-  border: 1px solid var(--pb-border);
-  border-radius: var(--pb-radius);
-  padding: 3px 8px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.tl-chip {
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tl-chip:hover {
-  background: var(--pb-hover);
-}
-
-.tl-chip.on {
-  border-color: var(--pb-accent);
-  box-shadow: inset 0 0 0 1px var(--pb-accent);
-}
-
-.tl-chip .k {
-  color: var(--pb-text-muted);
-}
-
-/* 重ねている版の札（押せない表示。pb-322）。ボタンに見せないよう地と枠を消し、破線で「計画」を示す */
-.tl-chip-static,
-.tl-chip-static:hover {
-  display: inline-block;
-  cursor: default;
-  background: none;
-  border-style: dashed;
-  box-shadow: none;
-}
-
-.tl-tools :deep(button.small),
+/* ── 見出しの道具（TimelineHeaderTools が持つ）と、ダイアログの添え書き ── */
 .tl-notice button.small {
   font-size: 12px;
   padding: 3px 10px;
   white-space: nowrap;
-}
-
-.tl-tools button[aria-pressed='true'] {
-  background: var(--pb-accent);
-  border-color: var(--pb-accent);
-  color: var(--pb-on-accent);
-}
-
-.tl-rowsum {
-  font-size: 12px;
-  color: var(--pb-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 180px;
-}
-
-.tl-vsep {
-  width: 1px;
-  height: 20px;
-  background: var(--pb-line);
-  flex: none;
-}
-
-.tl-seg {
-  display: inline-flex;
-  flex: none;
-  border: 1px solid var(--pb-border);
-  border-radius: var(--pb-radius);
-  overflow: hidden;
-}
-
-.tl-seg button {
-  font: inherit;
-  font-size: 12px;
-  padding: 3px 10px;
-  border: 0;
-  border-left: 1px solid var(--pb-line);
-  border-radius: 0;
-  background: var(--pb-bg);
-  color: var(--pb-text);
-  cursor: pointer;
-}
-
-.tl-seg button:first-child {
-  border-left: 0;
-}
-
-.tl-seg button[aria-pressed='true'] {
-  background: var(--pb-accent);
-  color: var(--pb-on-accent);
-}
-
-.tl-poll {
-  font-size: 11px;
-  color: var(--pb-text-muted);
-  white-space: nowrap;
-  min-width: 5.5em;
-  text-align: right;
-}
-
-.tl-poll.warn {
-  color: var(--pb-danger-text);
-}
-
-.tl-panel {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: 30;
-  display: grid;
-  gap: 2px;
-  min-width: 300px;
-  max-width: 440px;
-  padding: var(--pb-space-2);
-  background: var(--pb-bg);
-  border: 1px solid var(--pb-border);
-  border-radius: 8px;
-  box-shadow: var(--pb-shadow-2);
-  font-size: 13px;
-}
-
-.tl-panel.right {
-  left: auto;
-  right: 0;
-}
-
-.tl-versions {
-  min-width: 380px;
-}
-
-.tl-panel .ph {
-  margin: 0 0 4px;
-  padding: 2px 4px 6px;
-  font-size: 11px;
-  color: var(--pb-text-muted);
-  border-bottom: 1px solid var(--pb-line);
-}
-
-.tl-panel .pf {
-  display: flex;
-  gap: 6px;
-  padding-top: 6px;
-  margin-top: 4px;
-  border-top: 1px solid var(--pb-line);
-}
-
-.tl-filter {
-  gap: var(--pb-space-2);
-}
-
-.filter {
-  display: grid;
-  gap: 2px;
-}
-
-.filter-label {
-  font-size: 12px;
-  color: var(--pb-text-muted);
-}
-
-.tl-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px;
-  border-radius: 4px;
-  cursor: pointer;
-  min-width: 0;
-}
-
-.tl-check:hover {
-  background: var(--pb-hover);
-}
-
-.tl-check-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.tl-check .sw {
-  width: 8px;
-  height: 14px;
-  flex: none;
-}
-
-.tl-vrow {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.tl-vrow .tl-check {
-  flex: 1 1 auto;
-}
-
-.tl-who {
-  flex: none;
-  font-size: 11px;
-  color: var(--pb-text-muted);
 }
 
 .tl-hint {
@@ -3141,17 +1954,6 @@ watch(projectKey, (key, prev) => {
   /* 描く範囲の外のバー・影・線はスクロールの幅を広げない（5.15「時間軸の範囲」。pb-320）。
      縦は札（.gl・.who）がはみ出すので切らない */
   overflow-x: clip;
-}
-
-.tl-span {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: flex-start;
-}
-
-.tl-at {
-  width: 13em;
 }
 
 /* 空いた所のドラッグで作れる（5.15「チケットを作る」）。作れない人にはカーソルも変えない */
