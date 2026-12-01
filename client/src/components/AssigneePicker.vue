@@ -21,6 +21,7 @@ import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 
 import type { ProjectMember } from '../api/projects'
 import Avatar from './Avatar.vue'
+import { onEnterCommit } from './ticketDetailContext'
 
 const props = defineProps<{
   /** いまの担当。`null` は未割当 */
@@ -198,7 +199,7 @@ defineExpose({ close })
           class="search"
           :placeholder="$ui('名前で絞り込む')"
           :aria-label="$ui('担当を名前で絞り込む')"
-          @keydown.enter.prevent="onEnter"
+          @keydown.enter="onEnterCommit($event, onEnter)"
         />
 
         <div class="options" role="listbox">
