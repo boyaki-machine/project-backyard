@@ -19,7 +19,7 @@
 | 対象 | 数 | 数え方 |
 |---|---|---|
 | ルート | 29 | `routes.ts` の `path:` の数。うち1件はプラグインのビューで、登録表（`plugins/registry.ts`）から作る。いまは `timeline` の1つ |
-| spec（PC） | 100 | `ls client/e2e/*.spec.ts` |
+| spec（PC） | 105 | `ls client/e2e/*.spec.ts` |
 | spec（モバイル） | 13 | `ls client/e2e/mobile/*.spec.ts` |
 
 ## 表
@@ -52,7 +52,7 @@
 | `/p/:key/docs` | doc-classification、docs-flows、m/docs | docs-flows | error-paths-project | docs-flows | docs-flows | docs-flows | route-guards | doc-classification、docs-flows、m/docs、role-gating | docs-flows | 予定 |
 | `/p/:key/docs/:path` | docs-flows、m/docs | docs-flows、m/docs | error-paths-project | docs-flows | docs-flows | docs-flows | deep-link-login、docs-flows | doc-classification、docs-flows、m/docs、role-gating | —（書きかけを保たない。設計で決める） | 予定 |
 | `/p/:key/settings` | project-settings-views、project-role-table、m/project-settings | project-settings-views、project-members | error-paths-project | project-inputs | project-inputs | project-delete、project-role-table | deep-link-login、route-guards | project-members、project-roles、project-role-table、project-delete、role-gating | m/project-settings（PC はタブを保たない） | dialog-keys |
-| `/p/:key/settings/agents` | 予定 | 予定 | error-paths-project | 予定 | 予定 | 予定 | route-guards | agents-setup、route-guards、role-gating | —（保つ状態が無い） | 予定 |
+| `/p/:key/settings/agents` | agent-setup-page | agent-setup-page | error-paths-project | agent-setup-page | —（利用者の入力が出ない。キーは英数字だけで、系統A の生成物にプロジェクト名は入らない） | agent-setup-page | route-guards | agents-setup、route-guards、role-gating | —（保つ状態が無い） | 予定 |
 | `/p/:key/board` | —（未実装のプレースホルダ。文言は user-guidance と i18n-pages が見る） | — | — | — | — | — | —（未実装のプレースホルダ） | — | — | — |
 | `/p/:key/history` | —（未実装のプレースホルダ。文言は i18n-pages が見る） | — | — | — | — | — | —（未実装のプレースホルダ） | — | — | — |
 
@@ -61,12 +61,12 @@
 | ルート | 正常 | 準正常 | 異常 | 境界 | 文字 | 操作 | 遷移 | 権限 | 保持 | a11y |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `/admin/users` | avatar、system-roles、agent-controls、admin-users、m/admin | admin-users | error-paths-account | admin-users | admin-users | admin-users | m/admin、route-guards | system-roles、m/admin | —（絞り込みを保たない） | dialog-keys |
-| `/admin/users/:id` | system-roles、m/admin | admin-users（自分自身の無効化・削除の拒否） | error-paths-account | 予定 | admin-users | 予定 | system-roles（一覧から開く・直に開く） | system-roles | — | 予定 |
-| `/admin/settings` | work-sweep、delegation-feature-toggle、m/admin | server-error-message、me-and-settings | error-paths-account | me-and-settings（値域の外・空・知らないキー） | 予定 | work-sweep、me-and-settings | route-guards | system-roles、m/admin | —（タブを保たない） | 予定 |
-| `/admin/audit` | audit-page、m/admin | 予定 | error-paths-account | list-boundaries | 予定 | audit-page | route-guards | m/admin | —（絞り込みを保たない） | dialog-keys |
+| `/admin/users/:id` | system-roles、m/admin | admin-users（自分自身の無効化・削除の拒否） | error-paths-account | admin-user-detail | admin-users | admin-user-detail | system-roles（一覧から開く・直に開く） | system-roles | — | 予定 |
+| `/admin/settings` | work-sweep、delegation-feature-toggle、m/admin | server-error-message、me-and-settings | error-paths-account | me-and-settings（値域の外・空・知らないキー） | admin-settings-text（モック。自由な文字列は待受アドレスだけで、実サーバで変えると待受が張り替わる） | work-sweep、me-and-settings | route-guards | system-roles、m/admin | —（タブを保たない） | 予定 |
+| `/admin/audit` | audit-page、m/admin | audit-inputs（絞り込みで0件）、audit-page（全体が0件） | error-paths-account | list-boundaries | audit-inputs | audit-page | route-guards | m/admin | —（絞り込みを保たない） | dialog-keys |
 | `/me` | avatar、i18n-menu、m/settings | auth-flows | error-paths-account | me-and-settings | me-and-settings | avatar、view-mode | auth-flows、route-guards | —（本人だけの頁） | view-mode、m/settings | dialog-keys |
-| `/me/tokens` | me-tokens | me-tokens | error-paths-account | me-tokens | 予定 | me-tokens、m/settings | route-guards | —（本人だけの頁） | — | dialog-keys |
-| `/me/agents` | agent-controls、agent-evaluate-grant、agent-planning、agents-setup、m/agents | agent-connect-guidance、agent-wait-platform | error-paths-account | agents-setup | 予定 | agent-bridge-platform、agents-setup、m/agents | route-guards | —（本人だけの頁） | — | dialog-keys |
+| `/me/tokens` | me-tokens | me-tokens | error-paths-account | me-tokens | me-names-text | me-tokens、m/settings | route-guards | —（本人だけの頁） | — | dialog-keys |
+| `/me/agents` | agent-controls、agent-evaluate-grant、agent-planning、agents-setup、m/agents | agent-connect-guidance、agent-wait-platform | error-paths-account | agents-setup | me-names-text | agent-bridge-platform、agents-setup、m/agents | route-guards | —（本人だけの頁） | — | dialog-keys |
 
 ### 画面をまたぐもの
 
