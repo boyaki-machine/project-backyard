@@ -112,14 +112,35 @@ function replace(next: Notification) {
   items.value = items.value.map((n) => (n.id === next.id ? next : n))
 }
 
+/**
+ * 送っている最中の通知の ID。**同じ行の操作は送り終わるまで受けない**——遅い間に二度押すと、
+ * 削除や既読の切り替えを2件送ってしまう（他の画面の保存と同じ防ぎ）
+ */
+const pending = ref<ReadonlySet<string>>(new Set())
+const readingAll = ref(false)
+
+async function withPending(id: string, run: () => Promise<void>): Promise<void> {
+  if (pending.value.has(id)) return
+  pending.value = new Set([...pending.value, id])
+  try {
+    await run()
+  } finally {
+    const next = new Set(pending.value)
+    next.delete(id)
+    pending.value = next
+  }
+}
+
 async function setRead(n: Notification, read: boolean) {
   if ((n.read_at !== null) === read) return
-  try {
-    replace(await setNotificationRead(n.id, read))
-    store.unread = Math.max(0, store.unread + (read ? -1 : 1))
-  } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : uiText('通知を更新できませんでした')
-  }
+  await withPending(n.id, async () => {
+    try {
+      replace(await setNotificationRead(n.id, read))
+      store.unread = Math.max(0, store.unread + (read ? -1 : 1))
+    } catch (e: unknown) {
+      error.value = e instanceof Error ? e.message : uiText('通知を更新できませんでした')
+    }
+  })
 }
 
 /** 遷移先のリンク：**既読にしてから移る** */
@@ -135,23 +156,29 @@ function onRowClick(n: Notification, event: MouseEvent) {
 }
 
 async function remove(n: Notification) {
-  try {
-    await deleteNotification(n.id)
-    items.value = items.value.filter((x) => x.id !== n.id)
-    total.value = Math.max(0, total.value - 1)
-    if (n.read_at === null) store.unread = Math.max(0, store.unread - 1)
-  } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : uiText('通知を削除できませんでした')
-  }
+  await withPending(n.id, async () => {
+    try {
+      await deleteNotification(n.id)
+      items.value = items.value.filter((x) => x.id !== n.id)
+      total.value = Math.max(0, total.value - 1)
+      if (n.read_at === null) store.unread = Math.max(0, store.unread - 1)
+    } catch (e: unknown) {
+      error.value = e instanceof Error ? e.message : uiText('通知を削除できませんでした')
+    }
+  })
 }
 
 async function readAll() {
+  if (readingAll.value) return
+  readingAll.value = true
   try {
     await readAllNotifications()
     store.unread = 0
     await load(true)
   } catch (e: unknown) {
     error.value = e instanceof Error ? e.message : uiText('通知を更新できませんでした')
+  } finally {
+    readingAll.value = false
   }
 }
 </script>
@@ -160,7 +187,7 @@ async function readAll() {
   <div class="page">
     <PageHeader :title="$ui('通知')">
       <template #actions>
-        <button type="button" :disabled="store.unread === 0" @click="readAll">{{ $ui('すべて既読にする') }}</button>
+        <button type="button" :disabled="store.unread === 0 || readingAll" @click="readAll">{{ $ui('すべて既読にする') }}</button>
       </template>
     </PageHeader>
 
@@ -200,10 +227,10 @@ async function readAll() {
             <span>{{ $ui('通知元：{name}', { name: n.source.name }) }}</span>
           </p>
           <span class="actions">
-            <button type="button" class="link" @click="setRead(n, n.read_at === null)">
+            <button type="button" class="link" :disabled="pending.has(n.id)" @click="setRead(n, n.read_at === null)">
               {{ n.read_at === null ? $ui('既読にする') : $ui('未読に戻す') }}
             </button>
-            <button type="button" class="link" @click="remove(n)">{{ $ui('削除') }}</button>
+            <button type="button" class="link" :disabled="pending.has(n.id)" @click="remove(n)">{{ $ui('削除') }}</button>
           </span>
         </article>
       </section>
