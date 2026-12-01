@@ -19,7 +19,7 @@
 | 対象 | 数 | 数え方 |
 |---|---|---|
 | ルート | 29 | `routes.ts` の `path:` の数。うち1件はプラグインのビューで、登録表（`plugins/registry.ts`）から作る。いまは `timeline` の1つ |
-| spec（PC） | 86 | `ls client/e2e/*.spec.ts` |
+| spec（PC） | 87 | `ls client/e2e/*.spec.ts` |
 | spec（モバイル） | 13 | `ls client/e2e/mobile/*.spec.ts` |
 
 ## 表
@@ -49,8 +49,8 @@
 | `/p/:key/gantt` | gantt、gantt-edit、agent-planning、m/gantt | gantt-edit、link-lag | 予定 | gantt、link-lag | ticket-text | gantt-edit、gantt-excel、focus-mode | gantt、m/gantt、route-guards | gantt-edit、m/gantt | gantt | gantt-edit |
 | `/p/:key/timeline` | timeline-page、timeline-server、m/timeline | timeline-menu-nav、timeline-deps-ripple | timeline-menu-nav、timeline-deps-ripple | timeline-time-bounds | ticket-text | timeline-page、timeline-deps-ripple | timeline-menu-nav | timeline-menu-nav、timeline-deps-ripple | timeline-time-bounds | timeline-deps-ripple |
 | `/p/:key/insights` | agent-usage、m/settings | agent-usage | agent-usage | agent-usage | 予定 | 予定／m/settings | route-guards | m/settings | —（期間を保たない） | 予定 |
-| `/p/:key/docs` | doc-classification、m/docs | 予定 | 予定 | 予定 | 予定 | 予定 | route-guards | doc-classification、m/docs | 予定 | 予定 |
-| `/p/:key/docs/:path` | 予定／m/docs | 予定／m/docs | 予定 | 予定 | 予定 | 予定 | deep-link-login | doc-classification、m/docs | 予定 | 予定 |
+| `/p/:key/docs` | doc-classification、docs-flows、m/docs | docs-flows | 予定 | docs-flows | docs-flows | docs-flows | route-guards | doc-classification、docs-flows、m/docs | docs-flows | 予定 |
+| `/p/:key/docs/:path` | docs-flows、m/docs | docs-flows、m/docs | 予定 | docs-flows | docs-flows | docs-flows | deep-link-login、docs-flows | doc-classification、docs-flows、m/docs | —（書きかけを保たない。設計で決める） | 予定 |
 | `/p/:key/settings` | project-settings-views、project-role-table、m/project-settings | project-settings-views、project-members | 予定 | 予定 | 予定 | project-delete、project-role-table | deep-link-login、route-guards | project-members、project-roles、project-role-table、project-delete | m/project-settings（PC はタブを保たない） | 予定 |
 | `/p/:key/settings/agents` | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | route-guards | 予定 | —（保つ状態が無い） | 予定 |
 | `/p/:key/board` | —（未実装のプレースホルダ。文言は user-guidance と i18n-pages が見る） | — | — | — | — | — | —（未実装のプレースホルダ） | — | — | — |
