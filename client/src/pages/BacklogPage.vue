@@ -1977,9 +1977,13 @@ watch(projectKey, (key) => {
   background: var(--pb-elevated);
 }
 
+/* 段の名前と件数は段を見分けるためのもの。**幅が足りないときは、隣のスプリント名
+   （.sprint-active）が先に縮む**。段の名前は内容の幅（auto）を基準にし、スプリント名は
+   基準 0 で余りだけを受け取る。縮む量を比率で配ると、段の名前も 1px 未満だけ縮んで
+   「オンステー…」と切られる */
 .section-toggle {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   align-items: center;
   gap: var(--pb-space-2);
   min-width: 0;
@@ -2186,6 +2190,11 @@ watch(projectKey, (key) => {
    期間は縮ませない（日付が切れると読めない）。 */
 .sprint-active {
   display: flex;
+  /* 基準 0 で余りの幅だけを受け取る（段の名前は縮ませない）。余りが無くなって初めて
+     段の名前が縮む——狭い幅で見出しが溢れないよう、名前は縮められるまま残す。
+     伸びた箱の中では右に寄せ、ボタンの隣に置く */
+  flex: 1000 1 0;
+  justify-content: flex-end;
   align-items: baseline;
   gap: var(--pb-space-2);
   min-width: 0;

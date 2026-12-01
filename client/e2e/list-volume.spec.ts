@@ -160,17 +160,22 @@ test('上限の長さのタグ名・担当者名・プロジェクト名・ス�
 })
 
 test('上限の長さのスプリント名でも、段の名前（オンステージ）は切られない', async ({ page }) => {
-  test.fail(true, '1024px で長いスプリント名に押され、段の名前が「オンステ…」に切られる（起票済み）')
   await mockBacklogWorld(page, {
     items: [row(1, '段の仕事', { staged: true })], permissions: SPRINT_PERMS,
     sprints: [{ id: '01KSPRINT0000000000000001', name: long(MAX.sprintName, 'スプリント'), goal: null, start_at: null, end_at: null, all_day: true, status: 'active', ticket_count: 1, closed_count: 0 }],
   })
-  for (const width of [1440, 1024]) {
+  for (const width of [1440, 1024, 450]) {
     await openBacklog(page, '', width)
     const label = page.locator('.group-section').first().locator('.section-name')
     await expect(label).toHaveText('オンステージ')
-    // 文字が箱からはみ出して … で切られていない
-    expect(await label.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${width}px で段の名前が切られた`).toBe(true)
+    // 文字が箱からはみ出して … で切られていない。**小数のまま比べる**——scrollWidth は整数に
+    // 丸まり、1px 未満の縮み（それでも … は付く）を見逃す
+    const cut = await label.evaluate((e) => {
+      const r = document.createRange()
+      r.selectNodeContents(e)
+      return r.getBoundingClientRect().width - e.getBoundingClientRect().width
+    })
+    expect(cut, `${width}px で段の名前が切られた`).toBeLessThanOrEqual(0.01)
   }
 })
 
