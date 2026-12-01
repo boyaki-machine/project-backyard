@@ -93,17 +93,29 @@ function close(): void {
   trigger.value?.focus()
 }
 
+/** 開くまでの1フレームの間。二度押しで2回開きにいかない */
+let opening = false
+
 async function toggle(): Promise<void> {
   if (open.value) {
     close()
     return
   }
+  if (opening) return
+  opening = true
+  // **開く前にボタンを見える位置へ寄せ、1フレーム待つ。** 横スクロールする表の端で
+  // ボタンが半分隠れていると、押したときのフォーカスで表が動く。そのスクロールの
+  // イベントは次の描画で遅れて届くので、待たずに開くと「外側のスクロール」と受けて
+  // 開いた直後に閉じ、位置も動く前の実測でずれる
+  trigger.value?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  opening = false
   place()
   open.value = true
   await nextTick()
   attach()
-  // 開いたら先頭の押せる項目へ移る（9.2）
-  panel.value?.querySelector<HTMLElement>('button:not([disabled])')?.focus()
+  // 開いたら先頭の押せる項目へ移る（9.2）。パネルは fixed なので祖先を動かさない
+  panel.value?.querySelector<HTMLElement>('button:not([disabled])')?.focus({ preventScroll: true })
 }
 
 function onDocumentPointerDown(e: PointerEvent): void {

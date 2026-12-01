@@ -226,14 +226,35 @@ test('アカウントの無効化：二度押しても1件、失敗したら有�
   const patched = { ...USERS[0], version: 2, is_active: false, identities: [], project_memberships: [], sessions: [], mfa_credential_count: 0, passkey_count: 0 }
   await page.route(new RegExp(`/api/v1/admin/users/${USER_ID}$`), (route) => route.request().method() === 'PATCH' ? reply(route, patched) : route.fallback())
   const f = await faults(page)
-  // 1280px では、開いたメニューが先頭の項目へフォーカスを移すときに表が横へ動き、すぐ閉じる（起票済み）。広い幅で開く
-  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('/admin/users')
   await page.getByRole('button', { name: '山田 太郎 の操作メニュー' }).click()
   await page.getByRole('menuitem', { name: '無効化' }).click()
   const PATCH = new RegExp(`^/api/v1/admin/users/${USER_ID}$`)
   await pressTwiceThenFail(page, f, 'PATCH', PATCH, page.getByRole('dialog').getByRole('button', { name: '無効化する' }))
   await expect(page.getByRole('row').filter({ hasText: '山田 太郎' })).not.toContainText('無効')
+})
+
+test('アカウント一覧の［⋯］：表の端で半分隠れたボタンでも、開いたまま残り、ボタンの脇に出て項目を選べる（1280×720）', async ({ page }) => {
+  await world(page)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/admin/users')
+  const trigger = page.getByRole('button', { name: '山田 太郎 の操作メニュー' })
+  // 前提：ボタンが横スクロールの表の右端で切れている（これが無いと、押したときのフォーカスで表が動く場面にならない）
+  const clipped = await trigger.evaluate((el) => el.getBoundingClientRect().right > el.closest('.table-scroll')!.getBoundingClientRect().right)
+  expect(clipped).toBe(true)
+  await trigger.click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  // 閉じるのは遅れて届くスクロールの後なので、少し待ってからもう一度見る
+  await page.waitForTimeout(300)
+  await expect(menu).toBeVisible()
+  // パネルは動いた後のボタンの実測位置に出る（右端が揃う）
+  const t = (await trigger.boundingBox())!
+  const m = (await menu.boundingBox())!
+  expect(Math.abs((m.x + m.width) - (t.x + t.width))).toBeLessThan(2)
+  await page.getByRole('menuitem', { name: '無効化' }).click()
+  await expect(page.getByRole('dialog').getByRole('button', { name: '無効化する' })).toBeVisible()
 })
 
 test('ユーザー詳細の基本情報：二度押しても1件、失敗したら入力を残し、もう一度で保存できる', async ({ page }) => {
