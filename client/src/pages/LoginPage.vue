@@ -198,6 +198,9 @@ async function submit() {
       // **第2要素が要る**（`ApiDesign.md` 3.1）。まだログインしていないので
       // 遷移せず、同じカードをコード入力へ差し替える。
       challenge.value = next
+      // **送信中を先に下ろす。** 確認コードの欄は送信中は無効で、無効な要素への
+      // focus() は何もしない（finally を待つと、フォーカスがどこにも来ない）
+      submitting.value = false
       await nextTick()
       codeInput.value?.focus()
       return
