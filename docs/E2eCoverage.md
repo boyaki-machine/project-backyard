@@ -19,7 +19,7 @@
 | 対象 | 数 | 数え方 |
 |---|---|---|
 | ルート | 29 | `routes.ts` の `path:` の数。うち1件はプラグインのビューで、登録表（`plugins/registry.ts`）から作る。いまは `timeline` の1つ |
-| spec（PC） | 96 | `ls client/e2e/*.spec.ts` |
+| spec（PC） | 98 | `ls client/e2e/*.spec.ts` |
 | spec（モバイル） | 13 | `ls client/e2e/mobile/*.spec.ts` |
 
 ## 表
@@ -30,7 +30,7 @@
 |---|---|---|---|---|---|---|---|---|---|---|
 | `/` | —（`/projects` へ送るだけ） | — | — | — | — | — | route-guards | — | — | — |
 | `/login` | auth-flows、m/settings | auth-flows | error-paths-account | auth-flows | auth-flows | error-paths-account、dialog-keys | auth-flows、deep-link-login、route-guards | —（公開の頁） | —（保つ状態が無い） | dialog-keys |
-| `/projects` | projects-archived、m/home | 予定 | error-paths-account | 予定 | 予定 | projects-archived | m/home | system-roles | route-guards（?new=1）。アーカイブ済みを出すチェックは保たない | dialog-keys |
+| `/projects` | projects-archived、m/home | 予定 | error-paths-account | list-boundaries | 予定 | projects-archived | m/home | system-roles | route-guards（?new=1）。アーカイブ済みを出すチェックは保たない | dialog-keys |
 | `/notifications` | notifications、m/home | notifications | error-paths-account | notifications | ticket-text | notifications | notifications | —（本人の通知だけを出す） | route-guards | dialog-keys |
 | `/more` | m/shell、m/admin | —（項目を並べるだけ） | —（API を呼ばない） | — | — | m/home-screen | view-mode、m/shell | m/shell | m/home-screen | —（モバイル専用。キーボードで使わない） |
 | `/403` | project-roles、project-members | —（静的な案内） | — | — | — | — | backlog-query-navigation、route-guards | —（公開の頁） | — | — |
@@ -42,12 +42,12 @@
 | ルート | 正常 | 準正常 | 異常 | 境界 | 文字 | 操作 | 遷移 | 権限 | 保持 | a11y |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `/p/:key` | dashboard-onstage、dashboard-trends、m/home | dashboard-onstage、dashboard-trends | dashboard-onstage、dashboard-trends | dashboard-trends | ticket-text | dashboard-trends | dashboard-onstage、m/home | role-gating | —（保つ状態を持たない） | dashboard-trends |
-| `/p/:key/backlog` | backlog-server、backlog-create-sprint、m/backlog | backlog-create-sprint、backlog-drag-bounds | backlog-query-navigation、error-paths-project | backlog-drag-bounds | ticket-text | backlog-drag-bounds、backlog-stage-actions、m/backlog | backlog-query-navigation | backlog-create-sprint、backlog-stage-actions、m/backlog、role-gating | backlog-query-navigation、backlog-server | backlog-query-navigation、dialog-keys |
+| `/p/:key/backlog` | backlog-server、backlog-create-sprint、m/backlog | backlog-create-sprint、backlog-drag-bounds | backlog-query-navigation、error-paths-project | backlog-drag-bounds、list-boundaries、list-volume | ticket-text | backlog-drag-bounds、backlog-stage-actions、m/backlog | backlog-query-navigation | backlog-create-sprint、backlog-stage-actions、m/backlog、role-gating | backlog-query-navigation、backlog-server | backlog-query-navigation、dialog-keys |
 | `/p/:key/tickets` | —（バックログへ送るだけ） | — | — | — | — | — | route-guards | — | — | — |
-| `/p/:key/tickets/:seq` | ticket-detail-server、ticket-detail-sections、m/ticket-detail | ticket-detail-sections | ticket-detail-sections、ticket-detail-navigation、error-paths-project | ticket-detail-sections、ticket-detail-server、ticket-text | ticket-text | description-autosave、editor-keys、ticket-delete-subtree | ticket-detail-navigation、deep-link-login、route-guards | ticket-detail-sections、m/ticket-detail、role-gating | ticket-detail-navigation | ticket-detail-navigation、dialog-keys |
-| `/p/:key/search` | search-tree、filters-two-rows、m/home | ticket-text（記号を含む検索語） | error-paths-project | 予定 | ticket-text | search-tree | search-detail-links、m/home、route-guards | role-gating | search-tree | dialog-keys |
+| `/p/:key/tickets/:seq` | ticket-detail-server、ticket-detail-sections、m/ticket-detail | ticket-detail-sections | ticket-detail-sections、ticket-detail-navigation、error-paths-project | ticket-detail-sections、ticket-detail-server、ticket-text、list-volume | ticket-text | description-autosave、editor-keys、ticket-delete-subtree | ticket-detail-navigation、deep-link-login、route-guards | ticket-detail-sections、m/ticket-detail、role-gating | ticket-detail-navigation | ticket-detail-navigation、dialog-keys |
+| `/p/:key/search` | search-tree、filters-two-rows、m/home | ticket-text（記号を含む検索語） | error-paths-project | list-boundaries | ticket-text | search-tree | search-detail-links、m/home、route-guards | role-gating | search-tree | dialog-keys |
 | `/p/:key/gantt` | gantt、gantt-edit、agent-planning、m/gantt | gantt-edit、link-lag | error-paths-project | gantt、link-lag | ticket-text | gantt-edit、gantt-excel、focus-mode | gantt、m/gantt、route-guards | gantt-edit、m/gantt、role-gating | gantt | gantt-edit |
-| `/p/:key/timeline` | timeline-page、timeline-server、m/timeline | timeline-menu-nav、timeline-deps-ripple | timeline-menu-nav、timeline-deps-ripple、error-paths-project | timeline-time-bounds | ticket-text | timeline-page、timeline-deps-ripple | timeline-menu-nav | timeline-menu-nav、timeline-deps-ripple | timeline-time-bounds | timeline-deps-ripple |
+| `/p/:key/timeline` | timeline-page、timeline-server、m/timeline | timeline-menu-nav、timeline-deps-ripple | timeline-menu-nav、timeline-deps-ripple、error-paths-project | timeline-time-bounds、list-volume | ticket-text | timeline-page、timeline-deps-ripple | timeline-menu-nav | timeline-menu-nav、timeline-deps-ripple | timeline-time-bounds | timeline-deps-ripple |
 | `/p/:key/insights` | agent-usage、m/settings | agent-usage、insights-page | agent-usage | agent-usage | insights-page | insights-page、m/settings | route-guards、insights-page | m/settings、role-gating | —（期間を保たない） | 予定 |
 | `/p/:key/docs` | doc-classification、docs-flows、m/docs | docs-flows | error-paths-project | docs-flows | docs-flows | docs-flows | route-guards | doc-classification、docs-flows、m/docs、role-gating | docs-flows | 予定 |
 | `/p/:key/docs/:path` | docs-flows、m/docs | docs-flows、m/docs | error-paths-project | docs-flows | docs-flows | docs-flows | deep-link-login、docs-flows | doc-classification、docs-flows、m/docs、role-gating | —（書きかけを保たない。設計で決める） | 予定 |
@@ -63,7 +63,7 @@
 | `/admin/users` | avatar、system-roles、agent-controls、admin-users、m/admin | admin-users | error-paths-account | admin-users | admin-users | admin-users | m/admin、route-guards | system-roles、m/admin | —（絞り込みを保たない） | dialog-keys |
 | `/admin/users/:id` | system-roles、m/admin | admin-users（自分自身の無効化・削除の拒否） | error-paths-account | 予定 | admin-users | 予定 | system-roles（一覧から開く・直に開く） | system-roles | — | 予定 |
 | `/admin/settings` | work-sweep、delegation-feature-toggle、m/admin | server-error-message、me-and-settings | error-paths-account | me-and-settings（値域の外・空・知らないキー） | 予定 | work-sweep、me-and-settings | route-guards | system-roles、m/admin | —（タブを保たない） | 予定 |
-| `/admin/audit` | audit-page、m/admin | 予定 | error-paths-account | 予定 | 予定 | audit-page | route-guards | m/admin | —（絞り込みを保たない） | dialog-keys |
+| `/admin/audit` | audit-page、m/admin | 予定 | error-paths-account | list-boundaries | 予定 | audit-page | route-guards | m/admin | —（絞り込みを保たない） | dialog-keys |
 | `/me` | avatar、i18n-menu、m/settings | auth-flows | error-paths-account | me-and-settings | me-and-settings | avatar、view-mode | auth-flows、route-guards | —（本人だけの頁） | view-mode、m/settings | dialog-keys |
 | `/me/tokens` | me-tokens | me-tokens | error-paths-account | me-tokens | 予定 | me-tokens、m/settings | route-guards | —（本人だけの頁） | — | dialog-keys |
 | `/me/agents` | agent-controls、agent-evaluate-grant、agent-planning、agents-setup、m/agents | agent-connect-guidance、agent-wait-platform | error-paths-account | agents-setup | 予定 | agent-bridge-platform、agents-setup、m/agents | route-guards | —（本人だけの頁） | — | dialog-keys |
