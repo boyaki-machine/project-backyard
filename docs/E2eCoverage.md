@@ -1,0 +1,101 @@
+# e2e の現状表（画面×観点）
+
+画面の e2e（`client/e2e/`）が、`Testing.md` 6.3 の10観点のどこを埋めているかの表。
+**spec を足したら、同じ変更でこの表のセルを直す。** 観点の定義と向け先（実サーバかモックか）は `Testing.md` 6.3。
+
+## 読み方
+
+- **行は `client/src/router/routes.ts` のルート**（PC とモバイルは同じルートを使う）
+- **セルは次の3つのどれか**
+  - spec の名前（`.spec.ts` を省く。`m/` は `e2e/mobile/` の spec）——その観点を埋めている
+  - **予定**——まだ無く、足す予定がある（どの作業で足すかは PB のチケットにある）
+  - **—（理由）**——その画面には当たらない
+- 1つのセルに「spec 名／予定」を並べたものは、**片方の表示（PC かモバイル）だけが埋まっている**ことを示す
+- 観点の列：正常＝正常系、準正常＝準正常系、異常＝異常系、境界＝境界値・限界値、文字＝特殊文字・多言語、
+  操作＝UI 操作、遷移＝画面遷移、権限＝権限による出し分け、保持＝状態の保持、a11y＝アクセシビリティ
+
+## 数
+
+| 対象 | 数 | 数え方 |
+|---|---|---|
+| ルート | 29 | `routes.ts` の `path:` の数。うち1件はプラグインのビューで、登録表（`plugins/registry.ts`）から作る。いまは `timeline` の1つ |
+| spec（PC） | 82 | `ls client/e2e/*.spec.ts` |
+| spec（モバイル） | 13 | `ls client/e2e/mobile/*.spec.ts` |
+
+## 表
+
+### ログインと全体
+
+| ルート | 正常 | 準正常 | 異常 | 境界 | 文字 | 操作 | 遷移 | 権限 | 保持 | a11y |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `/` | —（`/projects` へ送るだけ） | — | — | — | — | — | 予定 | — | — | — |
+| `/login` | 予定／m/settings（並びとパスキーの開始） | 予定 | 予定 | —（入力の上限は API の結合テストで見る） | 予定 | 予定 | 予定 | —（公開の頁） | —（保つ状態が無い） | 予定 |
+| `/projects` | projects-archived、m/home | 予定 | 予定 | 予定 | 予定 | projects-archived | m/home | system-roles | 予定 | 予定 |
+| `/notifications` | notifications、m/home | notifications | 予定 | notifications | 予定 | notifications | notifications | —（本人の通知だけを出す） | 予定 | 予定 |
+| `/more` | m/shell、m/admin | —（項目を並べるだけ） | —（API を呼ばない） | — | — | m/home-screen | view-mode、m/shell | m/shell | m/home-screen | —（モバイル専用。キーボードで使わない） |
+| `/403` | project-roles、project-members | —（静的な案内） | — | — | — | — | backlog-query-navigation | —（公開の頁） | — | — |
+| `/404` | system-roles | —（静的な案内） | — | — | — | — | backlog-query-navigation | —（公開の頁） | — | — |
+| `/:pathMatch(.*)*` | —（`/404` と同じ頁） | — | — | — | — | — | 予定 | — | — | — |
+
+### プロジェクトの画面
+
+| ルート | 正常 | 準正常 | 異常 | 境界 | 文字 | 操作 | 遷移 | 権限 | 保持 | a11y |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `/p/:key` | dashboard-onstage、dashboard-trends、m/home | dashboard-onstage、dashboard-trends | dashboard-onstage、dashboard-trends | dashboard-trends | 予定 | dashboard-trends | dashboard-onstage、m/home | 予定 | 予定 | dashboard-trends |
+| `/p/:key/backlog` | backlog-server、backlog-create-sprint、m/backlog | backlog-create-sprint、backlog-drag-bounds | backlog-query-navigation | backlog-drag-bounds | 予定 | backlog-drag-bounds、backlog-stage-actions、m/backlog | backlog-query-navigation | backlog-create-sprint、backlog-stage-actions、m/backlog | backlog-query-navigation、backlog-server | backlog-query-navigation |
+| `/p/:key/tickets` | —（バックログへ送るだけ） | — | — | — | — | — | 予定 | — | — | — |
+| `/p/:key/tickets/:seq` | ticket-detail-server、ticket-detail-sections、m/ticket-detail | ticket-detail-sections | ticket-detail-sections、ticket-detail-navigation | ticket-detail-sections、ticket-detail-server | 予定 | description-autosave、editor-keys、ticket-delete-subtree | ticket-detail-navigation | ticket-detail-sections、m/ticket-detail | ticket-detail-navigation | ticket-detail-navigation |
+| `/p/:key/search` | search-tree、filters-two-rows、m/home | 予定 | 予定 | 予定 | 予定 | search-tree | search-detail-links、m/home | 予定 | search-tree | 予定 |
+| `/p/:key/gantt` | gantt、gantt-edit、agent-planning、m/gantt | gantt-edit、link-lag | 予定 | gantt、link-lag | 予定 | gantt-edit、gantt-excel、focus-mode | gantt、m/gantt | gantt-edit、m/gantt | gantt | gantt-edit |
+| `/p/:key/timeline` | timeline-page、timeline-server、m/timeline | timeline-menu-nav、timeline-deps-ripple | timeline-menu-nav、timeline-deps-ripple | timeline-time-bounds | 予定 | timeline-page、timeline-deps-ripple | timeline-menu-nav | timeline-menu-nav、timeline-deps-ripple | timeline-time-bounds | timeline-deps-ripple |
+| `/p/:key/insights` | agent-usage、m/settings | agent-usage | agent-usage | agent-usage | 予定 | 予定／m/settings | 予定 | m/settings | —（期間を保たない） | 予定 |
+| `/p/:key/docs` | doc-classification、m/docs | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | doc-classification、m/docs | 予定 | 予定 |
+| `/p/:key/docs/:path` | 予定／m/docs | 予定／m/docs | 予定 | 予定 | 予定 | 予定 | 予定 | doc-classification、m/docs | 予定 | 予定 |
+| `/p/:key/settings` | project-settings-views、project-role-table、m/project-settings | project-settings-views、project-members | 予定 | 予定 | 予定 | project-delete、project-role-table | 予定 | project-members、project-roles、project-role-table、project-delete | 予定／m/project-settings | 予定 |
+| `/p/:key/settings/agents` | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | —（保つ状態が無い） | 予定 |
+| `/p/:key/board` | —（未実装のプレースホルダ。文言は user-guidance と i18n-pages が見る） | — | — | — | — | — | — | — | — | — |
+| `/p/:key/history` | —（未実装のプレースホルダ。文言は i18n-pages が見る） | — | — | — | — | — | — | — | — | — |
+
+### 管理と自分の設定
+
+| ルート | 正常 | 準正常 | 異常 | 境界 | 文字 | 操作 | 遷移 | 権限 | 保持 | a11y |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `/admin/users` | avatar、system-roles、agent-controls、m/admin | 予定 | 予定 | 予定 | 予定 | 予定 | m/admin | system-roles、m/admin | —（絞り込みを保たない） | 予定 |
+| `/admin/users/:id` | system-roles、m/admin | 予定 | 予定 | 予定 | 予定 | 予定 | 予定 | system-roles | — | 予定 |
+| `/admin/settings` | work-sweep、delegation-feature-toggle、m/admin | server-error-message | 予定 | 予定 | 予定 | work-sweep | 予定 | system-roles、m/admin | —（タブを保たない） | 予定 |
+| `/admin/audit` | audit-page、m/admin | 予定 | 予定 | 予定 | 予定 | audit-page | 予定 | m/admin | —（絞り込みを保たない） | 予定 |
+| `/me` | avatar、i18n-menu、m/settings | 予定 | 予定 | 予定 | 予定 | avatar、view-mode | 予定 | —（本人だけの頁） | view-mode、m/settings | 予定 |
+| `/me/tokens` | 予定 | 予定 | 予定 | 予定 | 予定 | 予定／m/settings | 予定 | —（本人だけの頁） | — | 予定 |
+| `/me/agents` | agent-controls、agent-evaluate-grant、agent-planning、m/agents | agent-connect-guidance、agent-wait-platform | 予定 | 予定 | 予定 | agent-bridge-platform、m/agents | 予定 | —（本人だけの頁） | — | 予定 |
+
+### 画面をまたぐもの
+
+ルートに載らない観点。**どの画面でも起こりうる**ので、代表の画面で1回ずつ見る。
+
+| 観点 | 何を見るか | spec |
+|---|---|---|
+| 異常（セッション切れ） | 操作中に 401 を受けたらログインへ送り、ログイン後に元の頁へ戻る | 予定 |
+| 正常（ログアウト） | ログアウトの後、戻るで前の頁の中身が出ない | 予定 |
+| 異常（前のログインの応答） | ログインし直した後に、前のログインの定期取得の応答を捨てる | polling-races |
+| 文字（英語表示） | 実装済みの全画面が英語の設定で英語になる | i18n-pages、i18n-menu、server-error-message |
+| 操作（集中モード） | メニューを畳む・全画面との行き来 | focus-mode |
+| 表示（見出しとメニュー） | 狭い幅で見出しと浮遊メニューが重ならない・メニューの出し分け | page-header、menu-icons |
+| 表示（袖章・バッジ） | バックログとガントの行の印 | backlog-badges、backlog-delegation-marks、backlog-title-width、gantt-sleeves、search-narrow |
+| 遷移（プロジェクトの切り替え） | 同じ画面のまま切り替わる | backlog-project-switch、m/shell |
+| 自律実行（チケット詳細の中） | 委任の開始・一時停止・受け入れの文言 | delegation-accept、delegation-busy-agent、delegation-confirmation-anchor、delegation-main-idle、delegation-pause-notice、delegation-token-usage |
+| 文字（Markdown の無害化） | 信頼しない Markdown が動かない | markdown-security |
+| 正常（チケットの操作） | 複製・新規の終日・作業実績・グループ化 | ticket-copy、new-ticket-all-day、ticket-work、ticket-groups、ticket-detail-metrics、backlog-columns-drag、backlog-stage-split、backlog-filters |
+| 表示（モバイルのシェルと部品） | 下部タブ・戻る・ホーム画面に追加・シートとスワイプ | m/shell、m/home-screen、m/parts |
+
+### 画面に載らない spec
+
+画面を開かない、または製品の画面でないものを見る spec。上の表の数に入れない。
+
+| spec | 何を見るか |
+|---|---|
+| timeline-model、timeline-mobile-model | タイムラインの描き方の規則（関数） |
+| timeline-mock-security | タイムラインのモックの頁の安全 |
+| code-scanning | Vue のソースの検査の道具 |
+| gitignore-secrets | 秘密のファイルが Git に入らない |
+| release-artifacts | リリースの成果物に要るイメージ |
+| vuln-check | 依存の脆弱性検査が全モジュールを回る |

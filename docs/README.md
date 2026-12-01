@@ -18,6 +18,7 @@ design/            設計文書
 
 Development.md     開発環境ガイド ── 上記を実際に動かす手順（設計ではない）
 Testing.md         試験の設計と完了の基準（何をどこまで検証したら終わりか）
+E2eCoverage.md     e2e の現状表（画面×観点。Testing.md 6.3 の観点で測る）
 Security.md        依存・コンテナ・秘密情報の検査と公開前の確認
 Delegation-Guide.md 自律実行の使い方（PM が画面とエージェントで回す手順）
 
@@ -36,6 +37,7 @@ images/            README などに載せる画像
 | [Delegation.md](design/Delegation.md) | **自律実行（Delegated）。** 委任範囲・計画の版・評価エージェント・確認待ち・引き継ぎ。DB・API・画面にまたがる設計を1か所にまとめる |
 | [Development.md](Development.md) | **開発環境の立ち上げ・デバッグ手順。** 設計ではなく、実装済みの範囲を動かす手順 |
 | [Testing.md](Testing.md) | **試験の設計と完了の基準。** 層の使い分け・期待値の作り方・切り分け・あとしまつ |
+| [E2eCoverage.md](E2eCoverage.md) | **e2e の現状表。** ルートごとに、10観点（`Testing.md` 6.3）のどこを spec が埋めているか |
 | [Security.md](Security.md) | 既知脆弱性、ビルドコンテキスト、Git履歴・配布物の公開前確認 |
 | [Delegation-Guide.md](Delegation-Guide.md) | **自律実行の使い方。** 準備・始め方・エージェントの呼び方・回っている間の対応・終え方。設計は `design/Delegation.md` |
 | [history/chronicle.md](history/chronicle.md) | 開発の記録。いつ何を確定したか、何が問題だったか |
