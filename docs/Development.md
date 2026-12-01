@@ -870,10 +870,22 @@ make clean-webui  # 終わったら embed 対象を戻す（7.1）
   - **例外はログイン画面そのものを試す spec（`auth-flows`）だけ。** 使い捨てのアカウントで入り、
     429 を受けたら `Retry-After` だけ待って押し直す（全件の実行では1分ほど待つことがある）。
     **共有のアカウントでログアウトしない**——`login()` が置いた Cookie が他の spec の分まで失効する
+- **API は `api(page).post(…)`（`e2e/fixtures/api.ts`）から呼ぶ。** `page.request` を直に使わない。
+  admin はワーカーごとに1人で、アクターあたり 600回/分をそのワーカーの spec 全部で分け合う。
+  画面を何度も開く spec の後では準備や後始末が 429 を受け、後始末が落ちると作ったプロジェクトが残る。
+  `api()` は 429 なら `Retry-After` だけ待って打ち直す
 - **作ったプロジェクトは最後に消す。** アーカイブだけでは行が残り、プロジェクト切替の選択肢が
   同名で曖昧になる。`/archive` のあと `DELETE /projects/:key` に `confirm_key` を付ける
 - **既存のデータ（他の spec の残り）を借りない。** 要るものはその spec で作る
 - **日付を固定で書かない。** ガントは今日の前後しか描かないので、日が経つと範囲から外れる。今日から数える
+
+**全件の後に、残ったプロジェクトを数える。** 後始末が落ちても試験は赤くなるだけで、データは黙って残る。
+e2e の admin が作ったプロジェクトは、全件が終わった時点で0件のはずである（`make psql`）：
+
+```sql
+SELECT p.key, p.name FROM project p JOIN app_user u ON u.actor_id = p.created_by
+ WHERE u.email LIKE 'e2e-admin-%';
+```
 
 1本だけなら `npx playwright test e2e/<名前>.spec.ts`。モックの spec は `make dev-client`（:5173）に
 `PB_E2E_BASE_URL` を向けても動く。

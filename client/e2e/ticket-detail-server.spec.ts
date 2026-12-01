@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 import { hasPassword, login } from './fixtures/session'
 import { jp, LIMITS } from './fixtures/ticket-detail-world'
+import { api } from './fixtures/api'
 
 /**
  * チケット詳細（PC）を実サーバで確かめる（Development.md 8.8。pb-426）。
@@ -21,14 +22,14 @@ async function setup(page: Page): Promise<Ctx> {
   await login(page)
   const headers = { 'X-PB-CSRF': (await page.context().cookies()).find((c) => c.name === 'pb_csrf')!.value }
   const key = `tdetail${Date.now().toString(36)}`
-  const made = await page.request.post('/api/v1/projects', { headers, data: { key, name: '詳細の境界値', workflow_template: 'simple' } })
+  const made = await api(page).post('/api/v1/projects', { headers, data: { key, name: '詳細の境界値', workflow_template: 'simple' } })
   expect(made.status(), await made.text()).toBe(201)
   return { page, key, headers }
 }
 
 async function teardown({ page, key, headers }: Ctx): Promise<void> {
-  await page.request.post(`/api/v1/projects/${key}/archive`, { headers })
-  const removed = await page.request.delete(`/api/v1/projects/${key}`, { headers, data: { confirm_key: key } })
+  await api(page).post(`/api/v1/projects/${key}/archive`, { headers })
+  const removed = await api(page).delete(`/api/v1/projects/${key}`, { headers, data: { confirm_key: key } })
   expect(removed.status(), await removed.text()).toBe(204)
 }
 
@@ -131,7 +132,7 @@ test('画面から：完了条件・参考リンク・関連・ずらしを足�
     await expect(m.getByRole('alert')).not.toBeEmpty()
     const message = await m.getByRole('alert').textContent()
     await m.getByRole('button', { name: 'キャンセル' }).click()
-    const dup = await page.request.post(`/api/v1/projects/${c.key}/tickets/${me}/links`, { headers: c.headers, data: { target_seq: other, link_type: 'relates', lag_days: 0, lag_seconds: 0 } })
+    const dup = await api(page).post(`/api/v1/projects/${c.key}/tickets/${me}/links`, { headers: c.headers, data: { target_seq: other, link_type: 'relates', lag_days: 0, lag_seconds: 0 } })
     expect((await dup.json()).error.message).toBe(message!.trim())
 
     await page.reload()
@@ -154,8 +155,8 @@ test('画面から：裏で題名が変わったあとに予定を直すと、�
 
     // 画面が持っている版より先へ進める（別の人が直した）
     const path = `/api/v1/projects/${c.key}/tickets/${me}`
-    const now = await (await page.request.get(path)).json()
-    const bumped = await page.request.patch(path, { headers: { ...c.headers, 'If-Match': `"${now.version}"` }, data: { title: '裏で直した題名' } })
+    const now = await (await api(page).get(path)).json()
+    const bumped = await api(page).patch(path, { headers: { ...c.headers, 'If-Match': `"${now.version}"` }, data: { title: '裏で直した題名' } })
     expect(bumped.status(), await bumped.text()).toBe(200)
 
     const end = pane(page).locator('.meta-item.date', { has: page.locator('dt', { hasText: /^終了$/ }) })
@@ -165,7 +166,7 @@ test('画面から：裏で題名が変わったあとに予定を直すと、�
     await expect(end.locator('.field-error')).not.toBeEmpty()
     await expect(end.getByLabel('期限')).toHaveValue('2026-12-31')
     // 出ている文言は、サーバが 409 で返す文言そのもの
-    const stale = await page.request.patch(path, { headers: { ...c.headers, 'If-Match': `"${now.version}"` }, data: { title: 'x' } })
+    const stale = await api(page).patch(path, { headers: { ...c.headers, 'If-Match': `"${now.version}"` }, data: { title: 'x' } })
     expect(stale.status()).toBe(409)
     await expect(end.locator('.field-error')).toHaveText((await stale.json()).error.message)
   } finally {

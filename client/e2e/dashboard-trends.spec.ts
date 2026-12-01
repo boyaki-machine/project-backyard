@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { login } from './fixtures/session'
 import type { TicketTrends } from '../src/api/dashboard'
+import { api } from './fixtures/api'
 
 function sample(period: TicketTrends['period'], zero = false): TicketTrends {
   const days = { '7d': 7, '4w': 28, '3m': 92, '6m': 183 }[period]
@@ -31,11 +32,11 @@ test('real API counts current statuses and new todo, handles reopening and exclu
   const csrf = (await page.context().cookies()).find(c => c.name === 'pb_csrf')!.value
   const headers = { 'X-PB-CSRF': csrf }
   const base = '/api/v1/projects/demo'
-  const before = await (await page.request.get(base + '/ticket-trends?period=7d')).json() as TicketTrends
+  const before = await (await api(page).get(base + '/ticket-trends?period=7d')).json() as TicketTrends
   const created: number[] = []
   try {
     const create = async (type: string, parent_seq?: number) => {
-      const response = await page.request.post(base + '/tickets', {
+      const response = await api(page).post(base + '/tickets', {
         headers, data: { type, title: 'Dashboard trends regression fixture', parent_seq },
       })
       expect(response.status()).toBe(201)
@@ -46,26 +47,26 @@ test('real API counts current statuses and new todo, handles reopening and exclu
     const root = await create('story')
     const child = await create('task', root.seq)
     await create('epic')
-    const added = await (await page.request.get(base + '/ticket-trends?period=7d')).json() as TicketTrends
+    const added = await (await api(page).get(base + '/ticket-trends?period=7d')).json() as TicketTrends
     expect(added.latest.todo - before.latest.todo).toBe(2)
     expect(added.latest.new_todo - before.latest.new_todo).toBe(2)
     for (const [index, to] of ['in_progress', 'done', 'in_progress', 'done'].entries()) {
-      const current = await page.request.get(base + '/tickets/' + child.seq)
-      const response = await page.request.post(base + '/tickets/' + child.seq + '/transition', {
+      const current = await api(page).get(base + '/tickets/' + child.seq)
+      const response = await api(page).post(base + '/tickets/' + child.seq + '/transition', {
         headers: { ...headers, 'If-Match': current.headers()['etag']! }, data: { to },
       })
       expect(response.status(), await response.text()).toBe(200)
-      const snapshot = await (await page.request.get(base + '/ticket-trends?period=7d')).json() as TicketTrends
+      const snapshot = await (await api(page).get(base + '/ticket-trends?period=7d')).json() as TicketTrends
       expect(snapshot.latest.done - before.latest.done).toBe(index % 2)
     }
-    const after = await (await page.request.get(base + '/ticket-trends?period=7d')).json() as TicketTrends
+    const after = await (await api(page).get(base + '/ticket-trends?period=7d')).json() as TicketTrends
     // Starting a child also starts its todo parent: both are distinct tickets.
     expect(after.latest.done - before.latest.done).toBe(1)
     expect(after.latest.in_progress - before.latest.in_progress).toBe(1)
     expect(after.latest.todo).toBe(before.latest.todo)
     expect(after.latest.new_todo).toBe(before.latest.new_todo)
     for (const period of ['7d', '4w', '3m', '6m'] as const) {
-      const response = await page.request.get(base + '/ticket-trends?period=' + period)
+      const response = await api(page).get(base + '/ticket-trends?period=' + period)
       expect(response.status()).toBe(200)
       const data = await response.json() as TicketTrends
       expect(data.period).toBe(period)
@@ -89,21 +90,21 @@ test('real API counts current statuses and new todo, handles reopening and exclu
       await expect(row.locator('td').nth(1)).toHaveText(String(day.in_progress))
       await expect(row.locator('td').nth(2)).toHaveText(String(day.todo))
     }
-    const current = await page.request.get(base + '/tickets/' + child.seq)
-    const response = await page.request.delete(base + '/tickets/' + child.seq, {
+    const current = await api(page).get(base + '/tickets/' + child.seq)
+    const response = await api(page).delete(base + '/tickets/' + child.seq, {
       headers: { ...headers, 'If-Match': current.headers()['etag']! },
     })
     expect(response.status()).toBe(204)
     created.splice(created.indexOf(child.seq), 1)
-    const deleted = await (await page.request.get(base + '/ticket-trends?period=7d')).json() as TicketTrends
+    const deleted = await (await api(page).get(base + '/ticket-trends?period=7d')).json() as TicketTrends
     expect(deleted.latest.done).toBe(before.latest.done)
     expect(deleted.latest.in_progress - before.latest.in_progress).toBe(1)
 
   } finally {
     for (const seq of created.reverse()) {
-      const current = await page.request.get(base + '/tickets/' + seq)
+      const current = await api(page).get(base + '/tickets/' + seq)
       if (current.status() === 404) continue
-      const response = await page.request.delete(base + '/tickets/' + seq, {
+      const response = await api(page).delete(base + '/tickets/' + seq, {
         headers: { ...headers, 'If-Match': current.headers()['etag']! },
       })
       expect(response.status()).toBe(204)

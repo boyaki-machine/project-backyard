@@ -1,6 +1,7 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { hasPassword, login } from './fixtures/session'
 import { constIn } from './fixtures/backlog-world'
+import { retryOn429 } from './fixtures/api'
 
 /**
  * チケットの入力欄の境界値・特殊文字と、それを表示する画面の崩れ（実サーバ）。
@@ -18,7 +19,6 @@ test.describe.configure({ mode: 'serial' })
 test.skip(!hasPassword(), 'PB_E2E_PASSWORD が要る')
 
 const MAX_TITLE = constIn('components/NewTicketModal.vue', 'MAX_TITLE')
-const DAY = 86_400_000
 const HOUR = 3_600_000
 
 /** 特殊文字の題名。**先頭の札（T1- など）で画面の中から探す** */
@@ -36,21 +36,9 @@ const TRICKY = [
 interface Ctx { page: Page; key: string; headers: Record<string, string>; me: string; seqs: Record<string, number> }
 let c: Ctx
 
-/**
- * **429 なら Retry-After だけ待って打ち直す。** 画面を14回開くので、admin のアクターあたり 600回/分
- * （`ApiDesign.md` 2.9）に届くことがある。後始末の削除が 429 で落ちるとプロジェクトが残る
- */
-async function retrying(send: () => ReturnType<Page['request']['get']>) {
-  for (let i = 0; ; i++) {
-    const r = await send()
-    if (r.status() !== 429 || i === 3) return r
-    await new Promise((done) => setTimeout(done, (Number(r.headers()['retry-after'] ?? '5') + 1) * 1000))
-  }
-}
-
 async function api(method: 'get' | 'post' | 'patch' | 'delete', path: string, data?: unknown, ifMatch?: number) {
   const headers = ifMatch === undefined ? c.headers : { ...c.headers, 'If-Match': `"${ifMatch}"` }
-  return retrying(() => c.page.request[method](`/api/v1/projects/${c.key}${path}`, { headers, data }))
+  return retryOn429(() => c.page.request[method](`/api/v1/projects/${c.key}${path}`, { headers, data }))
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 応答の形は呼ぶ側が読む
@@ -65,9 +53,9 @@ test.beforeAll(async ({ browser }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page)
   const headers = { 'X-PB-CSRF': (await page.context().cookies()).find((x) => x.name === 'pb_csrf')!.value }
-  const me = ((await (await page.request.get('/api/v1/me')).json()) as { actor: { id: string } }).actor.id
+  const me = ((await (await retryOn429(() => page.request.get('/api/v1/me'))).json()) as { actor: { id: string } }).actor.id
   const key = `text${Date.now().toString(36)}${test.info().workerIndex}`
-  const made = await page.request.post('/api/v1/projects', { headers, data: { key, name: '文字の実サーバ', workflow_template: 'simple' } })
+  const made = await retryOn429(() => page.request.post('/api/v1/projects', { headers, data: { key, name: '文字の実サーバ', workflow_template: 'simple' } }))
   expect(made.status(), await made.text()).toBe(201)
   c = { page, key, headers, me, seqs: {} }
 
@@ -90,10 +78,10 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => {
   if (!c) return
   test.setTimeout(120_000)
-  await retrying(() => c.page.request.post(`/api/v1/projects/${c.key}/archive`, { headers: c.headers }))
-  const removed = await retrying(() => c.page.request.delete(`/api/v1/projects/${c.key}`, { headers: c.headers, data: { confirm_key: c.key } }))
+  await retryOn429(() => c.page.request.post(`/api/v1/projects/${c.key}/archive`, { headers: c.headers }))
+  const removed = await retryOn429(() => c.page.request.delete(`/api/v1/projects/${c.key}`, { headers: c.headers, data: { confirm_key: c.key } }))
   expect(removed.status(), await removed.text()).toBe(204)
-  expect((await c.page.request.get(`/api/v1/projects/${c.key}`)).status()).toBe(404)
+  expect((await retryOn429(() => c.page.request.get(`/api/v1/projects/${c.key}`))).status()).toBe(404)
   await c.page.context().close()
 })
 

@@ -1,21 +1,22 @@
 import { test, expect } from '@playwright/test'
 import { login } from './fixtures/session'
+import { api as withRetry } from './fixtures/api'
 
 test('human manages agent stop, attributes and monitoring in both management screens', async ({ page, playwright, baseURL }, info) => {
  test.setTimeout(120_000)
  await login(page)
  const csrf=(await page.context().cookies()).find(c=>c.name==='pb_csrf')!.value
  const headers={'X-PB-CSRF':csrf}, key=`ac-${Date.now()}`, base=`/api/v1/projects/${key}`, name=`0000-control-${Date.now()}`
- const project=await page.request.post('/api/v1/projects',{headers,data:{key,name:'Agent control regression',workflow_template:'simple'}})
+ const project=await withRetry(page).post('/api/v1/projects',{headers,data:{key,name:'Agent control regression',workflow_template:'simple'}})
  expect(project.status()).toBe(201)
  let agentID=''
  try {
-  const agent=await page.request.post('/api/v1/me/agents',{headers,data:{project_key:key,display_name:name,client_kind:'other',model_name:'ReviewModel'}})
+  const agent=await withRetry(page).post('/api/v1/me/agents',{headers,data:{project_key:key,display_name:name,client_kind:'other',model_name:'ReviewModel'}})
   expect(agent.status()).toBe(201);agentID=(await agent.json()).id
-  const issued=await page.request.post(`/api/v1/me/agents/${agentID}/tokens`,{headers,data:{expires_in_days:1}})
+  const issued=await withRetry(page).post(`/api/v1/me/agents/${agentID}/tokens`,{headers,data:{expires_in_days:1}})
   expect(issued.status()).toBe(201);const token=(await issued.json()).token
-  const me=await (await page.request.get('/api/v1/me')).json()
-  const ticketResponse=await page.request.post(`${base}/tickets`,{headers,data:{type:'task',title:'Explicit execution outcomes'}})
+  const me=await (await withRetry(page).get('/api/v1/me')).json()
+  const ticketResponse=await withRetry(page).post(`${base}/tickets`,{headers,data:{type:'task',title:'Explicit execution outcomes'}})
   expect(ticketResponse.status()).toBe(201)
   const ticket=await ticketResponse.json()
   const agentAPI=await playwright.request.newContext({baseURL,extraHTTPHeaders:{Authorization:`Bearer ${token}`}})
@@ -23,7 +24,7 @@ test('human manages agent stop, attributes and monitoring in both management scr
    const rpc=await agentAPI.post(`/mcp/${key}`,{headers:{Accept:'application/json, text/event-stream'},data:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'pb_update_ticket',arguments:{seq:ticket.seq,assignee_id:'me'}}}})
    expect(rpc.status()).toBe(200)
    const rpcText=await rpc.text();expect(rpcText).toContain('"isError":true');expect(rpcText).toContain('forbidden')
-   const assigned=await page.request.patch(`${base}/tickets/${ticket.seq}`,{headers:{...headers,'If-Match':`"${ticket.version}"`},data:{assignee_id:me.actor.id}})
+   const assigned=await withRetry(page).patch(`${base}/tickets/${ticket.seq}`,{headers:{...headers,'If-Match':`"${ticket.version}"`},data:{assignee_id:me.actor.id}})
    expect(assigned.status()).toBe(200)
    for(const outcome of ['failed','abandoned']){
     const workPath=`${base}/tickets/${ticket.seq}/work-sessions`
@@ -58,7 +59,7 @@ test('human manages agent stop, attributes and monitoring in both management scr
   await monitorSettings.getByRole('button',{name:'保存',exact:true}).click()
   await expect(monitorSettings.getByRole('status')).toHaveText('停止条件を保存しました')
   await expect(monitorSettings.getByLabel('連続失敗上限')).toHaveValue('2')
-  expect((await (await page.request.get(`${base}/agent-monitor`)).json()).max_consecutive_failures).toBe(2)
+  expect((await (await withRetry(page).get(`${base}/agent-monitor`)).json()).max_consecutive_failures).toBe(2)
   const row=page.locator('.managed-agents tbody tr').filter({hasText:name})
   await row.getByRole('button',{name:'評価と実行監視'}).click()
   const controls=page.locator('.agent-controls')
@@ -112,16 +113,16 @@ test('human manages agent stop, attributes and monitoring in both management scr
   await dialog.getByRole('button',{name:'停止',exact:true}).click()
   await expect(adminRow).toContainText('無効')
   await expect(adminRow.getByRole('button',{name:'停止',exact:true})).toHaveCount(0)
-  const retainedUsage=await (await page.request.get(`${base}/agent-usage`)).json()
+  const retainedUsage=await (await withRetry(page).get(`${base}/agent-usage`)).json()
   expect(retainedUsage.totals.failed_count).toBe(1);expect(retainedUsage.totals.abandoned_count).toBe(1)
-  expect((await (await page.request.get(`${base}/tickets/${ticket.seq}/work-sessions`)).json()).total).toBe(2)
+  expect((await (await withRetry(page).get(`${base}/tickets/${ticket.seq}/work-sessions`)).json()).total).toBe(2)
   const api=await playwright.request.newContext({baseURL,extraHTTPHeaders:{Authorization:`Bearer ${token}`}})
   try {expect((await api.get(base)).status()).toBe(401)}finally{await api.dispose()}
  } finally {
-  await page.request.post(`${base}/archive`,{headers})
-  const agentRemoved=agentID?(await page.request.delete(`/api/v1/me/agents/${agentID}`,{headers})).status():204
+  await withRetry(page).post(`${base}/archive`,{headers})
+  const agentRemoved=agentID?(await withRetry(page).delete(`/api/v1/me/agents/${agentID}`,{headers})).status():204
   // アーカイブだけでは行が残り、同名のプロジェクトが溜まって backlog-project-switch の選択を曖昧にする
-  expect((await page.request.delete(base,{headers,data:{confirm_key:key}})).status()).toBe(204)
+  expect((await withRetry(page).delete(base,{headers,data:{confirm_key:key}})).status()).toBe(204)
   expect(agentRemoved).toBe(204)
  }
 })

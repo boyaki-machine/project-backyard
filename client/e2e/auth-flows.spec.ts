@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 import { hasPassword, login, submitLogin } from './fixtures/session'
+import { api } from './fixtures/api'
 
 /**
  * ログイン・ログアウト・パスワード変更の強制・第2要素・セッション切れ（PC、実サーバ）。
@@ -39,7 +40,7 @@ async function csrf(page: Page): Promise<Record<string, string>> {
 
 async function createUser(name: string, password: string, mustChange = false): Promise<TempUser> {
   const email = `${PREFIX}${name}-${Date.now()}@example.com`
-  const res = await adminPage.request.post('/api/v1/admin/users', {
+  const res = await api(adminPage).post('/api/v1/admin/users', {
     headers: await csrf(adminPage),
     data: { display_name: `${PREFIX}${name}`, email, system_role: null, password_mode: 'manual', password, must_change_password: mustChange },
   })
@@ -93,11 +94,11 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => {
   if (!adminPage) return
   for (const u of created) {
-    const res = await adminPage.request.delete(`/api/v1/admin/users/${u.id}`, { headers: await csrf(adminPage) })
+    const res = await api(adminPage).delete(`/api/v1/admin/users/${u.id}`, { headers: await csrf(adminPage) })
     expect([204, 404]).toContain(res.status())
   }
   // **片付いたことを数える**（Testing.md 7章）
-  const left = await adminPage.request.get(`/api/v1/admin/users?kind=user&q=${encodeURIComponent(PREFIX)}`)
+  const left = await api(adminPage).get(`/api/v1/admin/users?kind=user&q=${encodeURIComponent(PREFIX)}`)
   expect(((await left.json()) as { items: unknown[] }).items).toHaveLength(0)
   await adminPage.context().close()
 })
@@ -117,7 +118,7 @@ test.describe('ログインとログアウト', () => {
     await page.getByRole('button', { name: /ログアウト/ }).click()
     await expect(page).toHaveURL(/\/login$/)
     // セッションは本当に切れている（Cookie を消しただけではない）
-    expect((await page.request.get('/api/v1/me')).status()).toBe(401)
+    expect((await api(page).get('/api/v1/me')).status()).toBe(401)
 
     // 戻ると1つ前の保護された頁（ログアウトは履歴を置き換える）。中身は出さず、ログインへ送る
     await page.goBack()
@@ -289,7 +290,7 @@ test.describe('第2要素（TOTP）', () => {
     await expect(page.locator('input[name="code"]')).toBeVisible()
     await expect(page).toHaveURL(/\/login/)
     // まだセッションは無い
-    expect((await page.request.get('/api/v1/me')).status()).toBe(401)
+    expect((await api(page).get('/api/v1/me')).status()).toBe(401)
 
     const right = totp(secret)
     const wrong = String((Number(right) + 1) % 1_000_000).padStart(6, '0')
@@ -321,7 +322,7 @@ test.describe('セッション切れ', () => {
     await page.goto('/me/tokens')
     await expect(page).toHaveURL(/\/me\/tokens$/)
 
-    const revoked = await adminPage.request.post(`/api/v1/admin/users/${u.id}/sessions/revoke`, { headers: await csrf(adminPage) })
+    const revoked = await api(adminPage).post(`/api/v1/admin/users/${u.id}/sessions/revoke`, { headers: await csrf(adminPage) })
     expect(revoked.status()).toBe(204)
 
     // 次の操作（画面の移動で API を叩く）で 401 を受ける
@@ -341,7 +342,7 @@ test.describe('セッション切れ', () => {
     await page.goto('/me')
     await expect(page.locator('input[name="current_password"]')).toBeVisible()
 
-    await adminPage.request.post(`/api/v1/admin/users/${u.id}/sessions/revoke`, { headers: await csrf(adminPage) })
+    await api(adminPage).post(`/api/v1/admin/users/${u.id}/sessions/revoke`, { headers: await csrf(adminPage) })
 
     // 頁を移らずに、保存の操作で API を叩く
     await page.locator('input[name="current_password"]').fill(u.password)

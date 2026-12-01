@@ -1,22 +1,23 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
 import { login } from './fixtures/session'
+import { api } from './fixtures/api'
 test('common work saves actuals and shows records and correction at multiple widths', async ({page},info)=>{
  test.setTimeout(90_000)
  await login(page)
  const headers={'X-PB-CSRF':(await page.context().cookies()).find(c=>c.name==='pb_csrf')!.value}
  const key=`work-${Date.now()}`;const base=`/api/v1/projects/${key}`
- const created=await page.request.post('/api/v1/projects',{headers,data:{key,name:'Work timer regression',workflow_template:'simple'}})
+ const created=await api(page).post('/api/v1/projects',{headers,data:{key,name:'Work timer regression',workflow_template:'simple'}})
  expect(created.status(),await created.text()).toBe(201)
  try {
-  const createdTicket=await page.request.post(`${base}/tickets`,{headers,data:{type:'task',title:'Common work fixture'}});expect(createdTicket.status()).toBe(201)
+  const createdTicket=await api(page).post(`${base}/tickets`,{headers,data:{type:'task',title:'Common work fixture'}});expect(createdTicket.status()).toBe(201)
   const ticket=await createdTicket.json(); const path=`${base}/tickets/${ticket.seq}`
   for(let i=0;i<11;i++) {
-   const started=await page.request.post(`${path}/work-sessions`,{headers,data:{request_id:`start-${i}`}});expect(started.status(),await started.text()).toBe(200)
+   const started=await api(page).post(`${path}/work-sessions`,{headers,data:{request_id:`start-${i}`}});expect(started.status(),await started.text()).toBe(200)
    const row=await started.json()
-   const finished=await page.request.post(`${path}/work-sessions/${row.id}/events`,{headers,data:{request_id:`finish-${i}`,action:'finish',result:'completed',change_metrics:[{seq:ticket.seq,code_lines:100,test_lines:0,doc_lines:0,other_lines:0,files:1,branches:1,learning_events:0,source:'fixture cumulative change metrics'}],...(i===0?{tokens:0}:{})}});expect(finished.status(),await finished.text()).toBe(200)
+   const finished=await api(page).post(`${path}/work-sessions/${row.id}/events`,{headers,data:{request_id:`finish-${i}`,action:'finish',result:'completed',change_metrics:[{seq:ticket.seq,code_lines:100,test_lines:0,doc_lines:0,other_lines:0,files:1,branches:1,learning_events:0,source:'fixture cumulative change metrics'}],...(i===0?{tokens:0}:{})}});expect(finished.status(),await finished.text()).toBe(200)
   }
-  const actual=await(await page.request.get(path)).json(); expect(actual.actual_hours).toBeGreaterThanOrEqual(0);expect(actual.actual_point).toBe(3);expect(actual.actual_point_version).toBe('actual-v0')
+  const actual=await(await api(page).get(path)).json(); expect(actual.actual_hours).toBeGreaterThanOrEqual(0);expect(actual.actual_point).toBe(3);expect(actual.actual_point_version).toBe('actual-v0')
   await page.goto(`/p/${key}/tickets/${ticket.seq}`)
   const work=page.getByRole('region',{name:'作業実績',exact:true})
   await expect(work).toBeVisible();await expect(work).toContainText('未計測 10件');await expect(work.locator('article')).toHaveCount(10)
@@ -35,12 +36,12 @@ test('common work saves actuals and shows records and correction at multiple wid
    await page.screenshot({path:info.outputPath(`work-form-${width}.png`),fullPage:true})
    await work.getByRole('button',{name:'キャンセル',exact:true}).click()
   }
-  const beforeCleanup=await(await page.request.get(path)).json()
-  const progress=await page.request.post(`${path}/transition`,{headers,data:{to:'in_progress'}});expect(progress.status(),await progress.text()).toBe(200)
-  const close=await page.request.post(`${path}/transition`,{headers,data:{to:'done'}});expect(close.status(),await close.text()).toBe(200)
-  const preview=await page.request.post(`${path}/work-cleanup`,{headers,data:{dry_run:true}});expect(preview.status(),await preview.text()).toBe(200);expect((await preview.json()).work_ids).toHaveLength(11)
-  const cleaned=await page.request.post(`${path}/work-cleanup`,{headers,data:{dry_run:false}});expect(cleaned.status(),await cleaned.text()).toBe(200)
-  const afterCleanup=await(await page.request.get(path)).json();expect(afterCleanup.actual_hours).toBe(beforeCleanup.actual_hours);expect(afterCleanup.actual_point).toBe(beforeCleanup.actual_point);expect(afterCleanup.actual_point_version).toBe(beforeCleanup.actual_point_version)
+  const beforeCleanup=await(await api(page).get(path)).json()
+  const progress=await api(page).post(`${path}/transition`,{headers,data:{to:'in_progress'}});expect(progress.status(),await progress.text()).toBe(200)
+  const close=await api(page).post(`${path}/transition`,{headers,data:{to:'done'}});expect(close.status(),await close.text()).toBe(200)
+  const preview=await api(page).post(`${path}/work-cleanup`,{headers,data:{dry_run:true}});expect(preview.status(),await preview.text()).toBe(200);expect((await preview.json()).work_ids).toHaveLength(11)
+  const cleaned=await api(page).post(`${path}/work-cleanup`,{headers,data:{dry_run:false}});expect(cleaned.status(),await cleaned.text()).toBe(200)
+  const afterCleanup=await(await api(page).get(path)).json();expect(afterCleanup.actual_hours).toBe(beforeCleanup.actual_hours);expect(afterCleanup.actual_point).toBe(beforeCleanup.actual_point);expect(afterCleanup.actual_point_version).toBe(beforeCleanup.actual_point_version)
   await page.reload();await expect(work).toContainText('明細整理済み 11件');await expect(work.locator('article')).toHaveCount(0)
   for(const width of [1440,768,360]) {
    await page.setViewportSize({width,height:1000});await work.scrollIntoViewIfNeeded()

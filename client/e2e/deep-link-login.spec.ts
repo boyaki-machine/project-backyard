@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { accountEmail, hasPassword, login, submitLogin } from './fixtures/session'
+import { api } from './fixtures/api'
 
 /**
  * 未ログインで深いリンクを開く → ログイン → **元の URL とクエリのまま**戻る（`GuiDesign.md` 5.1・7.2、実サーバ）。
@@ -26,22 +27,22 @@ test.beforeAll(async ({ browser }) => {
   await login(admin, 'admin')
   headers = { 'X-PB-CSRF': (await admin.context().cookies()).find((c) => c.name === 'pb_csrf')!.value }
   key = `deep${Date.now().toString(36)}${test.info().workerIndex}`
-  const made = await admin.request.post('/api/v1/projects', { headers, data: { key, name: '深いリンクの実サーバ', workflow_template: 'simple' } })
+  const made = await api(admin).post('/api/v1/projects', { headers, data: { key, name: '深いリンクの実サーバ', workflow_template: 'simple' } })
   expect(made.status(), await made.text()).toBe(201)
-  const t = await admin.request.post(`/api/v1/projects/${key}/tickets`, { headers, data: { type: 'task', title: '深いリンクの行' } })
+  const t = await api(admin).post(`/api/v1/projects/${key}/tickets`, { headers, data: { type: 'task', title: '深いリンクの行' } })
   expect(t.status(), await t.text()).toBe(201)
   seq = ((await t.json()) as { seq: number }).seq
-  const d = await admin.request.post(`/api/v1/projects/${key}/docs`, { headers, data: { slug: 'deep', title: '深いリンクの文書', body_md: '# 本文\n\n深いリンクの文書の本文' } })
+  const d = await api(admin).post(`/api/v1/projects/${key}/docs`, { headers, data: { slug: 'deep', title: '深いリンクの文書', body_md: '# 本文\n\n深いリンクの文書の本文' } })
   expect(d.status(), await d.text()).toBe(201)
 })
 
 test.afterAll(async () => {
   if (!admin || key === '') return
-  await admin.request.post(`/api/v1/projects/${key}/archive`, { headers })
-  const removed = await admin.request.delete(`/api/v1/projects/${key}`, { headers, data: { confirm_key: key } })
+  await api(admin).post(`/api/v1/projects/${key}/archive`, { headers })
+  const removed = await api(admin).delete(`/api/v1/projects/${key}`, { headers, data: { confirm_key: key } })
   expect(removed.status(), await removed.text()).toBe(204)
   // **消えたことを数える**
-  expect((await admin.request.get(`/api/v1/projects/${key}`)).status()).toBe(404)
+  expect((await api(admin).get(`/api/v1/projects/${key}`)).status()).toBe(404)
   await admin.context().close()
 })
 

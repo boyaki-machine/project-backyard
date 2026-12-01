@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { hasPassword, login, type Account } from './fixtures/session'
+import { api } from './fixtures/api'
 
 // pb-385：システムロールの再編（Design.md 6.4.3、GuiDesign.md 5.2 / 5.6）。
 // 実サーバに繋ぐ。ops（pb_operator）・admin（pb_administrator）・pm（システムロールなし）を使う。
@@ -18,7 +19,7 @@ async function pageAs(browser: Browser, account: Account, width: number): Promis
 
 /** メールでユーザーの ID を引く（`ApiDesign.md` 6.1 の q） */
 async function userIdOf(page: Page, email: string): Promise<string> {
-  const res = await page.request.get(`/api/v1/admin/users?kind=user&q=${encodeURIComponent(email)}`)
+  const res = await api(page).get(`/api/v1/admin/users?kind=user&q=${encodeURIComponent(email)}`)
   expect(res.ok()).toBe(true)
   const item = (await res.json()).items.find((u: { email: string }) => u.email === email)
   expect(item).toBeTruthy()
@@ -30,7 +31,7 @@ for (const width of [1440, 820]) {
     test.skip(!hasPassword(), 'PB_E2E_PASSWORD が要る')
     const admin = await pageAs(browser, 'admin', width)
     const key = `sr-e2e-${width}-${Date.now().toString(36)}`
-    const created = await admin.request.post('/api/v1/projects', {
+    const created = await api(admin).post('/api/v1/projects', {
       headers: await csrf(admin),
       data: { key, name: `システムロールの確認 ${width}` },
     })
@@ -57,8 +58,8 @@ for (const width of [1440, 820]) {
       await expect(ops).toHaveURL(/\/404$/)
     } finally {
       const h = await csrf(admin)
-      await admin.request.post(`/api/v1/projects/${key}/archive`, { headers: h })
-      await admin.request.delete(`/api/v1/projects/${key}`, { headers: h, data: { confirm_key: key } })
+      await api(admin).post(`/api/v1/projects/${key}/archive`, { headers: h })
+      await api(admin).delete(`/api/v1/projects/${key}`, { headers: h, data: { confirm_key: key } })
     }
   })
 
@@ -150,7 +151,7 @@ for (const width of [1440, 820, 390]) {
     // リンクの先が書き出しの口で、オペレータの権限で 200 が返る（ApiDesign.md 11.11）
     const href = await dump.getAttribute('href')
     expect(href).toBe('/api/v1/admin/backup.tar.gz')
-    const res = await ops.request.get(href!)
+    const res = await api(ops).get(href!)
     expect(res.status()).toBe(200)
     expect(res.headers()['content-disposition']).toMatch(/pb-backup-.*\.tar\.gz/)
 

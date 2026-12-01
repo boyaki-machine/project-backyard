@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { hasPassword, login } from './fixtures/session'
 import { backlogSection, constIn, dragRow, onstage, rowOf, titles } from './fixtures/backlog-world'
+import { api } from './fixtures/api'
 
 /**
  * バックログ（PC）を実サーバで確かめる（Development.md 8.8。pb-427）。
@@ -25,11 +26,11 @@ async function setup(page: Page, titlesToMake: string[]): Promise<Ctx & { seqs: 
   await login(page)
   const headers = { 'X-PB-CSRF': (await page.context().cookies()).find((c) => c.name === 'pb_csrf')!.value }
   const key = `blsrv${Date.now().toString(36)}${test.info().workerIndex}`
-  const made = await page.request.post('/api/v1/projects', { headers, data: { key, name: 'バックログの実サーバ', workflow_template: 'simple' } })
+  const made = await api(page).post('/api/v1/projects', { headers, data: { key, name: 'バックログの実サーバ', workflow_template: 'simple' } })
   expect(made.status(), await made.text()).toBe(201)
   const seqs: Record<string, number> = {}
   for (const title of titlesToMake) {
-    const r = await page.request.post(`/api/v1/projects/${key}/tickets`, { headers, data: { type: 'task', title } })
+    const r = await api(page).post(`/api/v1/projects/${key}/tickets`, { headers, data: { type: 'task', title } })
     expect(r.status(), await r.text()).toBe(201)
     seqs[title] = (await r.json()).seq
   }
@@ -37,14 +38,14 @@ async function setup(page: Page, titlesToMake: string[]): Promise<Ctx & { seqs: 
 }
 
 async function teardown({ page, key, headers }: Ctx): Promise<void> {
-  await page.request.post(`/api/v1/projects/${key}/archive`, { headers })
-  const removed = await page.request.delete(`/api/v1/projects/${key}`, { headers, data: { confirm_key: key } })
+  await api(page).post(`/api/v1/projects/${key}/archive`, { headers })
+  const removed = await api(page).delete(`/api/v1/projects/${key}`, { headers, data: { confirm_key: key } })
   expect(removed.status(), await removed.text()).toBe(204)
 }
 
 async function patch(c: Ctx, seq: number, data: Record<string, unknown>) {
-  const cur = await (await c.page.request.get(`/api/v1/projects/${c.key}/tickets/${seq}`)).json()
-  const r = await c.page.request.patch(`/api/v1/projects/${c.key}/tickets/${seq}`, { headers: { ...c.headers, 'If-Match': `"${cur.version}"` }, data })
+  const cur = await (await api(c.page).get(`/api/v1/projects/${c.key}/tickets/${seq}`)).json()
+  const r = await api(c.page).patch(`/api/v1/projects/${c.key}/tickets/${seq}`, { headers: { ...c.headers, 'If-Match': `"${cur.version}"` }, data })
   expect(r.status(), await r.text()).toBe(200)
 }
 
@@ -118,7 +119,7 @@ test(`新規チケットは ${MAX_TITLE} 字の題名で作れ、スプリント
     // 画面を開いた後に、他の人がスプリントを始めた → 本物の 409 とその文言
     await page.reload()
     await expect(onstage(page).getByRole('button', { name: 'スプリントを開始' })).toBeVisible()
-    const other = await page.request.post(`/api/v1/projects/${c.key}/sprints/start`, { headers: c.headers, data: { name: '他の人の週', all_day: true } })
+    const other = await api(page).post(`/api/v1/projects/${c.key}/sprints/start`, { headers: c.headers, data: { name: '他の人の週', all_day: true } })
     expect(other.status(), await other.text()).toBe(201)
     await onstage(page).getByRole('button', { name: 'スプリントを開始' }).click()
     await page.getByRole('dialog').getByLabel(/スプリント名/).fill('遅れた週')
