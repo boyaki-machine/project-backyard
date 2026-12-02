@@ -170,7 +170,6 @@ test('特殊文字の名前・説明・タグ名を保存して読み直すと�
 })
 
 test('切替メニュー：長い1語を含む名前でも、候補の中身が箱からはみ出さない（切るなら … で切る）', async () => {
-  test.fail(true, '長い1語が折り返されず、候補の箱の右端で途中から切れて読めない（起票済み）')
   await admin.goto(`/p/${key}`)
   await admin.locator('nav.menu').getByRole('button', { name: key }).click()
   const option = admin.locator('nav.menu').getByRole('button', { name: TRICKY_NAME, exact: true })
