@@ -2225,7 +2225,7 @@ GET /api/v1/projects/:key/agent-setup.zip?client=claude_code&client=codex
       "marker_end": "<!-- PB:END -->",
       "content": "<!-- PB:BEGIN v5 (Project Backyard が生成・管理します。…" },
     { "path": ".gitignore",
-      "client_kind": null,
+      "client_kind": "",
       "mode": "append", "language": "text",
       "content": "# Project Backyard — 各自の環境。共有しない\n.mcp.json\n…" }
   ]
@@ -2238,7 +2238,7 @@ GET /api/v1/projects/:key/agent-setup.zip?client=claude_code&client=codex
 | `base_url` | **リクエストの `Host` から組み立てた PB の公開 URL**（下記） |
 | `workflow_version` | 生成した手順ファイルに埋まる版番号（`Requirements.md` 10.9.3）。**手順ファイルの本文を変えたら上がる**（いまは `5`） |
 | `files[].mode` | `create`（そのまま置く）／`append`（既存の末尾へ追記する）／**`merge`**（既存の構造へ該当キーだけを足す） |
-| `files[].client_kind` | どのクライアント向けか。**共通のもの（`.gitignore`）は `null`** |
+| `files[].client_kind` | どのクライアント向けか。**共通のもの（`.gitignore`）は空文字 `""`**（`null` にしない） |
 | `files[].marker_begin` / `marker_end` | `append` のときだけ入る。**マーカーの内側だけが PB の管理範囲**（`Requirements.md` 10.8.8） |
 
 **`mode` を持たせるのが本節の要点である。** これが無いと、**画面が「上書きしてよいファイル」と

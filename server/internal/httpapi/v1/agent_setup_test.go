@@ -118,6 +118,26 @@ func TestGetAgentSetupReturnsCommittedFiles(t *testing.T) {
 	if got := byPath[".gitignore"].ClientKind; got != "" {
 		t.Errorf(".gitignore の client_kind: got %q, want 空（共通）", got)
 	}
+	// **構造体へ読むと null も "" に見える**ので、生の JSON で空文字であることを確かめる（5.7.1）
+	var raw struct {
+		Files []map[string]json.RawMessage `json:"files"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("応答を読めない: %v", err)
+	}
+	seen := false
+	for _, f := range raw.Files {
+		if string(f["path"]) != `".gitignore"` {
+			continue
+		}
+		seen = true
+		if string(f["client_kind"]) != `""` {
+			t.Errorf(".gitignore の client_kind: got %s, want \"\"（ApiDesign.md 5.7.1）", f["client_kind"])
+		}
+	}
+	if !seen {
+		t.Error(".gitignore が応答に無い")
+	}
 }
 
 // TestGetAgentSetupBaseURL は base_url の組み立てを確かめる（5.7.1）。

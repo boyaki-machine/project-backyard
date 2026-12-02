@@ -19,8 +19,8 @@ test.describe.configure({ mode: 'serial' })
 test.skip(!hasPassword(), 'PB_E2E_PASSWORD が要る')
 
 interface Kind { key: string; display_name: string; has_setup_template: boolean }
-/** 共通のファイルの client_kind は設計（5.7.1）では null だが、実装は "" を返す。どちらも「種別なし」として読む */
-interface SetupFile { path: string; client_kind: string | null; mode: string; content: string }
+/** 共通のファイルの client_kind は空文字 ""（`ApiDesign.md` 5.7.1）。`null` にはならない */
+interface SetupFile { path: string; client_kind: string; mode: string; content: string }
 
 let admin: Page
 let key = ''
