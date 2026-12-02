@@ -14,6 +14,7 @@ import * as ticketsApi from '../api/tickets'
 import { ticketTypeLabels } from '../api/tickets'
 import type { SortOrder, Ticket, TicketDetail, TicketSort, TicketType } from '../api/tickets'
 import { statusLabel } from '../lib/catalogLabels'
+import { instantParam, seqBoundParam } from '../lib/rangeQuery'
 import { addDaysPlainDate, formatDate, startOfDayInstant } from '../lib/datetime'
 import { listOf, moreCount, SEARCH_LIST_KEYS, toggled } from '../lib/mobileHome'
 import type { SearchListKey } from '../lib/mobileHome'
@@ -51,6 +52,16 @@ const listShown = computed(() => sideBySide.value || detailSeq.value === null)
 function queryValue(name: string): string {
   const v = route.query[name]
   return typeof v === 'string' ? v : ''
+}
+
+/** 番号の範囲。**数でなければ空**——そのまま送るとサーバが 422 を返し、結果が出ない（`lib/rangeQuery.ts`） */
+function seqQuery(name: string): string {
+  return seqBoundParam(queryValue(name))
+}
+
+/** 期間の端（エポックミリ秒）。**数でなければ空**（同上） */
+function instantQuery(name: string): string {
+  return instantParam(queryValue(name))
 }
 
 /** 検索の条件（`from` を除いたクエリ）。詳細を開くときも閉じるときも持ち回る */
@@ -185,17 +196,17 @@ async function loadTickets(): Promise<void> {
     const res = await ticketsApi.listTickets(key, {
       retired: 'true',
       q: queryValue('q'),
-      seq_from: queryValue('seq_from'),
-      seq_to: queryValue('seq_to'),
+      seq_from: seqQuery('seq_from'),
+      seq_to: seqQuery('seq_to'),
       status: selected('status').join(','),
       type: selected('type').join(','),
       assignee: selected('assignee').join(','),
       tag: selected('tag').join(','),
       parent: selected('parent').join(','),
-      started_since: queryValue('started_since'),
-      started_before: queryValue('started_before'),
-      closed_since: queryValue('closed_since'),
-      closed_before: queryValue('closed_before'),
+      started_since: instantQuery('started_since'),
+      started_before: instantQuery('started_before'),
+      closed_since: instantQuery('closed_since'),
+      closed_before: instantQuery('closed_before'),
       sort: sort.value,
       order: order.value,
     })
@@ -281,12 +292,12 @@ function toggleOption(k: SearchListKey, value: string): void {
 const more = ref<{ seqFrom: string | number; seqTo: string | number; startedFrom: string; startedTo: string; closedFrom: string; closedTo: string }>({ seqFrom: '', seqTo: '', startedFrom: '', startedTo: '', closedFrom: '', closedTo: '' })
 
 function sinceDate(name: string): string {
-  const v = queryValue(name)
+  const v = instantQuery(name)
   return v === '' ? '' : formatDate(Number(v))
 }
 
 function beforeDate(name: string): string {
-  const v = queryValue(name)
+  const v = instantQuery(name)
   return v === '' ? '' : (addDaysPlainDate(formatDate(Number(v)), -1) ?? '')
 }
 
@@ -302,8 +313,8 @@ function beforeParam(date: string): string {
 
 function resetMore(): void {
   more.value = {
-    seqFrom: queryValue('seq_from'),
-    seqTo: queryValue('seq_to'),
+    seqFrom: seqQuery('seq_from'),
+    seqTo: seqQuery('seq_to'),
     startedFrom: sinceDate('started_since'),
     startedTo: beforeDate('started_before'),
     closedFrom: sinceDate('closed_since'),

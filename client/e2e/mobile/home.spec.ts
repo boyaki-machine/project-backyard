@@ -266,6 +266,17 @@ test('検索：入力欄は上に固定。打つと q で探し、条件のチ�
   await expect(page.getByTestId('search-keyword')).toHaveValue('')
 })
 
+test('検索：URL の番号・日付の範囲が数でなければ送らず、その他の条件の欄も空にする（PC と同じ）', async ({ page }) => {
+  const backend = await setup(page)
+  await page.goto(`/p/${KEY}/search?seq_from=abc&seq_to=-&started_since=yesterday&closed_before=NaN`)
+  await expect(page.getByTestId('search-count')).toHaveText('30件')
+  const sent = backend.ticketQueries().at(-1)!
+  for (const k of ['seq_from', 'seq_to', 'started_since', 'closed_before']) expect(sent.has(k), k).toBe(false)
+  await page.getByTestId('search-chips').locator('[data-chip="more"]').click()
+  await expect(page.getByTestId('more-seq-from')).toHaveValue('')
+  await expect(page.getByTestId('more-closed-to')).toHaveValue('')
+})
+
 test('検索：結果から詳細を開いて戻ると、条件とスクロール位置が残る', async ({ page }, testInfo) => {
   const backend = await setup(page)
   await page.goto(`/p/${KEY}/search?type=task`)
