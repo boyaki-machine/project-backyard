@@ -91,6 +91,8 @@ interface ReadCase {
   loaded: string
   /** 再試行の口を持つか。持たない画面は不具合として起票し、`test.fail` で残す */
   retry: boolean
+  /** 失敗している間に出てはならない空状態の文言と、別の領域が正しく出すぶんの件数（`GuiDesign.md` 6.2） */
+  empty?: { text: string; others: number }
 }
 
 const READS: ReadCase[] = [
@@ -100,7 +102,7 @@ const READS: ReadCase[] = [
   { name: 'ユーザー詳細', url: `/admin/users/${USER_ID}`, get: new RegExp(`^/api/v1/admin/users/${USER_ID}$`), loaded: 'yamada@example.com', retry: true },
   { name: 'アプリケーション設定', url: '/admin/settings', get: /^\/api\/v1\/admin\/settings$/, loaded: 'ログレベル', retry: true },
   { name: '監査ログ', url: '/admin/audit', get: /^\/api\/v1\/admin\/audit\?/, loaded: 'login.success', retry: true },
-  { name: '自分の設定（第2要素）', url: '/me', get: /^\/api\/v1\/me\/mfa$/, loaded: '手元の認証アプリ', retry: true },
+  { name: '自分の設定（第2要素）', url: '/me', get: /^\/api\/v1\/me\/mfa$/, loaded: '手元の認証アプリ', retry: true, empty: { text: '登録されていません。', others: 1 } },
   { name: 'アクセストークン', url: '/me/tokens', get: /^\/api\/v1\/me\/tokens$/, loaded: 'CLI (MacBook)', retry: true },
   { name: '自分のエージェント', url: '/me/agents', get: /^\/api\/v1\/me\/agents$/, loaded: 'Claude Code 4', retry: true },
 ]
@@ -114,6 +116,8 @@ for (const c of READS) {
         w.failNext('GET', c.get, f)
         await page.goto(c.url)
         await expect(page.getByText(messageFor(f)).first()).toBeVisible()
+        // 取れていないのに「無い」と言い切らない（エラーと空は別の状態）
+        if (c.empty) await expect(page.getByText(c.empty.text, { exact: true })).toHaveCount(c.empty.others)
         const before = w.count('GET', c.get)
         const retry = page.getByRole('button', { name: '再試行' }).first()
         // 口が無い画面で待ち切らないよう、短く見て落とす（`test.fail` は時間切れを「期待どおりの失敗」と数えない）
@@ -422,3 +426,15 @@ test('未読数の定期取得が失敗しても止まらず、前の数を出�
   await expect(badge).toContainText('5')
 })
 
+
+test.describe('自分の設定のパスキー一覧の読み込み', () => {
+  test('一覧の取得に失敗したら理由を出し、「登録されていません。」と言い切らない', async ({ page }) => {
+    const w = await world(page)
+    w.failNext('GET', /^\/api\/v1\/me\/passkeys$/, '500')
+    await page.goto('/me')
+    await expect(page.getByText(messageFor('500')).first()).toBeVisible()
+    // 認証アプリは1件あるので、その節の空状態も出ない。出ていれば、取れていないパスキーの節である
+    await expect(page.getByText('手元の認証アプリ')).toBeVisible()
+    await expect(page.getByText('登録されていません。', { exact: true })).toHaveCount(0)
+  })
+})

@@ -386,6 +386,8 @@ async function regenerateCodes() {
  * 利用者が「ログインのときにパスキーも求められる」と読む。
  */
 const passkeys = ref<Passkey[]>([])
+/** 一覧を一度でも取れたか。**取れていない間の 0 件は「無い」ではない**（GuiDesign.md 6.2） */
+const passkeysLoaded = ref(false)
 const passkeyError = ref<ApiError | null>(null)
 const passkeyNotice = ref('')
 const passkeyRegisterOpen = ref(false)
@@ -421,6 +423,7 @@ async function loadPasskeys() {
   passkeyError.value = null
   try {
     passkeys.value = (await passkeysApi.listPasskeys()).items
+    passkeysLoaded.value = true
   } catch (e: unknown) {
     passkeyError.value = asApiError(e)
   }
@@ -745,7 +748,8 @@ function asApiError(e: unknown): ApiError {
                 </tr>
               </tbody>
             </table>
-            <p v-else class="empty">{{ $ui('登録されていません。') }}</p>
+            <!-- 取れていない間は「無い」と言い切らない（GuiDesign.md 6.2。エラーと空は別の状態） -->
+            <p v-else-if="mfa !== null" class="empty">{{ $ui('登録されていません。') }}</p>
 
             <!-- リカバリコード。**認証器が0件のときは行そのものを出さない**
                  （作れないため。`ApiDesign.md` 4.6.5 が 409） -->
@@ -826,7 +830,8 @@ function asApiError(e: unknown): ApiError {
                 </template>
               </tbody>
             </table>
-            <p v-else class="empty">{{ $ui('登録されていません。') }}</p>
+            <!-- 一覧が取れていない間は空状態を出さない（6.2） -->
+            <p v-else-if="passkeysLoaded" class="empty">{{ $ui('登録されていません。') }}</p>
 
             <!-- 結果はパスキーの項目の中に出す（6.4）。MFA の結果欄は使わない -->
             <p v-if="passkeyError" class="alert" role="alert">{{ passkeyError.message }}</p>
