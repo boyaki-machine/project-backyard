@@ -184,6 +184,8 @@ function switchTo(key: string) {
   align-items: center;
   gap: var(--pb-space-2);
   width: 100%;
+  /* 名前は省略せず折り返す。空白の無い長い1語も箱の中で折る（GuiDesign.md 4.4） */
+  overflow-wrap: anywhere;
   padding: var(--pb-space-1) var(--pb-space-2);
   border: 0;
   border-radius: var(--pb-radius);
