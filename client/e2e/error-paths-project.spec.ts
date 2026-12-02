@@ -273,6 +273,21 @@ test.describe('文書', () => {
         await page.setViewportSize({ width: 1440, height: 900 })
         await page.goto('/p/demo/docs/rules')
         await expect(page.getByText(messageFor(fault)).first()).toBeVisible()
+        // 取れていないのに「無い」と言い切らない（`GuiDesign.md` 6.2）。目次だけが落ちたなら本文は出る
+        await expect(page.getByText('文書がありません')).toHaveCount(0)
+        if (what === '目次') await expect(page.getByText('規約の本文')).toBeVisible()
+        // 本文の失敗の文言も、目次と同じ危険色（同じ書き方で比べるため、見本の要素に塗って読む）
+        if (what === '本文') {
+          const [got, want] = await page.getByRole('alert').filter({ hasText: messageFor(fault) }).first().evaluate((e) => {
+            const probe = document.createElement('span')
+            probe.style.color = 'var(--pb-danger-text)'
+            e.parentElement!.appendChild(probe)
+            const pair = [getComputedStyle(e).color, getComputedStyle(probe).color]
+            probe.remove()
+            return pair
+          })
+          expect(got).toBe(want)
+        }
         const retry = page.getByRole('button', { name: '再試行' })
         await expect(retry).toBeVisible({ timeout: 2000 })
         await retry.click()

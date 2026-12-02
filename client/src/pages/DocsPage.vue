@@ -796,10 +796,11 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
               <button v-if="doc === null" type="button" class="secondary docs-retry" @click="loadDoc(currentPath)">{{ $ui('再試行') }}</button>
             </p>
 
+            <!-- 目次が取れていない間は「無い」と言い切らない（6.2。エラーは目次のペインに出ている） -->
             <!-- 文書が1件も無いとき（5.10「空状態」）。**`doc.edit` を持たない人には
                  一言だけを出し、ボタンを置かない**（設計原則4） -->
             <EmptyState
-              v-else-if="tree.length === 0 && !treeLoading"
+              v-else-if="tree.length === 0 && !treeLoading && !treeError"
               :title="$ui('文書がありません')"
               :description="
                 canEdit
@@ -813,7 +814,8 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
             </EmptyState>
 
             <!-- どの文書も選んでいない（5.10）。木全体を目次として出す -->
-            <div v-else-if="doc === null" class="docs-outline">
+            <!-- 目次が取れていない間は案内も出さない（v-else の本文は doc の非 null に頼るので、分岐ではなく v-show で隠す） -->
+            <div v-else-if="doc === null" v-show="!treeError" class="docs-outline">
               <p class="docs-outline-lead"> {{ $ui('左の文書ツリーから選ぶか、下の一覧から開いてください。') }} </p>
               <ul class="docs-outline-list">
                 <li v-for="f in flatDocs" :key="f.item.id" class="docs-outline-item">
@@ -981,7 +983,9 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
   font-size: 13px;
 }
 
-.docs-tree-error {
+/* 本文のペインでは .docs-note（後に書いてある淡色）と並ぶので、詳細度で勝たせる */
+.docs-tree-error,
+.docs-note.docs-tree-error {
   color: var(--pb-danger-text);
 }
 
