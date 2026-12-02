@@ -101,12 +101,14 @@ test.describe('検索の空状態と不正な URL', () => {
   })
 
   test('番号・日付の範囲の値が数でなければ送らない（サーバに 422 を返させない）', async ({ page }) => {
-    test.fail(true, '番号・日付の範囲は URL の値をそのまま送り、実サーバは 422 を返して結果を出さない（起票済み）')
     const w = await mockBacklogWorld(page, { items: [row(1, 'いちの仕事')] })
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/p/demo/search?seq_from=abc&seq_to=-&started_since=yesterday&closed_before=NaN')
     await expect(page.locator('a.search-title').first()).toBeVisible()
     const sent = Object.fromEntries(lastSearch(w))
     for (const k of ['seq_from', 'seq_to', 'started_since', 'closed_before']) expect(sent[k], k).toBeUndefined()
+    // 欄の表示も空にする
+    await expect(page.getByLabel('番号の下限')).toHaveValue('')
+    await expect(page.getByLabel('番号の上限')).toHaveValue('')
   })
 })

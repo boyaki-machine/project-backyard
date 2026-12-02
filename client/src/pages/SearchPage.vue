@@ -28,6 +28,7 @@ import type {
 } from '../api/tickets'
 import { addDaysPlainDate, formatDate, formatPlan, isPastDue, startOfDayInstant } from '../lib/datetime'
 import { statusLabel } from '../lib/catalogLabels'
+import { instantParam, seqBoundParam } from '../lib/rangeQuery'
 import { useAuthStore } from '../stores/auth'
 import { useProjectStore } from '../stores/project'
 
@@ -77,6 +78,16 @@ const canAssign = computed(
 function queryValue(name: string): string {
   const v = route.query[name]
   return typeof v === 'string' ? v : ''
+}
+
+/** 番号の範囲。**数でなければ空**——そのまま送るとサーバが 422 を返し、結果が出ない（`lib/rangeQuery.ts`） */
+function seqQuery(name: string): string {
+  return seqBoundParam(queryValue(name))
+}
+
+/** 期間の端（エポックミリ秒）。**数でなければ空**（同上） */
+function instantQuery(name: string): string {
+  return instantParam(queryValue(name))
 }
 
 function queryList(name: string): string[] {
@@ -244,12 +255,12 @@ onBeforeUnmount(() => clearTimeout(keywordTimer))
  * `formatDate`）。`before` は「翌日の0時未満」で持っているので、1日戻して出す。
  */
 function sinceDate(name: string): string {
-  const v = queryValue(name)
+  const v = instantQuery(name)
   return v === '' ? '' : formatDate(Number(v))
 }
 
 function beforeDate(name: string): string {
-  const v = queryValue(name)
+  const v = instantQuery(name)
   return v === '' ? '' : (addDaysPlainDate(formatDate(Number(v)), -1) ?? '')
 }
 
@@ -386,18 +397,18 @@ async function loadTickets(): Promise<void> {
       // **棚に戻ったものも常に含める**（5.13）
       retired: 'true',
       q: queryValue('q'),
-      seq_from: queryValue('seq_from'),
-      seq_to: queryValue('seq_to'),
+      seq_from: seqQuery('seq_from'),
+      seq_to: seqQuery('seq_to'),
       status: statusKeys.value.join(','),
       type: types.value.join(','),
       assignee: assignees.value.join(','),
       tag: tagIds.value.join(','),
       // エピックの条件の実体は部分木（`ApiDesign.md` 9.2.1 の `parent`）
       parent: epicSeqs.value.join(','),
-      started_since: queryValue('started_since'),
-      started_before: queryValue('started_before'),
-      closed_since: queryValue('closed_since'),
-      closed_before: queryValue('closed_before'),
+      started_since: instantQuery('started_since'),
+      started_before: instantQuery('started_before'),
+      closed_since: instantQuery('closed_since'),
+      closed_before: instantQuery('closed_before'),
       sort: sort.value,
       order: order.value,
     })
@@ -798,7 +809,7 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
                   type="number"
                   min="1"
                   :aria-label="$ui('番号の下限')"
-                  :value="queryValue('seq_from')"
+                  :value="seqQuery('seq_from')"
                   @change="setQuery({ seq_from: ($event.target as HTMLInputElement).value })"
                 />
                 <span aria-hidden="true">〜</span>
@@ -806,7 +817,7 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
                   type="number"
                   min="1"
                   :aria-label="$ui('番号の上限')"
-                  :value="queryValue('seq_to')"
+                  :value="seqQuery('seq_to')"
                   @change="setQuery({ seq_to: ($event.target as HTMLInputElement).value })"
                 />
               </span>
