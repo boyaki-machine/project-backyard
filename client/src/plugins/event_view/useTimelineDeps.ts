@@ -175,7 +175,7 @@ export function useTimelineDeps(deps: TimelineDepsDeps) {
     const from = endPoint(d.src, d.srcEnd)
     if (!from) return null
     const to = d.target !== null && d.reason === '' ? endPoint(d.target, d.targetEnd) : null
-    const label = d.target === null ? '' : d.reason !== '' ? d.reason : `${d.type} pb-${d.src} → pb-${d.target}`
+    const label = d.target === null ? '' : d.reason !== '' ? d.reason : `${d.type} ${projectKey.value}-${d.src} → ${projectKey.value}-${d.target}`
     return { from, to, x: d.x, y: d.y, label, ng: d.target !== null && d.reason !== '' }
   })
 
@@ -252,7 +252,7 @@ export function useTimelineDeps(deps: TimelineDepsDeps) {
 
   /** 作れたら、先行を動かさずに連鎖の試算を出す（そろえる。9.17.2） */
   async function createDependency(d: LinkDrag): Promise<void> {
-    const label = `${d.type} pb-${d.src} → pb-${d.target}`
+    const label = `${d.type} ${projectKey.value}-${d.src} → ${projectKey.value}-${d.target}`
     try {
       await tlApi.createDependency(projectKey.value, d.src, d.target!, d.type)
     } catch (e) {

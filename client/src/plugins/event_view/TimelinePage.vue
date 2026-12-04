@@ -1347,7 +1347,7 @@ watch(projectKey, (key, prev) => {
             <div class="tl-rlabel" :style="{ width: `${LW}px`, height: `${rv.row.height}px` }">
               <span class="sleeve" :style="sleeveStyle(rv.row.epic.seq)" aria-hidden="true"></span>
               <div class="rn" :title="rv.row.epic.title">{{ rv.row.epic.title }}</div>
-              <div class="rm"><span v-if="rowSet.kinds.get(rv.row.epic.seq) === 'outside'" class="tl-outside" :title="$ui('タイムライン対象エピックに入っていない行です。保存した版の計画だけを出しています')">{{ $ui('対象外') }}</span><span v-else-if="rowSet.kinds.get(rv.row.epic.seq) === 'missing'" class="tl-outside" :title="$ui('このエピックはもうありません。保存した版の計画だけを出しています')">{{ $ui('無いエピック') }}</span><span v-if="rowSet.kinds.get(rv.row.epic.seq) === 'missing'">pb-{{ rv.row.epic.seq }}</span><button v-else type="button" class="tl-seq" :class="{ sel: detailSeq === rv.row.epic.seq }" :title="$ui('エピックの詳細を開く')" @click="openDetail(rv.row.epic.seq, $event)">pb-{{ rv.row.epic.seq }}</button></div>
+              <div class="rm"><span v-if="rowSet.kinds.get(rv.row.epic.seq) === 'outside'" class="tl-outside" :title="$ui('タイムライン対象エピックに入っていない行です。保存した版の計画だけを出しています')">{{ $ui('対象外') }}</span><span v-else-if="rowSet.kinds.get(rv.row.epic.seq) === 'missing'" class="tl-outside" :title="$ui('このエピックはもうありません。保存した版の計画だけを出しています')">{{ $ui('無いエピック') }}</span><span v-if="rowSet.kinds.get(rv.row.epic.seq) === 'missing'">{{ projectKey }}-{{ rv.row.epic.seq }}</span><button v-else type="button" class="tl-seq" :class="{ sel: detailSeq === rv.row.epic.seq }" :title="$ui('エピックの詳細を開く')" @click="openDetail(rv.row.epic.seq, $event)">{{ projectKey }}-{{ rv.row.epic.seq }}</button></div>
               <template v-if="rv.row.lanes > 1">
                 <span class="lanetag" :style="{ top: `${ROW_PAD + LANE_H / 2 - 5}px` }">{{ $ui('メイン') }}</span>
                 <span class="lanetag" :style="{ top: `${ROW_PAD + LANE_H * 1.5 - 5}px` }">{{ $ui('サブ') }}{{ rv.row.lanes > 2 ? `×${rv.row.lanes - 1}` : '' }}</span>
@@ -1521,7 +1521,7 @@ watch(projectKey, (key, prev) => {
     <!-- タイムライン対象エピック（5.15「タイムライン対象エピック」。pb-324 でメニューからダイアログに） -->
     <Modal v-if="epicOpen" :title="$ui('タイムライン対象エピック')" @close="epicOpen = false">
       <p class="tl-hint">{{ $ui('タイムラインの行にするエピック（プロジェクトの設定）') }}</p>
-      <EpicChecklist :choices="epicChoices.choices.value" :selected="epicDraft" :sleeve="sleeveOf" :disabled="epicSaving" @update="epicDraft = $event" />
+      <EpicChecklist :project-key="projectKey" :choices="epicChoices.choices.value" :selected="epicDraft" :sleeve="sleeveOf" :disabled="epicSaving" @update="epicDraft = $event" />
       <p v-if="epicError" class="tl-err" role="alert">{{ epicError }}</p>
       <template #footer>
         <button type="button" class="secondary" :disabled="epicSaving" @click="epicOpen = false">{{ $ui('キャンセル') }}</button>

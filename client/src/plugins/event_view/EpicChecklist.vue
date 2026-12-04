@@ -17,6 +17,8 @@ export interface EpicChoice {
 }
 
 const props = defineProps<{
+  /** 番号の接頭辞（`<キー>-<番号>`） */
+  projectKey: string
   choices: EpicChoice[]
   selected: number[]
   sleeve: (seq: number) => Sleeve
@@ -49,7 +51,7 @@ function sleeveStyle(seq: number): Record<string, string> {
       <input type="checkbox" :checked="chosen.has(c.seq)" :disabled="disabled" @change="toggle(c.seq, ($event.target as HTMLInputElement).checked)" />
       <span class="tl-sw" :style="sleeveStyle(c.seq)" aria-hidden="true"></span>
       <span class="tl-epic-title" :title="c.title">{{ c.title }}</span>
-      <span class="tl-epic-id">pb-{{ c.seq }}</span>
+      <span class="tl-epic-id">{{ projectKey }}-{{ c.seq }}</span>
     </label>
     <template v-if="retired.length > 0">
       <button type="button" class="tl-epics-more" :aria-expanded="showRetired" @click="showRetired = !showRetired">
@@ -60,7 +62,7 @@ function sleeveStyle(seq: number): Record<string, string> {
           <input type="checkbox" :checked="chosen.has(c.seq)" :disabled="disabled" @change="toggle(c.seq, ($event.target as HTMLInputElement).checked)" />
           <span class="tl-sw" :style="sleeveStyle(c.seq)" aria-hidden="true"></span>
           <span class="tl-epic-title muted" :title="c.title">{{ c.title }}</span>
-          <span class="tl-epic-id">pb-{{ c.seq }}</span>
+          <span class="tl-epic-id">{{ projectKey }}-{{ c.seq }}</span>
         </label>
       </template>
     </template>

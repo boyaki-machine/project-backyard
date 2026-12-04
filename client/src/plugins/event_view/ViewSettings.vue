@@ -54,7 +54,7 @@ function setEpics(seqs: number[]): void {
     </label>
     <div class="tl-vs-row top">
       <span class="tl-vs-label">{{ $ui('タイムライン対象エピック') }}</span>
-      <EpicChecklist :choices="epics.choices.value" :selected="selected" :sleeve="epics.sleeve.value" :disabled="disabled" @update="setEpics" />
+      <EpicChecklist :project-key="projectKey" :choices="epics.choices.value" :selected="selected" :sleeve="epics.sleeve.value" :disabled="disabled" @update="setEpics" />
     </div>
   </div>
 </template>
