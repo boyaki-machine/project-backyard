@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { charLength, vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * 文書の新規作成と、移動・改名（`GuiDesign.md` 5.10）。
@@ -132,7 +133,7 @@ const titleError = computed(() => {
   if (serverDetails.value.title) return serverDetails.value.title
   const v = title.value.trim()
   if (v === '') return uiText("タイトルを入力してください")
-  if (v.length > MAX_TITLE) return uiText("{value0}文字以内で入力してください", { value0: MAX_TITLE })
+  if (charLength(v) > MAX_TITLE) return uiText("{value0}文字以内で入力してください", { value0: MAX_TITLE })
   return null
 })
 
@@ -232,7 +233,7 @@ async function submit(): Promise<void> {
         <input
           v-model="title"
           type="text"
-          :maxlength="MAX_TITLE"
+          v-max-chars="MAX_TITLE"
           :aria-invalid="touched && titleError !== null"
           @blur="touched = true"
         />
@@ -249,7 +250,7 @@ async function submit(): Promise<void> {
           autocapitalize="off"
           autocomplete="off"
           spellcheck="false"
-          maxlength="64"
+          v-max-chars="64"
           :aria-invalid="touched && slugError !== null"
           @blur="touched = true"
         />

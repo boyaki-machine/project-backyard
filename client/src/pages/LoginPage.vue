@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -232,7 +233,7 @@ async function submit() {
           name="code"
           :inputmode="useRecovery ? 'text' : 'numeric'"
           :autocomplete="useRecovery ? 'off' : 'one-time-code'"
-          :maxlength="useRecovery ? 16 : 8"
+          v-max-chars="useRecovery ? 16 : 8"
           :aria-invalid="codeDetail !== undefined"
           :disabled="submitting"
         />

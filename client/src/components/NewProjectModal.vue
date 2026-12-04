@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * 新規プロジェクト作成モーダル（GuiDesign.md 5.2.1）。
@@ -201,7 +202,7 @@ async function submit() {
           v-model="name"
           type="text"
           name="name"
-          :maxlength="MAX_NAME"
+          v-max-chars="MAX_NAME"
           :aria-invalid="nameDetail !== undefined"
           :disabled="submitting"
         />
@@ -214,7 +215,7 @@ async function submit() {
           v-model="key"
           type="text"
           name="key"
-          :maxlength="MAX_KEY"
+          v-max-chars="MAX_KEY"
           autocapitalize="off"
           autocomplete="off"
           spellcheck="false"
@@ -265,7 +266,7 @@ async function submit() {
           v-model="description"
           name="description"
           rows="3"
-          :maxlength="MAX_DESCRIPTION"
+          v-max-chars="MAX_DESCRIPTION"
           :aria-invalid="descriptionDetail !== undefined"
           :disabled="submitting"
         ></textarea>

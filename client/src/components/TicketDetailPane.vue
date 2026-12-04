@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * チケット詳細（`GuiDesign.md` 5.5）。
@@ -1150,7 +1151,7 @@ defineExpose({
             v-model="draft"
             class="title-input"
             type="text"
-            maxlength="200"
+            v-max-chars="200"
             :aria-label="$ui('タイトル')"
             @keydown.escape="cancelEdit"
             @keydown.enter="onEnterCommit($event, commitEdit)"

@@ -46,7 +46,7 @@ test.describe('コードと参考リンク', () => {
     const url = 'https://example.com/' + 'a'.repeat(LIMITS.url - 'https://example.com/'.length)
     const urlInput = m.locator('input.ref-url')
     await urlInput.fill(url)
-    // 上限＋1字目は打てない（maxlength）
+    // 上限＋1字目は打てない（v-max-chars）
     await urlInput.press('End')
     await urlInput.pressSequentially('z')
     await expect(urlInput).toHaveValue(url)

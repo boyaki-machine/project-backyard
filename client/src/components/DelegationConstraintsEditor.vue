@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 /**
  * 自律実行の制約の入力（GuiDesign.md 5.5「自律実行」、pb-252）。
  *
@@ -115,7 +116,7 @@ function removeStop(i: number): void {
           <input
             type="text"
             :value="c"
-            maxlength="500"
+            v-max-chars="500"
             :aria-label="$ui('止まる条件 {value0}', { value0: i + 1 })"
             :placeholder="$ui('例：模試の判定が2回続けて下がったとき')"
             @input="setStop(i, ($event.target as HTMLInputElement).value)"

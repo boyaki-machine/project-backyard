@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { ref, watch } from 'vue'
 import { getMonitor, resetMonitor, saveAttributes } from '../api/managedAgents'
 import type { MonitorState } from '../api/managedAgents'
@@ -16,7 +17,7 @@ async function reset(){busy.value=true;error.value='';try{monitor.value=await re
   <h3>{{$ui('評価と実行監視')}}</h3>
   <p v-if="error" role="alert">{{error}}</p><p v-if="notice" role="status">{{notice}}</p>
   <form @submit.prevent="save"><label>{{$ui('信頼度')}}<select v-model.number="trust"><option v-for="n in [0,1,2,3]" :key="n" :value="n">{{n}}</option></select></label><label>{{$ui('能力ラベル（カンマ区切り）')}}<input v-model="labels" /></label><p class="hint">{{$ui('評価属性によって権限は自動で増えません。')}}</p><button type="submit" :disabled="busy">{{$ui('保存')}}</button></form>
-  <template v-if="monitor"><p>{{$ui('同一チケットの最大試行数')}}: {{monitor.attempts}} · {{$ui('連続失敗')}}: {{monitor.consecutive_failures}}</p><p>{{monitor.stopped?$ui('停止条件に到達'):$ui('実行可能')}}</p><p v-if="monitor.legacy_unknown" class="hint">{{$ui('過去の未観測の失敗回数は不明です。')}}</p><form @submit.prevent="reset"><label>{{$ui('解除理由')}}<textarea v-model="reason" maxlength="2000" required /></label><button type="submit" :disabled="busy || !reason.trim()">{{$ui('監視を解除')}}</button></form></template>
+  <template v-if="monitor"><p>{{$ui('同一チケットの最大試行数')}}: {{monitor.attempts}} · {{$ui('連続失敗')}}: {{monitor.consecutive_failures}}</p><p>{{monitor.stopped?$ui('停止条件に到達'):$ui('実行可能')}}</p><p v-if="monitor.legacy_unknown" class="hint">{{$ui('過去の未観測の失敗回数は不明です。')}}</p><form @submit.prevent="reset"><label>{{$ui('解除理由')}}<textarea v-model="reason" v-max-chars="2000" required /></label><button type="submit" :disabled="busy || !reason.trim()">{{$ui('監視を解除')}}</button></form></template>
  </section>
 </template>
 <style scoped>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -333,7 +334,7 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
           <label class="flab" for="m-doc-body">{{ $ui('本文（Markdown）') }}</label>
           <textarea id="m-doc-body" v-model="draft" class="inp ed-b" data-testid="docs-editor-body"></textarea>
           <label class="flab" for="m-doc-reason">{{ $ui('更新理由（任意）') }}</label>
-          <input id="m-doc-reason" v-model="changeReason" class="inp" type="text" maxlength="200" data-testid="docs-editor-reason" />
+          <input id="m-doc-reason" v-model="changeReason" class="inp" type="text" v-max-chars="200" data-testid="docs-editor-reason" />
         </div>
       </div>
     </Teleport>

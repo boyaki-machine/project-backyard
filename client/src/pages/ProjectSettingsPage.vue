@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { charLength, vMaxChars } from '../lib/maxChars'
 import AgentMonitorSettings from "../components/AgentMonitorSettings.vue"
 import ManagedAgents from "../components/ManagedAgents.vue"
 import { uiText } from '../locales/ui'
@@ -803,7 +804,7 @@ watch(dirty, (d) => {
 const nameError = computed(() => {
   const v = name.value.trim()
   if (v === '') return uiText("プロジェクト名を入力してください")
-  if (v.length > MAX_NAME) return uiText("{value0}文字以内で入力してください", { value0: MAX_NAME })
+  if (charLength(v) > MAX_NAME) return uiText("{value0}文字以内で入力してください", { value0: MAX_NAME })
   return null
 })
 
@@ -815,7 +816,7 @@ const nameError = computed(() => {
  * 1行の不備が名前・説明の保存まで止める（手順11b の実機確認で起きた）。
  */
 const valid = computed(
-  () => nameError.value === null && description.value.trim().length <= MAX_DESCRIPTION,
+  () => nameError.value === null && charLength(description.value.trim()) <= MAX_DESCRIPTION,
 )
 
 // **基本情報を変えられるのは project.edit を持つ人（オーナー）だけ。** PM は読むだけ（DbDesign.md 6.36）
@@ -1152,7 +1153,7 @@ function roleLabel(role: string): string {
                 v-model="name"
                 type="text"
                 name="name"
-                :maxlength="MAX_NAME"
+                v-max-chars="MAX_NAME"
                 :aria-invalid="nameDetail !== undefined || nameError !== null"
                 :disabled="saving || !canEditProject"
               />
@@ -1173,7 +1174,7 @@ function roleLabel(role: string): string {
                 v-model="description"
                 name="description"
                 rows="3"
-                :maxlength="MAX_DESCRIPTION"
+                v-max-chars="MAX_DESCRIPTION"
                 :aria-invalid="descriptionDetail !== undefined"
                 :disabled="saving || !canEditProject"
               ></textarea>
@@ -1479,7 +1480,7 @@ function roleLabel(role: string): string {
                           v-model="renamingTagName"
                           type="text"
                           class="tag-name-input"
-                          :maxlength="30"
+                          v-max-chars="30"
                           :aria-label="$ui('{value0} の新しい名前', { value0: tag.name })"
                           @keydown.esc="renamingTagId = null"
                         />
@@ -1523,7 +1524,7 @@ function roleLabel(role: string): string {
                         v-model="newTagName"
                         type="text"
                         class="tag-name-input"
-                        :maxlength="30"
+                        v-max-chars="30"
                         :aria-label="$ui('新しいタグの名前')"
                         :placeholder="$ui('タグ名')"
                         @keydown.esc="newTagName = null"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 /**
  * エージェントの登録・編集モーダル（`GuiDesign.md` 5.8.2）。
  *
@@ -193,7 +194,7 @@ function submit() {
           v-model="displayName"
           type="text"
           name="display_name"
-          :maxlength="MAX_NAME"
+          v-max-chars="MAX_NAME"
           :placeholder="$ui('私の Claude Code')"
           :aria-invalid="detail('display_name') !== undefined"
           :disabled="busy"
@@ -246,7 +247,7 @@ function submit() {
           v-model="modelName"
           type="text"
           name="model_name"
-          :maxlength="MAX_MODEL"
+          v-max-chars="MAX_MODEL"
           placeholder="claude-opus-5"
           :disabled="busy"
         />
@@ -259,7 +260,7 @@ function submit() {
           v-model="modelVersion"
           type="text"
           name="model_version"
-          :maxlength="MAX_MODEL"
+          v-max-chars="MAX_MODEL"
           :disabled="busy"
         />
         <span v-if="detail('model_version')" class="detail">{{ detail('model_version')?.message }}</span>
@@ -275,7 +276,7 @@ function submit() {
             v-model="tokenEnvSuffix"
             type="text"
             name="token_env_suffix"
-            :maxlength="MAX_ENV_SUFFIX"
+            v-max-chars="MAX_ENV_SUFFIX"
             placeholder="MY_LAPTOP"
             :aria-invalid="detail('token_env_suffix') !== undefined"
             :disabled="busy"
