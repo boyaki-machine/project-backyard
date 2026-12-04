@@ -128,16 +128,28 @@ test.describe('題名の境界値', () => {
     expect(((await res.json()) as { title: string }).title).toBe('全角で囲んだ題名')
   })
 
-  test('新規チケット：絵文字だけの題名を、サーバと同じく上限ちょうど（200字）まで打てる', async () => {
-    // 画面の上限（maxlength と .length）は UTF-16 の単位で数えるので、サロゲートの絵文字は 100字で止まる。
-    // サーバ（utf8.RuneCountInString）は 200字まで受ける。**食い違いを固定する**（起票済み）
-    test.fail()
+  test('新規チケット：絵文字だけの題名を、サーバと同じく上限ちょうど（200字）まで打て、201字目は止まり、作れる', async () => {
+    // 画面の上限はサーバ（utf8.RuneCountInString）と同じくコードポイントで数える（v-max-chars）。
+    // maxlength は UTF-16 の単位で数え、サロゲートの絵文字を 100字で止めていた
     const page = c.page
     await page.goto(`/p/${c.key}/backlog`)
     await page.getByRole('button', { name: /新規チケット/ }).first().click()
-    const title = page.getByRole('dialog').getByRole('textbox', { name: /タイトル/ })
+    const dialog = page.getByRole('dialog')
+    const title = dialog.getByRole('textbox', { name: /タイトル/ })
     await title.fill('😀'.repeat(MAX_TITLE))
     expect([...(await title.inputValue())]).toHaveLength(MAX_TITLE)
+    await title.press('End')
+    await title.pressSequentially('😀')
+    expect([...(await title.inputValue())]).toHaveLength(MAX_TITLE)
+    // 一度に上限＋1字を入れても、上限で止まる
+    await title.fill('😀'.repeat(MAX_TITLE + 1))
+    expect([...(await title.inputValue())]).toHaveLength(MAX_TITLE)
+    await expect(dialog.locator('.detail')).toHaveCount(0)
+    const created = page.waitForResponse((r) => r.url().endsWith(`/projects/${c.key}/tickets`) && r.request().method() === 'POST')
+    await dialog.getByRole('button', { name: '作成', exact: true }).click()
+    const res = await created
+    expect(res.status()).toBe(201)
+    expect([...((await res.json()) as { title: string }).title]).toHaveLength(MAX_TITLE)
   })
 })
 

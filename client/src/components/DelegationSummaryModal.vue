@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 /**
  * 周期の要約と、指標の値の入力（GuiDesign.md 5.5「自律実行」、`Delegation.md` 8.3。pb-277）。
  *
@@ -77,7 +78,7 @@ async function record(): Promise<void> {
             <option v-for="m in summary.metrics" :key="m.key" :value="m.key">{{ m.name }}</option>
           </select>
           <input v-model="value" type="number" step="any" :aria-label="$ui('値')" :placeholder="$ui('値')" />
-          <input v-model="note" type="text" maxlength="2000" class="note" :aria-label="$ui('メモ')" :placeholder="$ui('どう測ったか（任意）')" />
+          <input v-model="note" type="text" v-max-chars="2000" class="note" :aria-label="$ui('メモ')" :placeholder="$ui('どう測ったか（任意）')" />
           <button type="submit" class="primary" :disabled="busy || valueText === ''">{{ $ui('入れる') }}</button>
         </div>
         <p v-if="error" class="error" role="alert">{{ error }}</p>

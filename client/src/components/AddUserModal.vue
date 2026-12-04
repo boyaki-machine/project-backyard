@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { charLength, vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * ユーザー追加モーダル（`GuiDesign.md` 5.6.1）。
@@ -90,7 +91,7 @@ const canSubmit = computed(() => {
   if (submitting.value) return false
   if (displayName.value.trim() === '') return false
   if (email.value.trim() === '') return false
-  if (passwordMode.value === 'manual' && password.value.length < MIN_PASSWORD) return false
+  if (passwordMode.value === 'manual' && charLength(password.value) < MIN_PASSWORD) return false
   return true
 })
 
@@ -137,7 +138,7 @@ async function submit() {
           v-model="displayName"
           type="text"
           name="display_name"
-          :maxlength="MAX_DISPLAY_NAME"
+          v-max-chars="MAX_DISPLAY_NAME"
           :aria-invalid="displayNameDetail !== undefined"
           :disabled="submitting"
         />
@@ -150,7 +151,7 @@ async function submit() {
           v-model="email"
           type="email"
           name="email"
-          :maxlength="MAX_EMAIL"
+          v-max-chars="MAX_EMAIL"
           autocapitalize="off"
           autocomplete="off"
           spellcheck="false"

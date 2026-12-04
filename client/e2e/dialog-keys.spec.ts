@@ -79,7 +79,7 @@ async function modalContract(page: Page, opener: Locator, first: Locator): Promi
 // ── 新規チケット ───────────────────────────────────────────────
 
 test.describe('新規チケット', () => {
-  const titleOf = (page: Page) => page.getByRole('dialog').locator('input[type="text"][maxlength="200"]')
+  const titleOf = (page: Page) => page.getByRole('dialog').locator('input[type="text"][data-max-chars="200"]')
 
   test('開くと種別に、Tab は外へ出ず、Esc で閉じて［+ 新規チケット］へ戻る', async ({ page }) => {
     await mockBacklogWorld(page, { items: [row(1, 'いちの仕事')] })

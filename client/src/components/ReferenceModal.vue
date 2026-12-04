@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { charLength, vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * 参考リンクの追加・編集（`GuiDesign.md` 5.5「コードと参考リンク」）。手順17c。
@@ -50,7 +51,7 @@ const touched = ref(false)
 const urlError = computed(() => {
   const v = url.value.trim()
   if (v === '') return uiText("URLを入力してください")
-  if (v.length > MAX_URL) return uiText("{value0}文字以内で入力してください", { value0: MAX_URL })
+  if (charLength(v) > MAX_URL) return uiText("{value0}文字以内で入力してください", { value0: MAX_URL })
   return null
 })
 
@@ -86,7 +87,7 @@ function submit(): void {
           autocapitalize="off"
           autocomplete="off"
           spellcheck="false"
-          :maxlength="MAX_URL"
+          v-max-chars="MAX_URL"
           :aria-invalid="(touched && urlError !== null) || errorFor('url') !== undefined"
           @blur="touched = true"
         />
@@ -98,14 +99,14 @@ function submit(): void {
 
       <label class="field">
         <span class="label">{{ $ui('ラベル') }}</span>
-        <input v-model="label" type="text" :maxlength="MAX_LABEL" :placeholder="$ui('認証設計メモ')" />
+        <input v-model="label" type="text" v-max-chars="MAX_LABEL" :placeholder="$ui('認証設計メモ')" />
         <span v-if="errorFor('label')" class="detail">✕ {{ errorFor('label') }}</span>
         <span v-else class="hint">{{ $ui('省略するとURLをそのまま見せます') }}</span>
       </label>
 
       <label class="field">
         <span class="label">{{ $ui('メモ') }}</span>
-        <input v-model="note" type="text" :maxlength="MAX_NOTE" />
+        <input v-model="note" type="text" v-max-chars="MAX_NOTE" />
         <span v-if="errorFor('note')" class="detail">✕ {{ errorFor('note') }}</span>
       </label>
     </form>

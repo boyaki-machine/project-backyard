@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { uiNumber, uiText } from '../locales/ui'
 import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
@@ -1206,7 +1207,7 @@ watch(projectKey, (key) => {
             <input
               v-model="keyword"
               type="search"
-              maxlength="200"
+              v-max-chars="200"
               :placeholder="$ui('番号・タイトル・エピック・タグ')"
               :aria-label="$ui('バックログを検索')"
               @input="onKeywordInput"

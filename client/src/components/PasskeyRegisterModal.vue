@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * パスキーの登録ダイアログ（`GuiDesign.md` 5.8「パスキーの一覧」）。
@@ -100,7 +101,7 @@ function asApiError(e: unknown): ApiError {
           v-model="name"
           type="text"
           name="name"
-          :maxlength="MAX_NAME"
+          v-max-chars="MAX_NAME"
           placeholder="MacBook"
           :aria-invalid="nameError !== ''"
           :disabled="busy"

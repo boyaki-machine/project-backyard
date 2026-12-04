@@ -251,7 +251,7 @@ test('タイトルは上限ちょうどまで打て、上限＋1字は打てな�
 
   await pane(page).locator('.title-view').click()
   const input = pane(page).getByRole('textbox', { name: 'タイトル' })
-  const max = Number(await input.getAttribute('maxlength'))
+  const max = Number(await input.getAttribute('data-max-chars'))
   expect(max).toBe(200)
   const long = jp(max)
   await input.fill(long)

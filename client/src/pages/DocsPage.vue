@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * Docs（`GuiDesign.md` 5.10）。必要権限は `doc.view`、編集は `doc.edit`。手順22b。
@@ -780,7 +781,7 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
               <input
                 v-model="changeReason"
                 type="text"
-                maxlength="200"
+                v-max-chars="200"
                 :placeholder="$ui('ブランチ命名にチケット番号を入れる')"
               />
             </label>

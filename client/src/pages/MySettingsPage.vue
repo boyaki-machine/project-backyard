@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * 自分の設定 `/me`（`GuiDesign.md` 5.8）。
@@ -531,7 +532,7 @@ function asApiError(e: unknown): ApiError {
               v-model="displayName"
               type="text"
               name="display_name"
-              :maxlength="MAX_DISPLAY_NAME"
+              v-max-chars="MAX_DISPLAY_NAME"
               :aria-invalid="profileDetail('display_name') !== undefined"
               :disabled="savingProfile"
             />
@@ -546,7 +547,7 @@ function asApiError(e: unknown): ApiError {
               v-model="email"
               type="text"
               name="email"
-              :maxlength="MAX_EMAIL"
+              v-max-chars="MAX_EMAIL"
               :aria-invalid="profileDetail('email') !== undefined"
               :disabled="savingProfile"
             />

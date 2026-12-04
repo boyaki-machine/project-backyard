@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { charLength, vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * スプリントを開始する（`GuiDesign.md` 5.4「スプリントを開始・終了する」）。
@@ -67,7 +68,7 @@ function todayISO(): string {
 const nameError = computed(() => {
   const v = name.value.trim()
   if (v === '') return uiText("スプリント名を入力してください")
-  if (v.length > MAX_NAME) return uiText("{value0}文字以内で入力してください", { value0: MAX_NAME })
+  if (charLength(v) > MAX_NAME) return uiText("{value0}文字以内で入力してください", { value0: MAX_NAME })
   return null
 })
 
@@ -105,7 +106,7 @@ function submit() {
         <input
           v-model="name"
           type="text"
-          :maxlength="MAX_NAME"
+          v-max-chars="MAX_NAME"
           :aria-invalid="touched && nameError !== null"
           @blur="touched = true"
         />

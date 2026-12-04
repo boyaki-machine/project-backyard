@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { ref, watch } from 'vue'
 import { uiText } from '../locales/ui'
 import { listWork, recordWork } from '../api/work'
@@ -90,7 +91,7 @@ async function finish(row: WorkSession) {
       <label>{{ $ui('稼働時間（分）') }}<input v-model="minutes" type="number" min="0" step="any" required /></label>
       <label>{{ $ui('トークン（空欄は変更しない）') }}<input v-model="tokens" type="number" min="0" step="1" /></label>
       <label>{{ $ui('配分（番号:比率、カンマ区切り）') }}<input v-model="allocations" required /></label>
-      <label>{{ $ui('訂正理由・取得元') }}<textarea v-model="note" maxlength="2000" required /></label>
+      <label>{{ $ui('訂正理由・取得元') }}<textarea v-model="note" v-max-chars="2000" required /></label>
       <label class="check"><input v-model="incomplete" type="checkbox" />{{ $ui('不完全な記録') }}</label>
       <div class="actions"><button type="submit" :disabled="busy">{{ $ui('保存') }}</button><button type="button" @click="editing = null">{{ $ui('キャンセル') }}</button></div>
      </form>

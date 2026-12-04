@@ -47,7 +47,7 @@ test('サーバの上限：題名・参照の URL・ラベル・メモ・ずら�
   const c = await setup(page)
   try {
     const req = api(page)
-    // 題名の上限は画面の maxlength と同じ値（ApiDesign.md 9.3）
+    // 題名の上限は画面の v-max-chars と同じ値（ApiDesign.md 9.3）
     const ok = await ticket(req, c, jp(200))
     const over = await req.post(`/api/v1/projects/${c.key}/tickets`, { headers: c.headers, data: { type: 'task', title: jp(201) } })
     expect(over.status()).toBe(422)

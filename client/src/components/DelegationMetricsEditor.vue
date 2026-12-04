@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 /**
  * 指標と要約の周期の入力（GuiDesign.md 5.5「自律実行」、`Delegation.md` 4.2・8.3。pb-277）。
  *
@@ -58,7 +59,7 @@ function remove(i: number): void {
       <li v-for="(m, i) in model.metrics" :key="m.key" class="row">
         <input
           type="text"
-          maxlength="100"
+          v-max-chars="100"
           :value="m.name"
           :aria-label="$ui('指標 {value0} の名前', { value0: i + 1 })"
           :placeholder="$ui('例：模試の偏差値')"
@@ -76,7 +77,7 @@ function remove(i: number): void {
         <input
           type="text"
           class="unit"
-          maxlength="20"
+          v-max-chars="20"
           :value="m.unit ?? ''"
           :aria-label="$ui('指標 {value0} の単位', { value0: i + 1 })"
           :placeholder="$ui('単位')"

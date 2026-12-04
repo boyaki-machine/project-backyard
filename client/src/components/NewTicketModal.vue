@@ -32,6 +32,7 @@ export interface NewTicketDefaults {
 </script>
 
 <script setup lang="ts">
+import { charLength, vMaxChars } from '../lib/maxChars'
 /**
  * 新規チケット（`GuiDesign.md` 5.4.3）。
  *
@@ -178,7 +179,7 @@ const priorities = computed(() => [...priorityOrder].reverse())
 const titleError = computed(() => {
   const v = title.value.trim()
   if (v === '') return uiText("タイトルを入力してください")
-  if (v.length > MAX_TITLE) return uiText("{value0}文字以内で入力してください", { value0: MAX_TITLE })
+  if (charLength(v) > MAX_TITLE) return uiText("{value0}文字以内で入力してください", { value0: MAX_TITLE })
   return null
 })
 
@@ -303,7 +304,7 @@ function submit(): void {
           <input
             v-model="title"
             type="text"
-            :maxlength="MAX_TITLE"
+            v-max-chars="MAX_TITLE"
             :aria-invalid="touched && titleError !== null"
             @blur="touched = true"
           />

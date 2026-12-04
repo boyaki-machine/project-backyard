@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../../lib/maxChars'
 /**
  * タイムライン（`GuiDesign.md` 5.15。pb-226 / pb-298）。
  *
@@ -1533,7 +1534,7 @@ watch(projectKey, (key, prev) => {
         <p class="tl-hint">{{ $ui('行を絞っていても、タイムライン対象エピックの全体を保存します。版の名前は保存した日時で決まります。') }}</p>
         <label class="field">
           <span class="label">{{ $ui('添え書き（任意）') }}</span>
-          <input v-model="saveLabel" type="text" maxlength="100" :placeholder="$ui('例：リハーサル後')" :disabled="saving" />
+          <input v-model="saveLabel" type="text" v-max-chars="100" :placeholder="$ui('例：リハーサル後')" :disabled="saving" />
         </label>
         <p v-if="saveError" class="tl-err" role="alert">{{ saveError }}</p>
       </form>

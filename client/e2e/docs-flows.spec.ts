@@ -186,9 +186,16 @@ test.describe('境界値と特殊文字', () => {
     await page.goto(`/p/${key}/docs`)
     const dialog = await createViaModal(page, 'スラッグの境界', 'x')
     const slug = dialog.getByRole('textbox', { name: /スラッグ/ })
-    // 65字目は入力欄の maxlength で打てない
+    // 65字目は入力欄の v-max-chars で打てない
     await slug.fill('a'.repeat(65))
     await expect(slug).toHaveValue('a'.repeat(64))
+    // 題名はサーバと同じくコードポイントで数える：絵文字（サロゲート）でも 200字まで打て、201字目は止まる
+    const title = dialog.getByRole('textbox', { name: /タイトル/ })
+    await title.fill('😀'.repeat(201))
+    expect([...(await title.inputValue())]).toHaveLength(200)
+    await title.blur()
+    await expect(dialog).not.toContainText('文字以内で入力してください')
+    await title.fill('スラッグの境界')
     expect((await api(admin, 'post', `/projects/${key}/docs`, { slug: 'a'.repeat(65), title: 'x' })).status()).toBe(422)
     for (const bad of ['日本語', 'Upper', 'has space', '-lead']) {
       await slug.fill(bad)

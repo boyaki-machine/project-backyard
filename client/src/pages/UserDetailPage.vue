@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { charLength, vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * ユーザー詳細・編集（`GuiDesign.md` 5.6.2）。必要権限は `user.manage`。
@@ -197,14 +198,14 @@ function cancelEdit(): void {
 const nameError = computed(() => {
   const v = displayName.value.trim()
   if (v === '') return uiText("表示名を入力してください")
-  if (v.length > MAX_DISPLAY_NAME) return uiText("{value0}文字以内で入力してください", { value0: MAX_DISPLAY_NAME })
+  if (charLength(v) > MAX_DISPLAY_NAME) return uiText("{value0}文字以内で入力してください", { value0: MAX_DISPLAY_NAME })
   return null
 })
 
 const emailError = computed(() => {
   const v = email.value.trim()
   if (v === '') return uiText("メールアドレスを入力してください")
-  if (v.length > MAX_EMAIL) return uiText("{value0}文字以内で入力してください", { value0: MAX_EMAIL })
+  if (charLength(v) > MAX_EMAIL) return uiText("{value0}文字以内で入力してください", { value0: MAX_EMAIL })
   // 形式の正本はサーバ側。ここは押す前に気づかせるための最小の確認にとどめる
   if (!v.includes('@')) return uiText("メールアドレスの形式で入力してください")
   return null
@@ -766,7 +767,7 @@ function onMenuSelect(key: string): void {
                 v-model="displayName"
                 type="text"
                 name="display_name"
-                :maxlength="MAX_DISPLAY_NAME"
+                v-max-chars="MAX_DISPLAY_NAME"
                 :aria-invalid="nameDetail !== undefined || nameError !== null"
                 :disabled="savingBasic"
               />
@@ -783,7 +784,7 @@ function onMenuSelect(key: string): void {
                 autocapitalize="off"
                 autocomplete="off"
                 spellcheck="false"
-                :maxlength="MAX_EMAIL"
+                v-max-chars="MAX_EMAIL"
                 :aria-invalid="emailDetail !== undefined || emailError !== null"
                 :disabled="savingBasic"
               />
