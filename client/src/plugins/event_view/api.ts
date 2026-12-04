@@ -6,6 +6,7 @@ import { api } from '../../api/client'
 import type { ConditionalResult } from '../../api/client'
 import type { Baseline, BaselineSummary, RescheduleRequest, RescheduleResult, TlList } from './model'
 import type { components } from '../../api/schema'
+import { statusCategoryOrder } from '../../api/tickets'
 
 const base = (key: string) => `/projects/${encodeURIComponent(key)}`
 
@@ -17,6 +18,30 @@ export interface TimelineQuery {
   status_category?: string
   open?: string
   tag?: string
+}
+
+/**
+ * URL のクエリから取得の条件を作る。**サーバが 422 にする値は既定へ倒す**（バックログと同じ扱い）。
+ *
+ * - `parent`：1以上の整数だけを残す（`abc,3` → `3`。全部読めなければ絞り込みなし）
+ * - `status_category`：列挙（todo / in_progress / review / done）にある値だけを残す
+ * - `open`：`true` / `false` 以外は落とす
+ *
+ * `assignee`・`tag`・`status` はサーバが何でも受ける（合うものが無ければ0件）ので、そのまま渡す。
+ */
+export function timelineQueryFrom(get: (name: string) => string): TimelineQuery {
+  const list = (name: string) => get(name).split(',').filter((v) => v !== '')
+  const parent = list('parent').filter((v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 2_147_483_647)
+  const categories = list('status_category').filter((v) => (statusCategoryOrder as string[]).includes(v))
+  const open = get('open')
+  return {
+    parent: parent.join(','),
+    assignee: get('assignee'),
+    status: get('status'),
+    status_category: categories.join(','),
+    open: open === 'true' || open === 'false' ? open : '',
+    tag: get('tag'),
+  }
 }
 
 export function timelinePath(key: string, q: TimelineQuery): string {
