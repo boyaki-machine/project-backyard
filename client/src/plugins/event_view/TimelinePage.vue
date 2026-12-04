@@ -140,14 +140,8 @@ const rowFilter = computed<number[]>(() =>
     .filter((n) => Number.isInteger(n) && n > 0),
 )
 
-const fetchQuery = computed<tlApi.TimelineQuery>(() => ({
-  parent: queryValue('parent'),
-  assignee: queryValue('assignee'),
-  status: queryValue('status'),
-  status_category: queryValue('status_category'),
-  open: queryValue('open'),
-  tag: queryValue('tag'),
-}))
+// 不正な値はサーバが 422 にするので、送る前に既定へ倒す（pb-459）
+const fetchQuery = computed<tlApi.TimelineQuery>(() => tlApi.timelineQueryFrom(queryValue))
 const fetchKey = computed(() => JSON.stringify(fetchQuery.value))
 
 // ── 権限と設定 ───────────────────────────────────────────────

@@ -92,6 +92,28 @@ test.describe('URL の直打ちと不正値', () => {
     })
   }
 
+  test('絞り込みの不正値（parent=all など）はサーバへ送らず、既定へ倒して開く（pb-459）', async ({ page }) => {
+    // サーバは parent（番号でない）・status_category（列挙外）・open（true/false 以外）を 422 にする
+    const errors = collectErrors(page)
+    const w = await mockTimelineWorld(page, { items: world() })
+    await openTimeline(page, '?parent=all&status_category=bogus&open=perhaps')
+    await expect(bar(page, 412)).toBeVisible()
+    await expect(page.getByText('チケットを取得できませんでした')).toHaveCount(0)
+    const sent = w.lists().at(-1)!.query
+    for (const k of ['parent', 'status_category', 'open']) expect(sent.get(k), k).toBeNull()
+    expect(errors).toEqual([])
+  })
+
+  test('絞り込みは読める値だけ残す（parent=abc,302,-1 → 302、status_category=todo,bogus → todo、open=true）', async ({ page }) => {
+    const w = await mockTimelineWorld(page, { items: world() })
+    await openTimeline(page, '?parent=abc,302,-1&status_category=todo,bogus&open=true')
+    await expect.poll(() => w.lists().length).toBeGreaterThan(0)
+    const sent = w.lists().at(-1)!.query
+    expect(sent.get('parent')).toBe('302')
+    expect(sent.get('status_category')).toBe('todo')
+    expect(sent.get('open')).toBe('true')
+  })
+
   test('span にオブジェクトの持ち物の名前（toString）を渡しても、既定へ倒して開く', async ({ page }) => {
     const errors = collectErrors(page)
     await mockTimelineWorld(page, { items: world() })

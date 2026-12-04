@@ -280,6 +280,17 @@ test('タイムライン対象エピックが無ければ、選ぶよう促す',
   await expect(page.getByTestId('tl-empty')).toContainText('プロジェクト管理者に依頼してください')
 })
 
+test('絞り込みの不正値（parent=all など）はサーバへ送らず、既定へ倒して開く（pb-459）', async ({ page }) => {
+  await page.clock.install({ time: NOW })
+  await mockSession(page)
+  await mockTimeline(page)
+  const sent = page.waitForRequest((r) => r.method() === 'GET' && new URL(r.url()).searchParams.get('view') === 'timeline')
+  await page.goto(`/p/${KEY}/timeline?parent=all&status_category=bogus&open=perhaps`)
+  const q = new URL((await sent).url()).searchParams
+  for (const k of ['parent', 'status_category', 'open']) expect(q.get(k), k).toBeNull()
+  await expect(bar(page, 411)).toBeVisible()
+})
+
 test('5秒ごとに取り直す', async ({ page }) => {
   const backend = await open(page)
   await expect(bar(page, 411)).toBeVisible()

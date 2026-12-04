@@ -76,14 +76,8 @@ const tlQuery = computed<Record<string, string>>(() => {
   return q
 })
 
-const fetchQuery = computed<tlApi.TimelineQuery>(() => ({
-  parent: queryValue('parent'),
-  assignee: queryValue('assignee'),
-  status: queryValue('status'),
-  status_category: queryValue('status_category'),
-  open: queryValue('open'),
-  tag: queryValue('tag'),
-}))
+// 不正な値はサーバが 422 にするので、送る前に既定へ倒す（pb-459）
+const fetchQuery = computed<tlApi.TimelineQuery>(() => tlApi.timelineQueryFrom(queryValue))
 const fetchKey = computed(() => `${projectKey.value}?${JSON.stringify(fetchQuery.value)}`)
 
 // ── 取得と定期取得（5.15「定期取得」。他の人の変更を光らせる表示は持たない）────────
