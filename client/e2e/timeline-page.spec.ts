@@ -338,11 +338,11 @@ test('行の見出しは番号だけ。番号を押すとエピックの詳細�
   await page.goto('/p/fes/timeline?zoom=hour')
   const gym = page.locator('.tl-row').first()
   // 件数（重複チェック付き・なし）は出さない。レーンの札は残す
-  await expect(gym.locator('.tl-rlabel .rm')).toHaveText('pb-301')
+  await expect(gym.locator('.tl-rlabel .rm')).toHaveText('fes-301')
   await expect(gym.locator('.lanetag')).toHaveText(['メイン', 'サブ×2'])
   for (const rm of await page.locator('.tl-rlabel .rm').allTextContents()) expect(rm).not.toMatch(/メイン|サブ|本番|裏/)
 
-  await gym.getByRole('button', { name: 'pb-301' }).click()
+  await gym.getByRole('button', { name: 'fes-301' }).click()
   await expect(page).toHaveURL(/\/p\/fes\/tickets\/301\?.*from=timeline/)
   await expect(page.locator('.tl-detail')).toBeVisible()
   await expect(page.locator('.tl-detail')).toContainText('体育館ステージ')
@@ -365,8 +365,8 @@ test('対象から外したエピック・消したエピックも、版を重�
   // 対象の行には印を付けない
   await expect(page.locator('.tl-row', { hasText: '体育館ステージ' }).locator('.tl-outside')).toHaveCount(0)
   // 見出しの番号：在るエピックは詳細を開ける。もう無いエピックは開く先が無いので文字だけ（pb-326）
-  await expect(yard.locator('.tl-rlabel button.tl-seq')).toHaveText('pb-302')
-  await expect(old.locator('.tl-rlabel .rm')).toContainText('pb-309')
+  await expect(yard.locator('.tl-rlabel button.tl-seq')).toHaveText('fes-302')
+  await expect(old.locator('.tl-rlabel .rm')).toContainText('fes-309')
   await expect(old.locator('.tl-rlabel button.tl-seq')).toHaveCount(0)
   if (shotDir) await page.screenshot({ path: `${shotDir}/timeline-mock-outside-overlay.png` })
 
@@ -514,6 +514,9 @@ test('メニュー：タイムライン対象エピックをダイアログで�
   const dlg = page.getByRole('dialog', { name: 'タイムライン対象エピック' })
   await expect(dlg).toBeVisible()
   if (shotDir) await page.screenshot({ path: `${shotDir}/timeline-epic-dialog.png` })
+  // 番号はプロジェクトのキーで組む（キーは fes。pb- と書き込んでいた：pb-458）
+  await expect(dlg.locator('.tl-epic-id').first()).toHaveText(/^fes-\d+$/)
+  await expect(dlg.locator('.tl-epic-id', { hasText: /^pb-/ })).toHaveCount(0)
   await dlg.getByText('中庭ステージ').click()
   await dlg.getByRole('button', { name: '保存', exact: true }).click()
   await expect(dlg).toHaveCount(0)
@@ -655,7 +658,7 @@ test('バーの後半から別のバーの前半へ引くと FS を作り、そ�
   await page.mouse.down()
   await page.mouse.move(a.x + a.width * 0.8 + 20, a.y + a.height / 2 + 20, { steps: 3 })
   await page.mouse.move(b.x + b.width * 0.2, b.y + b.height / 2, { steps: 5 })
-  await expect(page.locator('.tl-deptag')).toHaveText('FS pb-414 → pb-421')
+  await expect(page.locator('.tl-deptag')).toHaveText('FS fes-414 → fes-421')
   if (shotDir) await page.screenshot({ path: `${shotDir}/timeline-link-drag.png` })
   await page.mouse.up()
   await expect.poll(() => state.linked.length).toBe(1)
@@ -664,7 +667,7 @@ test('バーの後半から別のバーの前半へ引くと FS を作り、そ�
   await expect.poll(() => state.aligned.length).toBe(1)
   expect(state.aligned[0]).toEqual({ op: 'move', on_block: 'reject', dry_run: true })
   const notice = page.locator('.tl-notice')
-  await expect(notice).toContainText('依存を作りました（FS pb-414 → pb-421）')
+  await expect(notice).toContainText('依存を作りました（FS fes-414 → fes-421）')
   await expect(notice).toContainText('依存に合わせて1件が動きます')
   await expect(page.locator('.ghost')).toHaveCount(1)
   // 詳細は開かない（引いた後の click は詳細を開く操作にしない）

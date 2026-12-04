@@ -270,7 +270,7 @@ export function useTimelineRipple(deps: TimelineRippleDeps) {
     if (!t.result) return { kind: 'pending' as const, opName, head, tail: uiText('試算しています…'), alt: '' }
     if (t.result.result === 'ok') {
       const moved = t.result.changes.filter((c) => c.seq !== t.seq)
-      const names = moved.map((c) => shortTitle(ticketOf(c.seq)?.title ?? `pb-${c.seq}`, 8)).join('・')
+      const names = moved.map((c) => shortTitle(ticketOf(c.seq)?.title ?? `${projectKey.value}-${c.seq}`, 8)).join('・')
       const tk = ticketOf(t.seq)
       const tail =
         moved.length > 0
@@ -291,7 +291,7 @@ export function useTimelineRipple(deps: TimelineRippleDeps) {
       alt = shrunk
         .map((c) =>
           uiText('{value0} を {value1}', {
-            value0: shortTitle(ticketOf(c.seq)?.title ?? `pb-${c.seq}`, 8),
+            value0: shortTitle(ticketOf(c.seq)?.title ?? `${projectKey.value}-${c.seq}`, 8),
             value1: fmtDur(c.after.due_at - c.after.start_at),
           }),
         )
