@@ -44,6 +44,7 @@ import { ApiError } from '../api/client'
 import * as docsApi from '../api/docs'
 import type { Doc, DocClassification, DocTreeItem } from '../api/docs'
 import { formatDateTime } from '../lib/datetime'
+import { useLeaveGuard } from '../composables/useLeaveGuard'
 import { renderMarkdown } from '../lib/markdown'
 import { useAuthStore } from '../stores/auth'
 
@@ -357,8 +358,19 @@ function cancelEdit(): void {
   saveError.value = null
 }
 
-async function save(): Promise<void> {
-  if (doc.value === null || saving.value) return
+/** 送っている保存。離れる前の判定は、これが終わるのを待ってから行う（5.10「書きかけのまま離れるとき」） */
+let inFlight: Promise<void> | null = null
+
+function save(): Promise<void> {
+  if (doc.value === null || saving.value) return inFlight ?? Promise.resolve()
+  inFlight = send().finally(() => {
+    inFlight = null
+  })
+  return inFlight
+}
+
+async function send(): Promise<void> {
+  if (doc.value === null) return
   saving.value = true
   saveError.value = null
   try {
@@ -402,6 +414,23 @@ async function reloadLatest(): Promise<void> {
     docLoading.value = false
   }
 }
+
+// ── 書きかけのまま離れるとき（5.10）────────────────────────────
+
+/**
+ * 書きかけか。**編集を開いていて、本文か更新理由が開いたときの値と違う**。
+ * `409` を出している間も、`[ 最新を読み込む ]` を押すまでは書きかけとして扱う
+ */
+const dirty = computed(
+  () => editing.value && doc.value !== null && (draft.value !== doc.value.body_md || changeReason.value !== '' || conflict.value),
+)
+
+const leave = useLeaveGuard({
+  dirty: () => dirty.value,
+  settle: () => inFlight ?? Promise.resolve(),
+  // 同じ文書の URL（見出しの `#` だけが変わるなど）では確かめず、編集も閉じない
+  stays: (to, from) => to.path === from.path,
+})
 
 // ── 追加・削除（10.4）──────────────────────────────────────
 
@@ -940,6 +969,18 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
     :busy="classSaving"
     @cancel="pendingClass = null"
     @confirm="pendingClass && saveClassification(pendingClass.key)"
+  />
+
+  <ConfirmDialog
+    v-if="leave.asking.value"
+    :title="$ui('保存していない変更があります')"
+    :message="$ui('保存していない変更があります。破棄して移りますか')"
+    :confirm-label="$ui('破棄して移る')"
+    :cancel-label="$ui('編集を続ける')"
+    danger
+    focus-cancel
+    @cancel="leave.answer(false)"
+    @confirm="leave.answer(true)"
   />
 
   <ConfirmDialog
