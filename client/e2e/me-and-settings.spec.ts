@@ -132,11 +132,14 @@ test('アプリ設定：値域の外・知らないキー・変えられない�
 })
 
 test('アプリ設定：秘密の設定も、変える場所（`<KEY>_FILE` が指すファイル）を出す（GuiDesign.md 5.12）', async () => {
-  // 画面は秘密の行を ●●●● の枝で描き、理由の行（pinnedReason）を出さない。設計は env_key を source によらず出すと定める。
-  // **食い違いを固定する**（起票済み）
-  test.fail()
+  // 設計は env_key を source によらず出すと定める。秘密の行も、値は伏せたまま理由の行を出す
   const secret = (await settings()).find((s) => s.secret && !s.editable)
   test.skip(!secret, '秘密の設定が無い')
   await admin.goto('/admin/settings')
-  await expect(admin.getByText(secret!.env_key).first()).toBeVisible({ timeout: 3_000 })
+  const row = admin.locator('.row').filter({ has: admin.locator('.value.masked') }).filter({ hasText: secret!.env_key })
+  await expect(row.first()).toBeVisible({ timeout: 3_000 })
+  // 秘密のファイルで与えたなら、起動前の文言より先に `<KEY>_FILE` を出す（5.12 のモック）
+  if (secret!.source === 'secret_file') {
+    await expect(row.first().locator('.reason')).toHaveText(`${secret!.env_key}_FILE が指すファイルで固定されています`)
+  }
 })
