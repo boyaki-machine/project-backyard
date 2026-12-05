@@ -52,6 +52,7 @@ import { useAuthStore } from '../stores/auth'
 import { useProjectStore } from '../stores/project'
 import { useBacklogQuery } from '../composables/useBacklogQuery'
 import { useBacklogDrag } from '../composables/useBacklogDrag'
+import { useListScrollRestore } from '../composables/useListScrollRestore'
 import type { Row, Section } from '../lib/backlogRows'
 
 /**
@@ -886,6 +887,10 @@ const truncated = computed(() => total.value > perPage.value)
 
 const rowLinks = useTemplateRef<HTMLAnchorElement[]>('rowLink')
 
+/** 一覧を縦に送る入れ物（ページ本体）。戻る／進むで来たら、離れたときの位置へ戻す（3.3） */
+const pageBody = useTemplateRef<HTMLElement>('pageBody')
+useListScrollRestore({ el: () => pageBody.value, ready: () => loaded.value })
+
 /**
  * 行クリックで**右の詳細ペインを開く**（5.4「行クリック」）。画面は遷移せず、
  * 一覧は縮んで残る（2.2.1）。`Ctrl/⌘+クリック` で新規タブ。
@@ -1164,7 +1169,7 @@ watch(projectKey, (key) => {
         </template>
       </PageHeader>
 
-    <div class="page-body" :class="{ shrunk }">
+    <div ref="pageBody" class="page-body" :class="{ shrunk }">
       <!-- エピック・タグ・担当は狭い一覧でも常に出す。検索は2段目の左。 -->
       <div class="backlog-filters" :class="{ 'backlog-filters-open': filtersOpen }">
         <div class="backlog-always-filters">

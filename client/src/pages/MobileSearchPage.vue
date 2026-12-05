@@ -18,6 +18,7 @@ import { instantParam, seqBoundParam } from '../lib/rangeQuery'
 import { addDaysPlainDate, formatDate, startOfDayInstant } from '../lib/datetime'
 import { listOf, moreCount, SEARCH_LIST_KEYS, toggled } from '../lib/mobileHome'
 import type { SearchListKey } from '../lib/mobileHome'
+import { useListScrollRestore } from '../composables/useListScrollRestore'
 import { uiText } from '../locales/ui'
 import { useProjectStore } from '../stores/project'
 import { useUiStore } from '../stores/ui'
@@ -355,6 +356,21 @@ let savedScroll = 0
 function scroller(): HTMLElement | null {
   return root.value?.closest<HTMLElement>('.m-content') ?? null
 }
+
+/**
+ * 一覧を縦に送っている枠。iPad 横は一覧の枠（`.list-pane`）、それ以外はシェルの本文（`.m-content`）。
+ * 戻る／進むで来たら、離れたときの位置へ戻す（GuiDesign.md 3.3）
+ */
+function listScroller(): HTMLElement | null {
+  let el: HTMLElement | null = root.value?.querySelector<HTMLElement>('.list-pane') ?? null
+  while (el) {
+    const oy = getComputedStyle(el).overflowY
+    if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight) return el
+    el = el.parentElement
+  }
+  return null
+}
+useListScrollRestore({ el: listScroller, ready: () => loaded.value })
 
 function openTicket(t: Ticket): void {
   const to = { path: `/p/${projectKey.value}/tickets/${t.seq}`, query: { ...searchQuery.value, from: 'search' } }

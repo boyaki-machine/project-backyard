@@ -277,6 +277,32 @@ test('検索：URL の番号・日付の範囲が数でなければ送らず、�
   await expect(page.getByTestId('more-closed-to')).toHaveValue('')
 })
 
+/** 検索の結果を縦に送っている枠の scrollTop（iPad 横は一覧の枠、それ以外はシェルの本文） */
+const searchScroll = (page: Page) => page.getByTestId('search-results').evaluate((start) => {
+  for (let e: HTMLElement | null = start; e; e = e.parentElement) {
+    const oy = getComputedStyle(e).overflowY
+    if ((oy === 'auto' || oy === 'scroll') && e.scrollHeight > e.clientHeight) return e.scrollTop
+  }
+  return 0
+})
+
+test('検索：別の画面を挟んで端末の戻るで戻ると、離れたときのスクロール位置へ戻す（GuiDesign.md 3.3）', async ({ page }) => {
+  await setup(page)
+  await page.goto(`/p/${KEY}/search?type=task`)
+  await expect(page.getByTestId('search-count')).toHaveText('30件')
+  await page.locator('[data-row-seq="20"]').scrollIntoViewIfNeeded()
+  const before = await searchScroll(page)
+  expect(before).toBeGreaterThan(0)
+
+  // 下部タブ（横向きはレール）の通知へ移り、端末の戻るで戻る
+  await page.locator('[data-testid="mobile-tabbar"] [data-tab="notifications"], [data-testid="mobile-rail"] a[href="/notifications"]').first().click()
+  await expect(page).toHaveURL(/\/notifications$/)
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/search\\?type=task$`))
+  await expect(page.getByTestId('search-count')).toHaveText('30件')
+  await expect.poll(async () => Math.abs((await searchScroll(page)) - before)).toBeLessThanOrEqual(2)
+})
+
 test('検索：結果から詳細を開いて戻ると、条件とスクロール位置が残る', async ({ page }, testInfo) => {
   const backend = await setup(page)
   await page.goto(`/p/${KEY}/search?type=task`)
