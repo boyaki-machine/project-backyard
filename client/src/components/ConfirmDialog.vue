@@ -22,8 +22,15 @@ withDefaults(
     danger?: boolean
     /** 実行中。ボタンを止めて二重送信を防ぐ */
     busy?: boolean
+    /** 取りやめるボタンの文言。既定は「キャンセル」。取りやめた後に何が続くかを言いたいときに変える */
+    cancelLabel?: string
+    /**
+     * 最初のフォーカスを取りやめるボタンに置くか。**誤って Enter を押しても何も失わない側**を既定にしたい確認で使う
+     * （5.10「書きかけのまま離れるとき」の `[ 編集を続ける ]`）。偽なら Modal の既定（✕）のまま
+     */
+    focusCancel?: boolean
   }>(),
-  { danger: false, busy: false },
+  { danger: false, busy: false, cancelLabel: undefined, focusCancel: false },
 )
 
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
@@ -34,7 +41,15 @@ const emit = defineEmits<{ confirm: []; cancel: [] }>()
     <p class="message">{{ message }}</p>
 
     <template #footer>
-      <button type="button" class="secondary" :disabled="busy" @click="emit('cancel')"> {{ $ui('キャンセル') }} </button>
+      <button
+        type="button"
+        class="secondary"
+        :disabled="busy"
+        :data-autofocus="focusCancel ? '' : undefined"
+        @click="emit('cancel')"
+      >
+        {{ cancelLabel ?? $ui('キャンセル') }}
+      </button>
       <button
         type="button"
         :class="danger ? 'danger' : 'primary'"

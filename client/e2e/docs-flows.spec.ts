@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { accountEmail, hasPassword, login } from './fixtures/session'
 import { retryOn429 } from './fixtures/api'
+import { shot } from './mobile/fixtures'
 
 /**
  * 文書（Docs）の作成・編集・移動・削除と、重複・権限・競合・境界値（`GuiDesign.md` 5.10、`ApiDesign.md` 10章。実サーバ）。
@@ -8,7 +9,7 @@ import { retryOn429 } from './fixtures/api'
  * 区分は `doc-classification.spec.ts`、Markdown の無害化は `markdown-security.spec.ts`、モバイルは `mobile/docs.spec.ts`。
  * **プロジェクトはこの spec で作って最後に消す**（`Development.md` 8.8）。閲覧者（viewer）をメンバーに足して権限を見る。
  *
- * **未保存のまま離れたときの振る舞いは、設計に定めが無いので測らない**（チケットで扱う）。
+ * 書きかけのまま離れるとき（5.10）は末尾の describe。保存の送信中と 409 の間の扱いはモックの `mobile/docs.spec.ts` で見る。
  */
 
 test.describe.configure({ mode: 'serial' })
@@ -292,3 +293,100 @@ test.describe('画面遷移', () => {
   })
 })
 
+test.describe('書きかけのまま離れるとき', () => {
+  const leaveDialog = (page: Page) => page.getByRole('dialog', { name: '保存していない変更があります' })
+  const editing = (page: Page) => page.getByRole('button', { name: '取消' })
+
+  test.beforeAll(async () => {
+    for (const [slug, title] of [['leave-a', '離れる元'], ['leave-b', '離れる先']]) {
+      const r = await api(admin, 'post', `/projects/${key}/docs`, { slug, title, body_md: `${title}の本文` })
+      expect(r.status(), await r.text()).toBe(201)
+    }
+  })
+
+  test('編集を開いただけ・［取消］の後・同じ文書の URL（# だけ）では確かめない', async () => {
+    const page = admin
+    await page.goto(`/p/${key}/docs/leave-a`)
+    await page.getByRole('button', { name: '編集', exact: true }).click()
+    await tree(page).getByRole('link', { name: '離れる先' }).click()
+    await expect(page).toHaveURL(new RegExp(`/docs/leave-b$`))
+    await expect(leaveDialog(page)).toHaveCount(0)
+
+    await editBody(page, '取り消す書きかけ')
+    await page.getByRole('button', { name: '取消' }).click()
+    await expect(leaveDialog(page)).toHaveCount(0)
+    await tree(page).getByRole('link', { name: '離れる元' }).click()
+    await expect(page).toHaveURL(new RegExp(`/docs/leave-a$`))
+    await expect(leaveDialog(page)).toHaveCount(0)
+
+    await editBody(page, '残す書きかけ')
+    await page.evaluate(() => { location.hash = '#x' })
+    await expect(page).toHaveURL(/leave-a#x$/)
+    await expect(leaveDialog(page)).toHaveCount(0)
+    await expect(editing(page)).toBeVisible()
+    await page.getByRole('button', { name: '取消' }).click()
+  })
+
+  test('木・メニュー・ブラウザの戻るで確かめる。［編集を続ける］で残り、［破棄して移る］で移る', async ({}, testInfo) => {
+    const page = admin
+    await page.setViewportSize({ width: 1280, height: 800 })
+    try {
+      await page.goto(`/p/${key}/docs/leave-b`)
+      await tree(page).getByRole('link', { name: '離れる元' }).click()
+      await expect(page).toHaveURL(new RegExp(`/docs/leave-a$`))
+      await editBody(page, '書きかけの本文')
+
+      // 木で別の文書
+      await tree(page).getByRole('link', { name: '離れる先' }).click()
+      const dialog = leaveDialog(page)
+      await expect(dialog).toBeVisible()
+      await expect(dialog).toContainText('破棄して移りますか')
+      await expect(dialog.getByRole('button', { name: '編集を続ける' })).toBeFocused()
+      await shot(page, testInfo, 'docs-leave-confirm-1280')
+      await dialog.getByRole('button', { name: '編集を続ける' }).click()
+      await expect(dialog).toHaveCount(0)
+      await expect(page).toHaveURL(new RegExp(`/docs/leave-a$`))
+      await expect(page.locator('.cm-content').first()).toContainText('書きかけの本文')
+
+      // ブラウザの戻る（アドレス欄は判定の前に変わるので、編集が開いたままかで見る）
+      await page.goBack()
+      await expect(leaveDialog(page)).toBeVisible()
+      await leaveDialog(page).getByRole('button', { name: '編集を続ける' }).click()
+      await expect(page).toHaveURL(new RegExp(`/docs/leave-a$`))
+      await expect(page.locator('.cm-content').first()).toContainText('書きかけの本文')
+
+      // メニューで別の画面 → 破棄して移る
+      await page.getByRole('link', { name: 'プロジェクト一覧' }).click()
+      await expect(leaveDialog(page)).toBeVisible()
+      await leaveDialog(page).getByRole('button', { name: '破棄して移る' }).click()
+      await expect(page).toHaveURL(/\/projects$/)
+      expect((await docOf('leave-a')).body?.body_md).toBe('離れる元の本文')
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 900 })
+    }
+  })
+
+  test('再読み込みはブラウザの確認（beforeunload）。変えていなければ出ない', async () => {
+    const page = admin
+    const dialogs: string[] = []
+    const onDialog = (d: { type: () => string; accept: () => Promise<void> }) => {
+      dialogs.push(d.type())
+      void d.accept()
+    }
+    page.on('dialog', onDialog)
+    try {
+      await page.goto(`/p/${key}/docs/leave-a`)
+      await page.getByRole('button', { name: '編集', exact: true }).click()
+      await page.reload()
+      await expect(page.getByRole('button', { name: '編集', exact: true })).toBeVisible()
+      expect(dialogs, '変えていないのに確かめた').toEqual([])
+
+      await editBody(page, '再読み込みで消える書きかけ')
+      await page.reload()
+      await expect(page.getByRole('button', { name: '編集', exact: true })).toBeVisible()
+      expect(dialogs).toEqual(['beforeunload'])
+    } finally {
+      page.off('dialog', onDialog)
+    }
+  })
+})
