@@ -44,7 +44,7 @@ import { ApiError } from '../api/client'
 import * as docsApi from '../api/docs'
 import type { Doc, DocClassification, DocTreeItem } from '../api/docs'
 import { formatDateTime } from '../lib/datetime'
-import { useLeaveGuard } from '../lib/leaveGuard'
+import { useLeaveGuard } from '../composables/useLeaveGuard'
 import { renderMarkdown } from '../lib/markdown'
 import { useAuthStore } from '../stores/auth'
 
