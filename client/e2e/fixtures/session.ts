@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Cookie, type Page } from '@playwright/test'
+import { extendTimeout } from './api'
 
 /**
  * 実サーバに繋ぐ e2e のログイン（`Development.md` 8.8）。
@@ -94,7 +95,7 @@ export async function submitLogin(page: Page, email: string, password: string): 
     const res = await sent
     if (res === null) return null
     if (res.status() !== 429) return res.status()
-    test.info().setTimeout(test.info().timeout + 70_000)
+    extendTimeout(70_000)
     await page.waitForTimeout((Number(res.headers()['retry-after'] ?? '60') + 1) * 1000)
   }
   throw new Error('ログインが 429 を返し続けた')

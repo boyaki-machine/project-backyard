@@ -71,8 +71,6 @@ test('準正常：絞り込みで0件になると「該当する監査ログは�
 })
 
 test('文字：特殊文字を含む表示名が実行者の欄とリンクに文字のまま出て、要素にならない', async ({ browser }) => {
-  // その人として API でログインする。全件の実行ではログインの枠（IP あたり 10回/分）を待つことがある
-  test.setTimeout(120_000)
   const display = `${PREFIX}${stamp}<b>太字</b>&"' 👨‍👩‍👧‍👦　全角`
   const email = `${PREFIX}${stamp}@example.com`
   const r = await api(admin).post('/api/v1/admin/users', { headers: await csrf(admin), data: { display_name: display, email, password_mode: 'manual', password: PASSWORD, must_change_password: false } })

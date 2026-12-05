@@ -37,8 +37,6 @@ async function noOverflow(p: Page): Promise<void> {
 }
 
 test.beforeAll(async ({ browser }) => {
-  // API でログインする。全件の実行ではログインの枠（IP あたり 10回/分）を待つことがあり、既定の時間では足りない
-  test.setTimeout(120_000)
   admin = await (await browser.newContext()).newPage()
   await login(admin)
   const h = await csrf(admin)

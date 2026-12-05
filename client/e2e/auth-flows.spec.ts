@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 import { hasPassword, login, submitLogin } from './fixtures/session'
-import { api, retryOn429 } from './fixtures/api'
+import { api, extendTimeout, retryOn429 } from './fixtures/api'
 
 /**
  * ログイン・ログアウト・パスワード変更の強制・第2要素・セッション切れ（PC、実サーバ）。
@@ -75,7 +75,7 @@ async function submitCode(page: Page, code: string): Promise<number> {
     await page.getByRole('button', { name: '確認', exact: true }).click()
     const res = await sent
     if (res.status() !== 429) return res.status()
-    test.info().setTimeout(test.info().timeout + 70_000)
+    extendTimeout(70_000)
     await page.waitForTimeout((Number(res.headers()['retry-after'] ?? '60') + 1) * 1000)
   }
   throw new Error('429 が続いた')
