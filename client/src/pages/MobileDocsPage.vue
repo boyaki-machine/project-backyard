@@ -3,11 +3,13 @@ import { vMaxChars } from '../lib/maxChars'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import BottomSheet from '../components/mobile/BottomSheet.vue'
 import { ApiError } from '../api/client'
 import * as docsApi from '../api/docs'
 import type { Doc, DocClassification, DocTreeItem } from '../api/docs'
 import { formatDateTime } from '../lib/datetime'
+import { useLeaveGuard } from '../lib/leaveGuard'
 import { renderMarkdown } from '../lib/markdown'
 import { flattenDocs, HEADING_SELECTOR, indentOf, tocIndent, tocOf, wrapTables } from '../lib/mobileDocs'
 import type { TocEntry } from '../lib/mobileDocs'
@@ -173,9 +175,20 @@ function closeEditor(): void {
   saveError.value = null
 }
 
-async function save(): Promise<void> {
+/** 送っている保存。離れる前の判定は、これが終わるのを待ってから行う（5.10「書きかけのまま離れるとき」） */
+let inFlight: Promise<void> | null = null
+
+function save(): Promise<void> {
+  if (saving.value) return inFlight ?? Promise.resolve()
+  inFlight = send().finally(() => {
+    inFlight = null
+  })
+  return inFlight
+}
+
+async function send(): Promise<void> {
   const d = doc.value
-  if (d === null || saving.value) return
+  if (d === null) return
   if (draft.value === d.body_md) {
     // 変えていなければ送らない（版を動かさない）
     closeEditor()
@@ -214,6 +227,20 @@ async function reloadLatest(): Promise<void> {
     saveError.value = e instanceof ApiError ? e : null
   }
 }
+// ── 書きかけのまま離れるとき（5.10。PC と同じ）──────────────────
+
+/** 書きかけか。エディタを開いていて、本文か更新理由が開いたときの値と違う。409 を出している間も書きかけ */
+const dirty = computed(
+  () => editorOpen.value && doc.value !== null && (draft.value !== doc.value.body_md || changeReason.value !== '' || conflict.value),
+)
+
+/** 端末の戻る操作はブラウザの戻ると同じ経路（ルータの移動）で止める */
+const leave = useLeaveGuard({
+  dirty: () => dirty.value,
+  settle: () => inFlight ?? Promise.resolve(),
+  stays: (to, from) => to.path === from.path,
+})
+
 // 宣言をすべて済ませてから最初の取得を走らせる（loadDoc は目次のシートとエディタの状態を畳む）
 watch(currentPath, (path) => void loadDoc(path), { immediate: true })
 </script>
@@ -336,6 +363,18 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
           <label class="flab" for="m-doc-reason">{{ $ui('更新理由（任意）') }}</label>
           <input id="m-doc-reason" v-model="changeReason" class="inp" type="text" v-max-chars="200" data-testid="docs-editor-reason" />
         </div>
+        <!-- エディタ（z-index 110）の中に置き、エディタより上に出す -->
+        <ConfirmDialog
+          v-if="leave.asking.value"
+          :title="$ui('保存していない変更があります')"
+          :message="$ui('保存していない変更があります。破棄して移りますか')"
+          :confirm-label="$ui('破棄して移る')"
+          :cancel-label="$ui('編集を続ける')"
+          danger
+          focus-cancel
+          @cancel="leave.answer(false)"
+          @confirm="leave.answer(true)"
+        />
       </div>
     </Teleport>
   </div>

@@ -242,3 +242,147 @@ test('doc.edit を持たない人には編集の入口を出さない', async ({
   // 見出しの無い文書には目次を出さない
   await expect(page.getByTestId('docs-toc')).toHaveCount(0)
 })
+
+// ── 書きかけのまま離れるとき（GuiDesign.md 5.10）─────────────────────
+
+/**
+ * アプリのルータで移る（画面の中の移動と同じ経路）。iPad 横は一覧から本文を replace で開くので、
+ * どの端末でも「一覧 → 本文」の履歴を同じに作るためにルータを直に呼ぶ。戻るは本物のブラウザの戻る
+ */
+async function routerPush(page: Page, path: string): Promise<void> {
+  await page.evaluate((to) => {
+    const app = (document.querySelector('#app') as unknown as { __vue_app__: { config: { globalProperties: { $router: { push: (p: string) => Promise<unknown> } } } } }).__vue_app__
+    void app.config.globalProperties.$router.push(to)
+  }, path)
+}
+
+/** 一覧 → 本文（vision）の履歴を作り、エディタを開く */
+async function openEditorWithHistory(page: Page): Promise<Backend> {
+  const backend = await open(page)
+  await routerPush(page, `/p/${KEY}/docs/vision`)
+  await expect(page.getByTestId('docs-title')).toHaveText('価値観・世界観')
+  await page.getByTestId('docs-edit').click()
+  await expect(page.getByTestId('docs-editor')).toBeVisible()
+  return backend
+}
+
+const leaveDialog = (page: Page) => page.getByRole('dialog', { name: '保存していない変更があります' })
+
+test('書きかけ：編集を開いただけ・キャンセルの後は、端末の戻るで確かめずに移る', async ({ page }) => {
+  await openEditorWithHistory(page)
+  await page.goBack()
+  // 移ったときだけエディタが閉じる（判定を待つ間もアドレス欄は先に変わるので、URL では見ない）
+  await expect(page.getByTestId('docs-editor')).toHaveCount(0)
+  await expect(page.getByTestId('docs-title')).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/docs$`))
+  await expect(leaveDialog(page)).toHaveCount(0)
+
+  await routerPush(page, `/p/${KEY}/docs/vision`)
+  await page.getByTestId('docs-edit').click()
+  await page.getByTestId('docs-editor-body').fill('書き換えた')
+  await page.getByTestId('docs-editor-cancel').click()
+  await page.goBack()
+  // 移ったときだけエディタが閉じる（判定を待つ間もアドレス欄は先に変わるので、URL では見ない）
+  await expect(page.getByTestId('docs-editor')).toHaveCount(0)
+  await expect(page.getByTestId('docs-title')).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/docs$`))
+  await expect(leaveDialog(page)).toHaveCount(0)
+})
+
+test('書きかけ：端末の戻るで確かめる。［編集を続ける］で残り、［破棄して移る］で移る', async ({ page }, testInfo) => {
+  const backend = await openEditorWithHistory(page)
+  await page.getByTestId('docs-editor-body').fill('書きかけの本文')
+  await page.goBack()
+  const dialog = leaveDialog(page)
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('破棄して移りますか')
+  // 既定のフォーカスは［編集を続ける］（誤って Enter を押しても何も失わない側）
+  await expect(dialog.getByRole('button', { name: '編集を続ける' })).toBeFocused()
+  await shot(page, testInfo, 'docs-leave-confirm')
+
+  await dialog.getByRole('button', { name: '編集を続ける' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/docs/vision$`))
+  await expect(page.getByTestId('docs-editor-body')).toHaveValue('書きかけの本文')
+
+  await page.goBack()
+  await leaveDialog(page).getByRole('button', { name: '破棄して移る' }).click()
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/docs$`))
+  await expect(page.getByTestId('docs-editor')).toHaveCount(0)
+  expect(backend.patches).toHaveLength(0)
+})
+
+test('書きかけ：更新理由だけを書いても確かめる。同じ文書の URL（# だけ変わる）では確かめず、エディタも閉じない', async ({ page }) => {
+  await openEditorWithHistory(page)
+  await page.getByTestId('docs-editor-reason').fill('理由だけ')
+  await page.evaluate(() => { location.hash = '#x' })
+  await expect(page).toHaveURL(/#x$/)
+  await expect(leaveDialog(page)).toHaveCount(0)
+  await expect(page.getByTestId('docs-editor-reason')).toHaveValue('理由だけ')
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/docs/vision$`))
+  await expect(leaveDialog(page)).toHaveCount(0)
+  await page.goBack()
+  await expect(leaveDialog(page)).toBeVisible()
+  await leaveDialog(page).getByRole('button', { name: '編集を続ける' }).click()
+})
+
+test('書きかけ：保存を送っている間に戻ると、送り終えてから判定する（通れば確かめずに移る）', async ({ page }) => {
+  const backend = await openEditorWithHistory(page)
+  // 保存の応答を遅らせる（後から足した route が先に当たる）
+  await page.route(`**/api/v1/projects/${KEY}/docs/vision`, async (route) => {
+    if (route.request().method() === 'PATCH') await new Promise((r) => setTimeout(r, 800))
+    await route.fallback()
+  })
+  await page.getByTestId('docs-editor-body').fill('送っている本文')
+  await page.getByTestId('docs-editor-save').click()
+  await page.goBack()
+  // **ブラウザの戻るは、ルータが判定する前にアドレス欄を変える。** URL ではなく、送り終えた後の画面で見る
+  await expect.poll(() => backend.patches.length).toBe(1)
+  await expect(page.getByTestId('docs-editor')).toHaveCount(0)
+  await expect(page.getByTestId('docs-list')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/docs$`))
+  await expect(leaveDialog(page)).toHaveCount(0)
+  expect(backend.docs.find((d) => d.path === 'vision')!.body).toBe('送っている本文')
+})
+
+test('書きかけ：409 で書いた内容を残している間は確かめる', async ({ page }) => {
+  const backend = await openEditorWithHistory(page)
+  backend.conflictNext()
+  await page.getByTestId('docs-editor-body').fill('自分の書きかけ')
+  await page.getByTestId('docs-editor-save').click()
+  await expect(page.getByTestId('docs-editor-error')).toContainText('他の人がこの文書を更新しました')
+  await page.goBack()
+  await expect(leaveDialog(page)).toBeVisible()
+  await leaveDialog(page).getByRole('button', { name: '編集を続ける' }).click()
+  await expect(page.getByTestId('docs-editor-body')).toHaveValue('自分の書きかけ')
+  // 最新を読み込めば書きかけは無いので、確かめずに移る
+  await page.getByTestId('docs-editor-reload').click()
+  await expect(page.getByTestId('docs-editor-error')).toHaveCount(0)
+  await page.goBack()
+  // 移ったときだけエディタが閉じる（判定を待つ間もアドレス欄は先に変わるので、URL では見ない）
+  await expect(page.getByTestId('docs-editor')).toHaveCount(0)
+  await expect(page.getByTestId('docs-title')).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/docs$`))
+  await expect(leaveDialog(page)).toHaveCount(0)
+})
+
+test('書きかけ：再読み込みはブラウザの確認（beforeunload）で止める。変えていなければ出ない', async ({ page }) => {
+  await openEditorWithHistory(page)
+  const dialogs: string[] = []
+  page.on('dialog', (d) => {
+    dialogs.push(d.type())
+    void d.accept()
+  })
+  await page.reload()
+  await expect(page.getByTestId('mobile-docs')).toBeVisible()
+  expect(dialogs, '変えていないのに確かめた').toEqual([])
+
+  await page.getByTestId('docs-edit').click()
+  // beforeunload はページに触れた後でないと出ない（ブラウザの約束）。打鍵で書く
+  await page.getByTestId('docs-editor-body').click()
+  await page.keyboard.type('あ')
+  await page.reload()
+  await expect(page.getByTestId('mobile-docs')).toBeVisible()
+  expect(dialogs).toEqual(['beforeunload'])
+})
