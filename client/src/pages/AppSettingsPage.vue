@@ -271,12 +271,14 @@ async function save() {
  * ついて「ではどこで変えるのか」を画面が答えられないと、行き止まりになる。
  */
 function pinnedReason(s: Setting): string {
+  // 秘密のファイルで与えられているなら、起動前の文言より先に「どのファイルか」を出す（5.12 のモック）
+  if (s.source === 'secret_file') {
+    return uiText("{value0}_FILE が指すファイルで固定されています", { value0: s.env_key })
+  }
   if (s.restart_required && s.layer === 1) {
     return uiText("起動前に要る設定です。{value0} か設定ファイルの {value1} で与えてください", { value0: s.env_key, value1: s.config_file_key })
   }
   switch (s.source) {
-    case 'secret_file':
-      return uiText("{value0}_FILE が指すファイルで固定されています", { value0: s.env_key })
     case 'config_file':
       return uiText("設定ファイルの {value0} で固定されています", { value0: s.config_file_key })
     case 'env':
@@ -365,8 +367,11 @@ function asApiError(e: unknown): ApiError {
             <span class="badge" :class="`src-${s.source}`">{{ sourceLabel(s.source) }}</span>
           </div>
 
-          <!-- 秘密は値を出さない（11.1 が value を返さない） -->
-          <p v-if="s.secret" class="value masked">●●●●●●●●</p>
+          <!-- 秘密は値を出さない（11.1 が value を返さない）。変える場所は秘密でも出す（5.12） -->
+          <template v-if="s.secret">
+            <p class="value masked">●●●●●●●●</p>
+            <p v-if="!s.editable" class="muted reason">{{ pinnedReason(s) }}</p>
+          </template>
 
           <!-- 編集できるもの -->
           <template v-else-if="s.editable">
