@@ -19,6 +19,7 @@ import * as ticketsApi from '../api/tickets'
 import { backlogTicketTypes, statusCategoryLabels, statusMarks, ticketTypeLabels } from '../api/tickets'
 import type { Ticket, TicketDetail, TicketTransitionOption, TicketType } from '../api/tickets'
 import { useEditMode } from '../composables/useEditMode'
+import { useListScrollRestore } from '../composables/useListScrollRestore'
 import { listAllEpics, sleeveMap, useEpicOfTicket } from '../lib/epicSleeve'
 import { dropIndex, edgeScrollStep, isOnStage, matchesText, moveBody, orderRows, STATE_CHIPS, traySlices } from '../lib/mobileBacklog'
 import type { MobileGroup, OrderedRow, StateChip, TraySlice } from '../lib/mobileBacklog'
@@ -487,6 +488,9 @@ function scroller(): HTMLElement | null {
   }
   return null
 }
+
+// 戻る／進むで来たら、離れたときの位置へ戻す（GuiDesign.md 3.3）
+useListScrollRestore({ el: scroller, ready: () => loaded.value })
 
 let scrollEl: HTMLElement | null = null
 let scrollStart = 0
