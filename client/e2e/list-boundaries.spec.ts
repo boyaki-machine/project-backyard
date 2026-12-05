@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { api, retryOn429 } from './fixtures/api'
+import { api, extendTimeout, retryOn429 } from './fixtures/api'
 import { hasPassword, login } from './fixtures/session'
 
 /**
@@ -64,7 +64,7 @@ async function signedIn(browser: Browser, email: string): Promise<Page> {
 
 /** チケットを `n` 件まで足す。題名は番号を3桁で埋め、題名で一意に引けるようにする */
 async function fillTo(n: number): Promise<void> {
-  test.info().setTimeout(test.info().timeout + n * 500)
+  extendTimeout(n * 500)
   for (; made < n; made++) {
     const r = await call(owner, 'post', `/projects/${key}/tickets`, { type: 'task', title: `境界の仕事 ${String(made + 1).padStart(3, '0')}` })
     expect(r.status(), await r.text()).toBe(201)
