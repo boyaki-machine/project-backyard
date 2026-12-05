@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { uiNumber, uiText } from '../locales/ui'
-import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -29,6 +29,7 @@ import type {
 import { addDaysPlainDate, formatDate, formatPlan, isPastDue, startOfDayInstant } from '../lib/datetime'
 import { statusLabel } from '../lib/catalogLabels'
 import { instantParam, seqBoundParam } from '../lib/rangeQuery'
+import { useListScrollRestore } from '../composables/useListScrollRestore'
 import { useAuthStore } from '../stores/auth'
 import { useProjectStore } from '../stores/project'
 
@@ -351,6 +352,10 @@ const total = ref(0)
 const perPage = ref(200)
 const loading = ref(false)
 const loaded = ref(false)
+
+/** 一覧を縦に送る入れ物（ページ本体）。戻る／進むで来たら、離れたときの位置へ戻す（3.3） */
+const pageBody = useTemplateRef<HTMLElement>('pageBody')
+useListScrollRestore({ el: () => pageBody.value, ready: () => loaded.value })
 const error = ref<ApiError | null>(null)
 /** 一覧の取得に失敗したか。行の操作の失敗では立てない——［再試行］を出すのは取得の失敗だけ（6.2） */
 const loadFailed = ref(false)
@@ -722,7 +727,7 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
         @title-click="closeDetail"
       />
 
-      <div class="page-body" :class="{ shrunk }">
+      <div ref="pageBody" class="page-body" :class="{ shrunk }">
         <!-- 縮小中は条件を1行に畳む（5.13。5.4 と同じ）。押すとその場で開く -->
         <button
           v-if="shrunk"

@@ -1,5 +1,9 @@
 /** English translations keyed by the Japanese source text used by the UI. */
 export const uiMessages: Record<string, string> = {
+ "保存していない変更があります":"You have unsaved changes",
+ "保存していない変更があります。破棄して移りますか":"You have unsaved changes. Discard them and leave?",
+ "破棄して移る":"Discard and leave",
+ "編集を続ける":"Keep editing",
  "作業記録":"Work records",
  "に数えた":"counted",
  "数え直す":"Count again",

@@ -82,8 +82,10 @@ onMounted(async () => {
   await nextTick()
   // 本文の先頭（ふつうは最初の入力欄）へ置く。DOM 順の先頭は見出しの ✕ だが、
   // 開いた直後に「閉じる」へフォーカスがあるのは操作の起点として不自然
+  // 部品が `data-autofocus` で名指しした要素があれば、そこを先にする（ConfirmDialog の focusCancel）
+  const named = panel.value?.querySelector<HTMLElement>('[data-autofocus]') ?? null
   const body = panel.value?.querySelector('.body') ?? null
-  ;(focusables(body)[0] ?? focusables()[0])?.focus()
+  ;(named ?? focusables(body)[0] ?? focusables()[0])?.focus()
 })
 
 onBeforeUnmount(() => {

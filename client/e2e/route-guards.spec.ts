@@ -187,7 +187,7 @@ test.describe('旧ルートと未知のパス', () => {
 })
 
 test.describe('往復と再読み込み', () => {
-  test('一覧 → 詳細 → 文書 → 戻る → 戻る → 進む で、頁と検索語が戻る。詳細を開いている間は一覧の位置を保つ', async ({ page }) => {
+  test('一覧 → 詳細 → 文書 → 戻る → 戻る → 進む で、頁と検索語と一覧の位置が戻る。詳細を開いている間は一覧の位置を保つ', async ({ page }) => {
     const w = await mockBacklogWorld(page, { items: Array.from({ length: 80 }, (_, i) => row(i + 1, `行${i + 1}`)) })
     await mockDocs(page)
     await meAs(page, { projects: { demo: [...EDIT_PERMS, 'doc.view'] } })
@@ -195,8 +195,9 @@ test.describe('往復と再読み込み', () => {
     await page.goto('/p/demo/backlog?q=%E8%A1%8C')
     await expect.poll(() => titles(page.locator('body'))).toHaveLength(80)
 
-    // 一覧を下のほうへ送る（ticket-detail-navigation と同じ測り方）
-    await page.getByRole('link', { name: '行60', exact: true }).scrollIntoViewIfNeeded()
+    // 一覧を下のほうへ送る（ticket-detail-navigation と同じ測り方）。**押す行を画面に入れてから測る**——
+    // 画面の外の行を押すと、Playwright が押す前にその行まで送り、離れたときの位置が変わる
+    await page.getByRole('link', { name: '行40', exact: true }).scrollIntoViewIfNeeded()
     const before = await listScroll(page)
     expect(before).toBeGreaterThan(0)
 
@@ -210,16 +211,56 @@ test.describe('往復と再読み込み', () => {
 
     await page.goBack()
     await expect(page).toHaveURL(/\/p\/demo\/tickets\/40\?/)
+    // 別の画面を挟んで戻ったら、離れたときの位置へ戻す（GuiDesign.md 3.3）。一覧は作り直されている
+    await expect(page.locator('.row', { has: page.locator('.title-text', { hasText: /^行40$/ }) })).toBeInViewport()
     await page.goBack()
     await expect(page).toHaveURL(/\/p\/demo\/backlog\?q=%E8%A1%8C$/)
     await expect(page.getByRole('searchbox').first()).toHaveValue('行')
     await expect.poll(() => w.lists().at(-1)?.query.get('q')).toBe('行')
-    // **別の画面を挟んで戻ったときのスクロール位置は、設計に定めが無い**（ルーターは先頭へ戻す）。ここでは測らない
     await expect.poll(() => titles(page.locator('body'))).toHaveLength(80)
+    await expect.poll(async () => Math.abs((await listScroll(page)) - before)).toBeLessThanOrEqual(2)
 
     await page.goForward()
     await expect(page).toHaveURL(/\/p\/demo\/tickets\/40\?/)
     await expect(page.locator('.title-view')).toHaveText('行40')
+    await expect(page.locator('.row', { has: page.locator('.title-text', { hasText: /^行40$/ }) })).toBeInViewport()
+  })
+
+  test('メニューで一覧へ来たとき（同じ URL でも）と再読み込みでは、一覧は先頭から出る', async ({ page }) => {
+    await mockBacklogWorld(page, { items: Array.from({ length: 80 }, (_, i) => row(i + 1, `行${i + 1}`)) })
+    await mockDocs(page)
+    await meAs(page, { projects: { demo: [...EDIT_PERMS, 'doc.view'] } })
+    await page.setViewportSize({ width: 1440, height: 700 })
+    const backlogByMenu = async () => {
+      await page.getByRole('link', { name: /^バックログ/ }).click()
+      await expect(page).toHaveURL(/\/p\/demo\/backlog$/)
+      await expect.poll(() => titles(page.locator('body'))).toHaveLength(80)
+      // 戻すなら描き終えた後なので、少し待ってから読む
+      await page.waitForTimeout(300)
+    }
+    await page.goto('/p/demo/docs')
+    await backlogByMenu()
+    await page.getByRole('link', { name: '行60', exact: true }).scrollIntoViewIfNeeded()
+    expect(await listScroll(page)).toBeGreaterThan(0)
+
+    // 戻って、同じ履歴の位置へメニューで同じ URL を開き直す。**控えはある**が、戻る／進むではないので先頭から
+    await page.goBack()
+    await expect(page).toHaveURL(/\/p\/demo\/docs/)
+    await backlogByMenu()
+    expect(await listScroll(page)).toBe(0)
+
+    // 同じ一覧でも、戻るなら位置が戻る（来かたの違いだけを見る）
+    await page.getByRole('link', { name: '行60', exact: true }).scrollIntoViewIfNeeded()
+    const before = await listScroll(page)
+    await page.getByRole('link', { name: 'Docs', exact: true }).click()
+    await expect(page).toHaveURL(/\/p\/demo\/docs/)
+    await page.goBack()
+    await expect.poll(async () => Math.abs((await listScroll(page)) - before)).toBeLessThanOrEqual(2)
+
+    await page.reload()
+    await expect.poll(() => titles(page.locator('body'))).toHaveLength(80)
+    await page.waitForTimeout(300)
+    expect(await listScroll(page)).toBe(0)
   })
 
   test('通知の「未読だけ」は URL に残り、再読み込みしても未読だけを問い合わせる', async ({ page }) => {

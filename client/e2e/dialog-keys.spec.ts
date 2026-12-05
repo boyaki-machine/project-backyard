@@ -291,13 +291,16 @@ test.describe('アクセストークンの発行', () => {
 
 // ── パスキーの登録 ─────────────────────────────────────────────
 
-test('パスキーの名前：英字の後に IME で変換して確定する Enter で、登録を始めない', async ({ page }) => {
+test('パスキーの名前：英字の後に IME で変換して確定する Enter で、登録を始めない', async ({ page, baseURL }) => {
   await mockSession(page)
   await page.route('**/api/v1/me/passkeys', (route) => reply(route, { items: [] }))
   await page.route('**/api/v1/me/mfa', (route) => reply(route, { totp: [], recovery_codes: null }))
   await page.route('**/api/v1/me/passkeys/options', (route) => reply(route, { error: { code: 'internal_error', message: '試験では開始しない' } }, 500))
   const f = await faults(page)
-  await page.goto('/me')
+  // **`localhost` で開く。** 画面は IP アドレスで開くと追加を止める（`Development.md` 8.7）。既定の接続先は 127.0.0.1
+  const url = new URL('/me', baseURL)
+  url.hostname = 'localhost'
+  await page.goto(url.href)
   await page.getByRole('button', { name: '+ パスキーを追加' }).click()
   const name = page.getByRole('dialog').locator('input[name="name"]')
   await expect(name).toBeFocused()
