@@ -321,6 +321,74 @@ test('検索を送ってから下部タブ（横はレール）で別の画面�
   await shot(page, testInfo, 'tab-to-backlog-top')
 })
 
+/** バックログの一覧を縦に送っている枠の scrollTop（カードから上へ辿った最初のスクロールできる祖先。MobileBacklogPage.vue の scroller と同じ選び方） */
+const backlogScroll = (page: Page) => page.locator('[data-row-seq="40"]').evaluate((start) => {
+  for (let e: HTMLElement | null = start.parentElement; e; e = e.parentElement) {
+    const oy = getComputedStyle(e).overflowY
+    if ((oy === 'auto' || oy === 'scroll') && e.scrollHeight > e.clientHeight) return e.scrollTop
+  }
+  return 0
+})
+const tabTo = (page: Page, tab: 'notifications' | 'backlog') =>
+  page.locator(tab === 'notifications'
+    ? '[data-testid="mobile-tabbar"] [data-tab="notifications"], [data-testid="mobile-rail"] a[href="/notifications"]'
+    : `[data-testid="mobile-tabbar"] [data-tab="backlog"], [data-testid="mobile-rail"] a[href="/p/${KEY}/backlog"]`).first().click()
+
+test('バックログ：送る → 下部タブ（横はレール）で通知 → 戻る → 進む → 戻る で、離れたときの位置へ戻す（GuiDesign.md 3.3）', async ({ page }) => {
+  await setup(page)
+  await page.goto(`/p/${KEY}/backlog`)
+  await expect(page.locator('[data-row-seq="11"]')).toBeAttached()
+  // **送るカードを画面に入れてから測る**
+  await page.locator('[data-row-seq="35"]').scrollIntoViewIfNeeded()
+  const before = await backlogScroll(page)
+  expect(before).toBeGreaterThan(0)
+
+  await tabTo(page, 'notifications')
+  await expect(page).toHaveURL(/\/notifications$/)
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/backlog$`))
+  await expect.poll(async () => Math.abs((await backlogScroll(page)) - before)).toBeLessThanOrEqual(2)
+
+  // 進むで通知へ行き、もう一度戻っても同じ位置
+  await page.goForward()
+  await expect(page).toHaveURL(/\/notifications$/)
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/backlog$`))
+  await expect.poll(async () => Math.abs((await backlogScroll(page)) - before)).toBeLessThanOrEqual(2)
+})
+
+test('バックログ：下部タブ（横はレール）で来たとき（控えのある履歴の位置でも）は先頭から出る（GuiDesign.md 3.3）', async ({ page }) => {
+  await setup(page)
+  const backlogByTab = async () => {
+    await tabTo(page, 'backlog')
+    await expect(page).toHaveURL(new RegExp(`/p/${KEY}/backlog$`))
+    await expect(page.locator('[data-row-seq="11"]')).toBeAttached()
+    // 戻すなら描き終えた後なので、少し待ってから読む
+    await page.waitForTimeout(300)
+  }
+  // 起点はプロジェクトの中の画面（通知からはプロジェクトが決まらず、タブがプロジェクト一覧へ行く）
+  await page.goto(`/p/${KEY}/search?type=task`)
+  await expect(page.getByTestId('search-count')).toHaveText('30件')
+  await backlogByTab()
+  await page.locator('[data-row-seq="35"]').scrollIntoViewIfNeeded()
+  expect(await backlogScroll(page)).toBeGreaterThan(0)
+
+  // 戻って、同じ履歴の位置へタブで開き直す。**控えはある**が、戻る／進むではないので先頭から
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/search\\?type=task$`))
+  await backlogByTab()
+  expect(await backlogScroll(page)).toBe(0)
+
+  // 対照：同じ一覧でも、戻るなら位置が戻る
+  await page.locator('[data-row-seq="35"]').scrollIntoViewIfNeeded()
+  const before = await backlogScroll(page)
+  expect(before).toBeGreaterThan(0)
+  await tabTo(page, 'notifications')
+  await expect(page).toHaveURL(/\/notifications$/)
+  await page.goBack()
+  await expect.poll(async () => Math.abs((await backlogScroll(page)) - before)).toBeLessThanOrEqual(2)
+})
+
 test('検索：結果から詳細を開いて戻ると、条件とスクロール位置が残る', async ({ page }, testInfo) => {
   const backend = await setup(page)
   await page.goto(`/p/${KEY}/search?type=task`)
