@@ -81,7 +81,7 @@ images/            README などに載せる画像
 | `actor` を人間とエージェントの共通基底にする | `Design.md` 5.3、`DbDesign.md` 6.2 |
 | `app_user` と `user_identity` を分離しOIDC/SAMLに備える | `Design.md` 6.2.3 |
 | 権限をコードではなくデータ（permissionカタログ）で定義する | `Design.md` 6.4、`DbDesign.md` 7.2 |
-| AIの提案はすべて `proposal` テーブルを経由させる | `DbDesign.md` 8.3.2 |
+| AIの提案はすべて `proposal` テーブルを経由させる（構想。未実装） | `DbDesign.md` 8.3.2 |
 | **チケットのグルーピングは2軸**——分解は親子階層、分類はタグ。1軸に混ぜない | `DbDesign.md` 6.10 |
 | **設定を3層に分ける**（起動前＝環境変数と設定ファイル／実行時＝DB／共有される秘密＝DB で暗号化） | `Design.md` 10.3 |
 | **サーバは自分の設定ファイルを書き換えない**（スケールアウトでレプリカごとに分岐するため） | `Design.md` 10.3 |
