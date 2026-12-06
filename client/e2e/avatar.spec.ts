@@ -72,6 +72,9 @@ test('crop, register, display and remove a user icon', async ({ page }, testInfo
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: touchX, y: touchY + 80 }] })
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await expect.poll(() => preview.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(afterMouse)
+  // **タッチを戻す。** 残すと、後で画面を開き直したときにタッチの端末（短辺 1024 未満はモバイル。GuiDesign.md 2.7.1）と
+  // 判定され、利用者一覧が表ではなくカードで出る
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
   await page.screenshot({ path: testInfo.outputPath('avatar-crop.png') })
   await page.setViewportSize({ width: 390, height: 900 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391)

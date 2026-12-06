@@ -115,6 +115,20 @@ const bar = (page: Page, seq: number) => page.getByTestId(`tl-bar-${seq}`)
 const box = async (page: Page, seq: number) => (await bar(page, seq).boundingBox())!
 const vertical = (page: Page) => layoutOf(page) === 'phone' && !isLandscape(page)
 
+/**
+ * `oklch(L C H)` を成分の数値 `[L, C, H]` に分ける（L の `%` は 0〜1 に直す）。配列・オブジェクトの中も替える。
+ * oklch でない値は文字のまま返すので、形が崩れていれば比べたときに落ちる
+ */
+function oklchParts(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(oklchParts)
+  if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, oklchParts(x)]))
+  if (typeof v !== 'string') return v
+  const m = /^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)\s*\)$/.exec(v)
+  if (!m) return v
+  const round = (n: number) => Math.round(n * 10_000) / 10_000
+  return [round(Number(m[1]) / (m[2] === '%' ? 100 : 1)), round(Number(m[3])), round(Number(m[4]))]
+}
+
 test('スマホの縦持ちは時刻を縦に、それ以外は横に流す（切り替えのボタンは置かない）', async ({ page }, testInfo) => {
   await open(page)
   const v = vertical(page)
@@ -237,7 +251,8 @@ for (const theme of ['light', 'dark'] as const) {
         on: v('--tl-on'),
       }
     })
-    expect(tokens).toEqual(expected)
+    // 書き方（`0.945` と `94.5%`、`0.035` と `.035`）に依らず、成分の数値で比べる。本番ビルドは CSS を縮めて書き換える
+    expect(oklchParts(tokens)).toEqual(oklchParts(expected))
     // トークンがバーに効いている（進行中の地は --tl-prog-bg）
     const probe = await page.getByTestId('mobile-timeline').evaluate((el, c) => {
       const d = document.createElement('div')
