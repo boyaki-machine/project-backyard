@@ -303,6 +303,24 @@ test('検索：別の画面を挟んで端末の戻るで戻ると、離れた�
   await expect.poll(async () => Math.abs((await searchScroll(page)) - before)).toBeLessThanOrEqual(2)
 })
 
+test('検索を送ってから下部タブ（横はレール）で別の画面へ移ると、移った先は先頭から出る（GuiDesign.md 3.3）', async ({ page }, testInfo) => {
+  await setup(page)
+  // 移る先は、前の位置を持ち越せる長さのあるバックログ（通知は短く、位置が縮んで隠れる）
+  await page.goto(`/p/${KEY}/search?type=task`)
+  await expect(page.getByTestId('search-count')).toHaveText('30件')
+  await page.locator('[data-row-seq="11"]').scrollIntoViewIfNeeded()
+  expect(await searchScroll(page)).toBeGreaterThan(0)
+
+  await page.locator(`[data-testid="mobile-tabbar"] [data-tab="backlog"], [data-testid="mobile-rail"] a[href="/p/${KEY}/backlog"]`).first().click()
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/backlog$`))
+  const first = page.locator('[data-row-seq="11"]')
+  await expect(first).toBeVisible()
+  // 先頭のカードが見え、シェルの本文は先頭にある
+  await expect(first).toBeInViewport()
+  expect(await page.locator('.m-content').evaluate((el) => el.scrollTop)).toBe(0)
+  await shot(page, testInfo, 'tab-to-backlog-top')
+})
+
 test('検索：結果から詳細を開いて戻ると、条件とスクロール位置が残る', async ({ page }, testInfo) => {
   const backend = await setup(page)
   await page.goto(`/p/${KEY}/search?type=task`)
