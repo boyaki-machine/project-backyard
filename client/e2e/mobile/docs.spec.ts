@@ -256,6 +256,37 @@ async function routerPush(page: Page, path: string): Promise<void> {
   }, path)
 }
 
+/**
+ * 一覧から別の文書を開くのと同じ経路で移る（`MobileDocsPage.vue` の `openDoc`：iPad 横は replace、ほかは push）。
+ * **編集中は全画面のエディタが一覧を覆うので、画面の行は押せない**。ルータを直に呼ぶ
+ */
+async function openDocLikeList(page: Page, path: string): Promise<void> {
+  const replace = layoutOf(page) === 'tablet-landscape'
+  await page.evaluate(({ to, replace }) => {
+    const app = (document.querySelector('#app') as unknown as { __vue_app__: { config: { globalProperties: { $router: { push: (p: string) => Promise<unknown>; replace: (p: string) => Promise<unknown> } } } } }).__vue_app__
+    const router = app.config.globalProperties.$router
+    void (replace ? router.replace(to) : router.push(to))
+  }, { to: path, replace })
+}
+
+/**
+ * 確認ダイアログが一度でも出たかを数え始める。**ログイン画面へ移ると Docs の部品ごと外れる**（App.vue はシェルを外す）ので、
+ * 移った後の画面で「出ていない」を見ても、出てから消えた場合と見分けられない
+ */
+async function countLeaveDialogs(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __leaveShown: number }
+    w.__leaveShown = 0
+    let shown = false
+    new MutationObserver(() => {
+      const now = [...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes('保存していない変更があります'))
+      if (now && !shown) w.__leaveShown++
+      shown = now
+    }).observe(document.body, { childList: true, subtree: true })
+  })
+  return () => page.evaluate(() => (window as unknown as { __leaveShown: number }).__leaveShown)
+}
+
 /** 一覧 → 本文（vision）の履歴を作り、エディタを開く */
 async function openEditorWithHistory(page: Page): Promise<Backend> {
   const backend = await open(page)
@@ -385,4 +416,62 @@ test('書きかけ：再読み込みはブラウザの確認（beforeunload）�
   await page.reload()
   await expect(page.getByTestId('mobile-docs')).toBeVisible()
   expect(dialogs).toEqual(['beforeunload'])
+})
+
+test('書きかけ：一覧から別の文書を開く（iPad 横は replace）と確かめる。［編集を続ける］で残り、［破棄して移る］で移る', async ({ page }) => {
+  const backend = await openEditorWithHistory(page)
+  await page.getByTestId('docs-editor-body').fill('書きかけの本文')
+  const before = await page.evaluate(() => history.length)
+
+  await openDocLikeList(page, `/p/${KEY}/docs/rules`)
+  await expect(leaveDialog(page)).toBeVisible()
+  await leaveDialog(page).getByRole('button', { name: '編集を続ける' }).click()
+  await expect(leaveDialog(page)).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/docs/vision$`))
+  await expect(page.getByTestId('docs-editor-body')).toHaveValue('書きかけの本文')
+
+  await openDocLikeList(page, `/p/${KEY}/docs/rules`)
+  await leaveDialog(page).getByRole('button', { name: '破棄して移る' }).click()
+  await expect(page).toHaveURL(new RegExp(`/p/${KEY}/docs/rules$`))
+  await expect(page.getByTestId('docs-editor')).toHaveCount(0)
+  await expect(page.getByTestId('docs-title')).toHaveText('規約')
+  // replace は履歴を積まない（iPad 横）。push は1つ積む
+  expect(await page.evaluate(() => history.length)).toBe(before + (layoutOf(page) === 'tablet-landscape' ? 0 : 1))
+  expect(backend.patches).toHaveLength(0)
+})
+
+test('書きかけ：セッション切れ（API が 401）でログイン画面へ送られるときは確かめない', async ({ page }) => {
+  await openEditorWithHistory(page)
+  // 保存に 401 を返す（後から足した route が先に当たる）
+  await page.route(`**/api/v1/projects/${KEY}/docs/vision`, (route) => route.request().method() === 'PATCH'
+    ? route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unauthenticated', message: 'ログインしてください', details: [] } }) })
+    : route.fallback())
+  await page.getByTestId('docs-editor-body').fill('失効で消える書きかけ')
+  const shown = await countLeaveDialogs(page)
+  await page.getByTestId('docs-editor-save').click()
+  await expect(page).toHaveURL(/\/login\?/)
+  await expect(page.getByRole('button', { name: 'ログイン', exact: true })).toBeVisible()
+  expect(await shown(), '確認ダイアログを出した').toBe(0)
+})
+
+test('書きかけ：アドレス欄から別の URL を開く・タブを閉じるときはブラウザの確認（beforeunload）', async ({ page }) => {
+  await openEditorWithHistory(page)
+  const dialogs: string[] = []
+  page.on('dialog', (d) => {
+    dialogs.push(d.type())
+    void d.accept()
+  })
+  // beforeunload はページに触れた後でないと出ない（ブラウザの約束）。打鍵で書く
+  await page.getByTestId('docs-editor-body').click()
+  await page.keyboard.type('あ')
+  await page.goto(`/p/${KEY}/docs/rules`)
+  await expect(page.getByTestId('docs-title')).toHaveText('規約')
+  expect(dialogs).toEqual(['beforeunload'])
+
+  await page.getByTestId('docs-edit').click()
+  await page.getByTestId('docs-editor-body').click()
+  await page.keyboard.type('い')
+  await page.close({ runBeforeUnload: true })
+  await expect.poll(() => page.isClosed()).toBe(true)
+  expect(dialogs).toEqual(['beforeunload', 'beforeunload'])
 })

@@ -9,7 +9,8 @@ import { shot } from './mobile/fixtures'
  * 区分は `doc-classification.spec.ts`、Markdown の無害化は `markdown-security.spec.ts`、モバイルは `mobile/docs.spec.ts`。
  * **プロジェクトはこの spec で作って最後に消す**（`Development.md` 8.8）。閲覧者（viewer）をメンバーに足して権限を見る。
  *
- * 書きかけのまま離れるとき（5.10）は末尾の describe。保存の送信中と 409 の間の扱いはモックの `mobile/docs.spec.ts` で見る。
+ * 書きかけのまま離れるとき（5.10）は末尾の describe。保存の送信中・401・ログアウトは `page.route` で応答を遅らせるか差し替えて作る。
+ * モバイルの同じ場面はモックの `mobile/docs.spec.ts` で見る。
  */
 
 test.describe.configure({ mode: 'serial' })
@@ -297,6 +298,24 @@ test.describe('書きかけのまま離れるとき', () => {
   const leaveDialog = (page: Page) => page.getByRole('dialog', { name: '保存していない変更があります' })
   const editing = (page: Page) => page.getByRole('button', { name: '取消' })
 
+  /**
+   * 確認ダイアログが一度でも出たかを数え始める。**ログイン画面へ移ると Docs の部品ごと外れる**（App.vue はシェルを外す）ので、
+   * 移った後の画面で「出ていない」を見ても、出てから消えた場合と見分けられない
+   */
+  async function countLeaveDialogs(page: Page): Promise<() => Promise<number>> {
+    await page.evaluate(() => {
+      const w = window as unknown as { __leaveShown: number }
+      w.__leaveShown = 0
+      let shown = false
+      new MutationObserver(() => {
+        const now = [...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes('保存していない変更があります'))
+        if (now && !shown) w.__leaveShown++
+        shown = now
+      }).observe(document.body, { childList: true, subtree: true })
+    })
+    return () => page.evaluate(() => (window as unknown as { __leaveShown: number }).__leaveShown)
+  }
+
   test.beforeAll(async () => {
     for (const [slug, title] of [['leave-a', '離れる元'], ['leave-b', '離れる先']]) {
       const r = await api(admin, 'post', `/projects/${key}/docs`, { slug, title, body_md: `${title}の本文` })
@@ -385,8 +404,127 @@ test.describe('書きかけのまま離れるとき', () => {
       await page.reload()
       await expect(page.getByRole('button', { name: '編集', exact: true })).toBeVisible()
       expect(dialogs).toEqual(['beforeunload'])
+
+      // アドレス欄から別の URL を開くときも、同じくブラウザの確認
+      await editBody(page, 'アドレス欄で消える書きかけ')
+      await page.goto(`/p/${key}/docs/leave-b`)
+      await expect(page).toHaveURL(new RegExp(`/docs/leave-b$`))
+      await expect(page.getByRole('button', { name: '編集', exact: true })).toBeVisible()
+      expect(dialogs).toEqual(['beforeunload', 'beforeunload'])
+      expect((await docOf('leave-a')).body?.body_md).toBe('離れる元の本文')
     } finally {
       page.off('dialog', onDialog)
+    }
+  })
+
+  test('タブを閉じるときもブラウザの確認（beforeunload）。変えていなければ出ない', async () => {
+    // 共有の admin のページは閉じられないので、同じセッションでタブを開く
+    for (const write of [false, true]) {
+      const tab = await admin.context().newPage()
+      const dialogs: string[] = []
+      tab.on('dialog', (d) => {
+        dialogs.push(d.type())
+        void d.accept()
+      })
+      await tab.goto(`/p/${key}/docs/leave-a`)
+      if (write) await editBody(tab, '閉じて消える書きかけ')
+      else await tab.getByRole('button', { name: '編集', exact: true }).click()
+      await tab.close({ runBeforeUnload: true })
+      await expect.poll(() => tab.isClosed()).toBe(true)
+      expect(dialogs, write ? '書きかけなのに確かめない' : '変えていないのに確かめた').toEqual(write ? ['beforeunload'] : [])
+    }
+  })
+
+  test('保存を送っている間に木で移ると、送り終えてから判定する（通れば確かめずに移る）', async () => {
+    const page = admin
+    const target = `**/api/v1/projects/${key}/docs/leave-a`
+    let sent = 0
+    // 保存（PATCH）の応答を遅らせる。実サーバへはそのまま流す
+    await page.route(target, async (route) => {
+      if (route.request().method() === 'PATCH') {
+        sent++
+        await new Promise((r) => setTimeout(r, 1000))
+      }
+      await route.fallback()
+    })
+    try {
+      await page.goto(`/p/${key}/docs/leave-a`)
+      await editBody(page, '送っている本文')
+      await page.getByRole('button', { name: '保存', exact: true }).click()
+      await expect.poll(() => sent).toBe(1)
+      await tree(page).getByRole('link', { name: '離れる先' }).click()
+      await expect(page).toHaveURL(new RegExp(`/docs/leave-b$`))
+      await expect(leaveDialog(page)).toHaveCount(0)
+      expect((await docOf('leave-a')).body?.body_md).toBe('送っている本文')
+    } finally {
+      await page.unroute(target)
+    }
+  })
+
+  test('409 で書いた内容を残している間は確かめる。［最新を読み込む］の後は確かめない', async () => {
+    const page = admin
+    await page.goto(`/p/${key}/docs/leave-a`)
+    await editBody(page, '自分の書きかけ')
+    // 別の人が先に更新する
+    const cur = (await docOf('leave-a')).body!
+    const other = await api(admin, 'patch', `/projects/${key}/docs/leave-a`, { body_md: '他の人の本文' }, { 'If-Match': `"${cur.version}"` })
+    expect(other.ok(), await other.text()).toBe(true)
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.getByRole('button', { name: '最新を読み込む' })).toBeVisible()
+
+    await tree(page).getByRole('link', { name: '離れる先' }).click()
+    await expect(leaveDialog(page)).toBeVisible()
+    await leaveDialog(page).getByRole('button', { name: '編集を続ける' }).click()
+    await expect(page).toHaveURL(new RegExp(`/docs/leave-a$`))
+    await expect(page.locator('.cm-content').first()).toContainText('自分の書きかけ')
+
+    await page.getByRole('button', { name: '最新を読み込む' }).click()
+    await expect(page.getByRole('button', { name: '最新を読み込む' })).toHaveCount(0)
+    await tree(page).getByRole('link', { name: '離れる先' }).click()
+    await expect(page).toHaveURL(new RegExp(`/docs/leave-b$`))
+    await expect(leaveDialog(page)).toHaveCount(0)
+  })
+
+  test('ログアウトでログイン画面へ移るときは確かめない', async () => {
+    const page = admin
+    // **共有のアカウントで本当にはログアウトしない**（Development.md 8.8）。サーバへ届く前に受け止める
+    let loggedOut = 0
+    await page.route('**/api/v1/auth/logout', (route) => {
+      loggedOut++
+      return route.fulfill({ status: 204 })
+    })
+    try {
+      await page.goto(`/p/${key}/docs/leave-a`)
+      await editBody(page, 'ログアウトで消える書きかけ')
+      const shown = await countLeaveDialogs(page)
+      await page.getByRole('button', { name: /のメニュー$/ }).click()
+      await page.getByRole('button', { name: 'ログアウト' }).click()
+      await expect(page).toHaveURL(/\/login$/)
+      await expect(page.getByRole('button', { name: 'ログイン', exact: true })).toBeVisible()
+      expect(loggedOut).toBe(1)
+      expect(await shown(), '確認ダイアログを出した').toBe(0)
+    } finally {
+      await page.unroute('**/api/v1/auth/logout')
+    }
+  })
+
+  test('セッション切れ（API が 401）でログイン画面へ送られるときは確かめない', async () => {
+    const page = admin
+    const target = `**/api/v1/projects/${key}/docs/leave-a`
+    // 保存に 401 を返す。サーバのセッションは生かしたまま、失効を受けた画面の動きだけを見る
+    await page.route(target, (route) => route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unauthenticated', message: 'ログインしてください', details: [] } }) })
+      : route.fallback())
+    try {
+      await page.goto(`/p/${key}/docs/leave-a`)
+      await editBody(page, '失効で消える書きかけ')
+      const shown = await countLeaveDialogs(page)
+      await page.getByRole('button', { name: '保存', exact: true }).click()
+      await expect(page).toHaveURL(/\/login\?/)
+      await expect(page.getByRole('button', { name: 'ログイン', exact: true })).toBeVisible()
+      expect(await shown(), '確認ダイアログを出した').toBe(0)
+    } finally {
+      await page.unroute(target)
     }
   })
 })
