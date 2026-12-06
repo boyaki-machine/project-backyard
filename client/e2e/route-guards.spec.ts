@@ -147,7 +147,7 @@ test.describe('ガードの分岐', () => {
 
       await meAs(page, { system: c.system ?? [], projects: { demo: c.project ?? ['project.view'] } })
       await page.goto(c.path)
-      await expect(page).toHaveURL(new RegExp(`${c.path.replace(/\//g, '\\/')}$`))
+      await expect(page).toHaveURL(new RegExp(`${c.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`))
       await expect(forbidden(page)).toHaveCount(0)
     })
   }
@@ -157,7 +157,7 @@ test.describe('ガードの分岐', () => {
     await meAs(page, { system: [], projects: {} })
     for (const path of ['/me', '/me/tokens', '/me/agents']) {
       await page.goto(path)
-      await expect(page, path).toHaveURL(new RegExp(`${path.replace(/\//g, '\\/')}$`))
+      await expect(page, path).toHaveURL(new RegExp(`${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`))
       await expect(forbidden(page)).toHaveCount(0)
       await expect(notFound(page)).toHaveCount(0)
     }
@@ -187,7 +187,7 @@ test.describe('旧ルートと未知のパス', () => {
     for (const path of ['/p/demo/unknown', '/no/such/page']) {
       await page.goto(path)
       await expect(notFound(page), path).toBeVisible()
-      await expect(page).toHaveURL(new RegExp(`${path.replace(/\//g, '\\/')}$`))
+      await expect(page).toHaveURL(new RegExp(`${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`))
     }
   })
 
