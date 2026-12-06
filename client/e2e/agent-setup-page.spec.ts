@@ -87,7 +87,7 @@ test('正常：Claude Code を選ぶと接続先と配置ファイルが並び�
   await expect(admin.locator('.files-head .count')).toHaveText(`${files.length}件`)
   const label: Record<string, string> = { create: '新規', append: '⚠ 追記', merge: '⚠ 統合' }
   for (const f of files) {
-    const row = admin.locator('li.file').filter({ has: admin.locator('code.path', { hasText: new RegExp(`^${f.path.replace(/\./g, '\\.')}$`) }) })
+    const row = admin.locator('li.file').filter({ has: admin.locator('code.path', { hasText: new RegExp(`^${f.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) })
     await expect(row.locator('.mode'), f.path).toHaveText(label[f.mode])
     // 追記・統合の行にだけ説明が付く
     await expect(row.locator('p.hint'), f.path).toHaveCount(f.mode === 'create' ? 0 : 1)
@@ -154,7 +154,7 @@ test('操作：全文を見る／畳む、コピーで中身がクリップボ�
   await kindBox(kinds.find((k) => k.key === 'claude_code')!.display_name).check()
   const files = await setupOf(['claude_code'])
   const long = files.find((f) => f.content.split('\n').length > 3)!
-  const row = admin.locator('li.file').filter({ has: admin.locator('code.path', { hasText: new RegExp(`^${long.path.replace(/\./g, '\\.')}$`) }) })
+  const row = admin.locator('li.file').filter({ has: admin.locator('code.path', { hasText: new RegExp(`^${long.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) })
   const pre = row.locator('pre.content')
   // 既定は先頭3行（5.11）
   await expect(pre).toHaveText(long.content.split('\n').slice(0, 3).join('\n'))
