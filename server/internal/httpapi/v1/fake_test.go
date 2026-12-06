@@ -2281,6 +2281,23 @@ func (q *fakeQuerier) IsTicketOnStage(_ context.Context, id string) (bool, error
 	return false, nil
 }
 
+// UnstageTicketUnderParent は 9.5.2（pb-478）。SQL と同じく、段に居て親がエピック以外の行だけを降ろす。
+func (q *fakeQuerier) UnstageTicketUnderParent(_ context.Context, arg gen.UnstageTicketUnderParentParams) (int64, error) {
+	q.opLog = append(q.opLog, "UnstageTicketUnderParent")
+	for seq, row := range q.ticket.bySeq {
+		if row.ID != arg.ID || row.StagedAt == nil || !row.ParentSeq.Valid {
+			continue
+		}
+		if parent, ok := q.ticket.bySeq[row.ParentSeq.Int32]; ok && parent.Type == ticketTypeEpic {
+			return 0, nil
+		}
+		row.StagedAt = nil
+		q.ticket.bySeq[seq] = row
+		return 1, nil
+	}
+	return 0, nil
+}
+
 func (q *fakeQuerier) CountTicketComments(_ context.Context, _ string) (int64, error) {
 	q.opLog = append(q.opLog, "CountTicketComments")
 	return q.ticket.commentNum, nil

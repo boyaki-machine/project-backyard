@@ -674,6 +674,26 @@ func TestPatchTicketRejectsNonEpicParentWhileStaged(t *testing.T) {
 	}
 }
 
+// オンステージでも、新しい親がオンステージに居るなら通り、段から降ろす（pb-478）。
+func TestPatchTicketAllowsOnStageParentWhileStaged(t *testing.T) {
+	q := ticketDetailFake()
+	row := q.ticket.bySeq[31]
+	row.StagedAt = tsp(time.Now())
+	q.ticket.bySeq[31] = row
+	q.ticket.idBySeq[44] = testTicketID2
+	q.ticket.typeByID[testTicketID2] = "story"
+	parent := row
+	parent.ID, parent.Seq, parent.Type, parent.StagedAt = testTicketID2, 44, "story", tsp(time.Now())
+	q.ticket.bySeq[44] = parent
+
+	if rec := callPatch(q, `{"parent_seq":44}`, `"3"`); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if !slices.Contains(q.opLog, "UnstageTicketUnderParent") {
+		t.Errorf("段から降ろしていない（opLog = %v）", q.opLog)
+	}
+}
+
 // オンステージでも、親がエピックなら通る（9.4.1 と同じ条件）。
 func TestPatchTicketAllowsEpicParentWhileStaged(t *testing.T) {
 	q := ticketDetailFake()

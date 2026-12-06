@@ -281,6 +281,18 @@ func (h *handler) updateTicket(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
+		// **オンステージの行をオンステージの親の下へ移したら、段から降ろす**
+		// （9.5.2。pb-478）。子は親と一緒に運ばれる。検証（resolveTicketPatch）を
+		// 通った後なので、ここへ来るのは新しい親が段に出ているときだけである。
+		// 親がエピックなら段に残る（表示上のトップレベル）ので触らない
+		if before.StagedAt != nil && patch.ParentSeq.Set && !patch.ParentSeq.Null {
+			if _, err := q.UnstageTicketUnderParent(ctx, gen.UnstageTicketUnderParentParams{
+				ProjectID: projectID, ID: before.ID,
+			}); err != nil {
+				return fmt.Errorf("チケット %d を段から降ろせない: %w", seq, err)
+			}
+		}
+
 		// **オンステージの配下へ付け替えたら、部分木ごと進行中のスプリントへ入れる**
 		// （9.12.3）。外す方向（null）は扱わない
 		if patch.ParentSeq.Set && !patch.ParentSeq.Null {
@@ -513,16 +525,28 @@ func (h *handler) resolveTicketPatch(
 	// ── オンステージの規則を破らせない（9.5.2）──────────────────
 	//
 	// **9.4.1 が move で 422 not_stageable に倒している条件と同じもの**を、
-	// PATCH からも迂回できないようにする。**自動で段から降ろす方式は採らない**
-	// ——種別や親を変えただけのつもりの利用者が、オンステージから消えたことに
-	// 気づく手段がないため（9.5.2）。
+	// PATCH からも迂回できないようにする。**新しい親がオンステージに居ないなら、
+	// 自動で段から降ろす方式は採らない**——種別や親を変えただけのつもりの利用者が、
+	// オンステージから消えたことに気づく手段がないため（9.5.2）。
+	//
+	// **新しい親がオンステージに居るなら受け付ける**（pb-478）。子は段に出たまま
+	// 親の下へ移るので消えて見えない。staged_at は更新の後で外す（unstageUnderParent）。
 	if before.StagedAt != nil && (patch.Type.Set || patch.ParentSeq.Set) {
 		newType := before.Type
 		if patch.Type.Set {
 			newType = patch.Type.Value
 		}
-		if !stageable(newType, newParentType) {
-			message := "オンステージのチケットを配下にはできません。先にバックログへ戻してください"
+		ok := stageable(newType, newParentType)
+		if !ok && newType != ticketTypeEpic && patch.ParentSeq.Set && !patch.ParentSeq.Null {
+			onStage, err := q.IsTicketOnStage(ctx, params.ParentID.String)
+			if err != nil {
+				return params, apierr.New(apierr.InternalError).
+					WithCause(fmt.Errorf("新しい親の段を読めない: %w", err))
+			}
+			ok = onStage
+		}
+		if !ok {
+			message := "オンステージのチケットは、バックログにあるチケットの配下にはできません。オンステージのチケットを親に選ぶか、先にバックログへ戻してください"
 			if newType == ticketTypeEpic {
 				message = "オンステージのチケットをエピックにはできません。先にバックログへ戻してください"
 			}

@@ -241,7 +241,7 @@ export function useBacklogDrag(deps: BacklogDragDeps) {
    * | 落とせない相手 | 根拠 |
    * |---|---|
    * | 自分自身と自分の子孫 | `parent_cycle`（`ApiDesign.md` 9.5.2） |
-   * | オンステージの行を、エピック以外の子にする | `not_stageable`（9.5.2 / 9.4.1） |
+   * | オンステージの行を、バックログ段の行の子にする | `not_stageable`（9.5.2 / 9.4.1） |
    * | いま親である行 | 送っても何も変わらない |
    *
    * **段をまたいでもよい。** バックログの行をオンステージの行の子にすると、
@@ -253,9 +253,11 @@ export function useBacklogDrag(deps: BacklogDragDeps) {
     if (sourceRow === undefined) return false
     const source = sourceRow.ticket
     if (source.parent_seq === row.ticket.seq) return false
-    // **オンステージの行は、エピック以外の子になれない。** 配下は親と一緒に
-    // 運ばれるので、子を個別に段へ置く操作は意味を持たない（9.4.1）
-    if (source.staged_at !== null && row.ticket.type !== 'epic') return false
+    // **オンステージの行は、バックログ段の行の子になれない。** 配下は親と一緒に
+    // 運ばれるので、子を個別に段へ置く操作は意味を持たない（9.4.1）。
+    // **オンステージ段の行の子にはできる**——サーバが段から降ろし、行は段に出たまま
+    // 新しい親の下へ移る（9.5.2。pb-478）
+    if (source.staged_at !== null && row.ticket.type !== 'epic' && !shownInStage(row.ticket)) return false
     return !isDescendant(row.ticket.seq, sourceSeq)
   }
 
