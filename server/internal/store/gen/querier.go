@@ -2468,6 +2468,11 @@ type Querier interface {
 	// **sprint_id は消さない。** 終わったあとも「最後に属したスプリント」を指し
 	// 続ける——9.2.1 の判定がこれを読むので、ここで NULL にすると材料が消える。
 	UnstageClosedTicketsInSprint(ctx context.Context, arg UnstageClosedTicketsInSprintParams) (int64, error)
+	// UnstageTicketUnderParent は、オンステージの行をオンステージの親の下へ移したときに
+	// 段から降ろす（ApiDesign.md 9.5.2。pb-478）。**子は親と一緒に運ばれる**ので
+	// staged_at を持たない。親がエピックなら表示上のトップレベルのまま段に残るので触らない。
+	// **version は上げない**——同じ PATCH の UpdateTicket が既に1つ上げている。
+	UnstageTicketUnderParent(ctx context.Context, arg UnstageTicketUnderParentParams) (int64, error)
 	// UpdateAdminUserActor は PATCH /admin/users/:id の actor 側を更新する。
 	//
 	// display_name と is_active は actor の列である（DbDesign.md 6.2）。

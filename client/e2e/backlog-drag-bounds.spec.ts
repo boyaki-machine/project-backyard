@@ -211,6 +211,49 @@ test.describe('ドラッグの取り消し', () => {
     expect(moves(w)[0]!.body).toEqual({ before_seq: 1 })
   })
 
+  // pb-478：オンステージの行は、オンステージ段の行の子にできる（サーバが段から降ろす。ApiDesign.md 9.5.2）。
+  // バックログ段の行の子にはできない（not_stageable。GuiDesign.md 5.4「落とせない相手」）
+  const stagedWorld = () => [
+    row(1, '段の根', { staged: true }),
+    row(2, '段の根の子', { parent_seq: 1, on_stage: true }),
+    row(3, '段から移す行', { staged: true }),
+    row(4, 'バックログの行'),
+  ]
+  /** 掴んだまま相手の行の中央（子にするゾーン）へ運ぶ */
+  async function hoverInside(page: Page, from: string, over: string) {
+    await grab(page, from, over)
+    await page.mouse.move(0, 0) // 動かして dragover を確実に出す
+    const t = (await rowOf(page, over).boundingBox())!
+    await page.mouse.move(t.x + t.width * 0.4 + 0.3, t.y + t.height * 0.5 + 0.1, { steps: 5 })
+    // Playwright は最後の移動の dragover を出さない（grab と同じ）。中央の中でもう1回だけ動かす
+    await page.mouse.move(t.x + t.width * 0.4 + 2.1, t.y + t.height * 0.5 + 0.9)
+  }
+
+  for (const [target, parent] of [['段の根', 1], ['段の根の子', 2]] as const) {
+    test(`オンステージの行を、オンステージ段の行（${target}）の中央へ落とすと子にする`, async ({ page }, info) => {
+      const w = await mockBacklogWorld(page, { items: stagedWorld() })
+      await openBacklog(page)
+      await expect(onstage(page).locator('.row')).toHaveCount(3)
+      await hoverInside(page, '段から移す行', target)
+      await expect(rowOf(page, target)).toHaveClass(/drop-inside/)
+      await page.mouse.up()
+      await expect.poll(() => w.writes().length).toBe(1)
+      expect(w.writes()[0]).toMatchObject({ method: 'PATCH', path: '/api/v1/projects/demo/tickets/3', body: { parent_seq: parent } })
+      await expect(page.getByRole('status')).toContainText('の子にしました')
+      await page.screenshot({ path: info.outputPath(`staged-into-${parent}.png`), fullPage: true })
+    })
+  }
+
+  test('オンステージの行を、バックログ段の行の中央へ落としても送らず、面も出さない', async ({ page }) => {
+    const w = await mockBacklogWorld(page, { items: stagedWorld() })
+    await openBacklog(page)
+    await hoverInside(page, '段から移す行', 'バックログの行')
+    await expect(page.locator('.drop-inside')).toHaveCount(0)
+    await page.mouse.up()
+    await page.waitForTimeout(300)
+    expect(w.writes()).toEqual([])
+  })
+
   test('落とせない相手（自分の子孫）の上では線を出さない', async ({ page }) => {
     const items = [row(1, '親'), row(2, '子', { parent_seq: 1 }), row(3, '他人')]
     await mockBacklogWorld(page, { items })

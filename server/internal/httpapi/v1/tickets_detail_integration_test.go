@@ -385,6 +385,45 @@ func TestTicketDetailIntegration(t *testing.T) {
 		}
 	})
 
+	// ── 9.5.2 PATCH：オンステージの親の下へは移せる（pb-478）──────────
+	t.Run("オンステージの行を、オンステージに居る親の子にすると、段から降りて親の下に出る", func(t *testing.T) {
+		stage := func(seq int) string {
+			moved := postWithCookie(r, fmt.Sprintf("%s/tickets/%d/move", base, seq), session,
+				`{"staged":true,"position":"first"}`)
+			if moved.Code != http.StatusOK {
+				t.Fatalf("オンステージへの move の status = %d（body=%s）", moved.Code, moved.Body.String())
+			}
+			return fmt.Sprintf(`"%d"`, int(viewOf(t, moved)["version"].(float64)))
+		}
+		// 段の根 P と、その子 C（C 自身は staged_at を持たず、親に運ばれて段に出ている）
+		root := createTicketIT(t, r, session, base, `{"type":"story","title":"段の根"}`)
+		rootSeq := int(root["seq"].(float64))
+		stage(rootSeq)
+		child := createTicketIT(t, r, session, base,
+			fmt.Sprintf(`{"type":"task","title":"段の根の子","parent_seq":%d}`, rootSeq))
+		childSeq := int(child["seq"].(float64))
+
+		// 動かす行 A をオンステージへ上げてから、C の子にする
+		a := createTicketIT(t, r, session, base, `{"type":"task","title":"段から移す行"}`)
+		aSeq := int(a["seq"].(float64))
+		version := stage(aSeq)
+		got := patchProjectWithCookie(r, fmt.Sprintf("%s/tickets/%d", base, aSeq), session, version,
+			fmt.Sprintf(`{"parent_seq":%d}`, childSeq))
+		if got.Code != http.StatusOK {
+			t.Fatalf("オンステージの親の子にする status = %d, want 200（body=%s）", got.Code, got.Body.String())
+		}
+		view := viewOf(t, got)
+		if view["staged_at"] != nil {
+			t.Errorf("staged_at = %v, want null（親と一緒に運ばれる）", view["staged_at"])
+		}
+		if view["on_stage"] != true {
+			t.Errorf("on_stage = %v, want true（段に出たまま親の下へ移る）", view["on_stage"])
+		}
+		if p, _ := view["parent"].(map[string]any); p == nil || int(p["seq"].(float64)) != childSeq {
+			t.Errorf("parent = %v, want seq %d", view["parent"], childSeq)
+		}
+	})
+
 	// ── 9.5.2 PATCH：activity の粒度（D-4）────────────────────
 	t.Run("activityは変更した項目ごとに1行", func(t *testing.T) {
 		created := createTicketIT(t, r, session, base,

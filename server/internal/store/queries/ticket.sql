@@ -649,6 +649,17 @@ UPDATE ticket SET
  WHERE project_id = @project_id AND id = @id
 RETURNING seq, sort_key, staged_at, version;
 
+-- UnstageTicketUnderParent は、オンステージの行をオンステージの親の下へ移したときに
+-- 段から降ろす（ApiDesign.md 9.5.2。pb-478）。**子は親と一緒に運ばれる**ので
+-- staged_at を持たない。親がエピックなら表示上のトップレベルのまま段に残るので触らない。
+-- **version は上げない**——同じ PATCH の UpdateTicket が既に1つ上げている。
+-- name: UnstageTicketUnderParent :execrows
+UPDATE ticket t SET staged_at = NULL
+  FROM ticket p
+ WHERE t.project_id = @project_id AND t.id = @id
+   AND t.staged_at IS NOT NULL
+   AND p.id = t.parent_id AND p.type <> 'epic';
+
 -- ── 開発用デモデータ（pb dev seed。DbDesign.md 7.6.4）──────────
 
 -- ListTicketTitlesByProject は投入の冪等判定と親の解決に使う。

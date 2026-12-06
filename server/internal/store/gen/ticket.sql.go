@@ -1737,6 +1737,31 @@ func (q *Queries) TicketSortKeyBefore(ctx context.Context, arg TicketSortKeyBefo
 	return column_1, err
 }
 
+const unstageTicketUnderParent = `-- name: UnstageTicketUnderParent :execrows
+UPDATE ticket t SET staged_at = NULL
+  FROM ticket p
+ WHERE t.project_id = $1 AND t.id = $2
+   AND t.staged_at IS NOT NULL
+   AND p.id = t.parent_id AND p.type <> 'epic'
+`
+
+type UnstageTicketUnderParentParams struct {
+	ProjectID string
+	ID        string
+}
+
+// UnstageTicketUnderParent は、オンステージの行をオンステージの親の下へ移したときに
+// 段から降ろす（ApiDesign.md 9.5.2。pb-478）。**子は親と一緒に運ばれる**ので
+// staged_at を持たない。親がエピックなら表示上のトップレベルのまま段に残るので触らない。
+// **version は上げない**——同じ PATCH の UpdateTicket が既に1つ上げている。
+func (q *Queries) UnstageTicketUnderParent(ctx context.Context, arg UnstageTicketUnderParentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unstageTicketUnderParent, arg.ProjectID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateTicket = `-- name: UpdateTicket :execrows
 
 UPDATE ticket SET
