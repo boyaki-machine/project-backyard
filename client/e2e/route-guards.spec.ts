@@ -68,6 +68,21 @@ async function listScroll(page: Page): Promise<number> {
   })
 }
 
+/** チケット検索（PC）の行と題名のリンク。入れ物は `.page-body`（SearchPage.vue） */
+const searchRows = (page: Page) => page.locator('a.search-title')
+const searchLink = (page: Page, title: string) => page.locator('a.search-title', { hasText: new RegExp(`^${title}$`) })
+
+/** チケット検索の結果を縦に送っている要素の scrollTop（行から上へ辿って最初にスクロールできる要素） */
+async function searchScroll(page: Page): Promise<number> {
+  return searchLink(page, '行1').evaluate((row) => {
+    for (let e: HTMLElement | null = row.parentElement; e; e = e.parentElement) {
+      const oy = getComputedStyle(e).overflowY
+      if ((oy === 'auto' || oy === 'scroll') && e.scrollHeight > e.clientHeight) return e.scrollTop
+    }
+    return document.scrollingElement?.scrollTop ?? 0
+  })
+}
+
 const forbidden = (page: Page) => page.getByText('このページを表示する権限がありません')
 const notFound = (page: Page) => page.getByText('ページが見つかりません')
 
@@ -261,6 +276,68 @@ test.describe('往復と再読み込み', () => {
     await expect.poll(() => titles(page.locator('body'))).toHaveLength(80)
     await page.waitForTimeout(300)
     expect(await listScroll(page)).toBe(0)
+  })
+
+  test('チケット検索：結果を送る → 文書 → 戻る → 進む → 戻る で、離れたときの位置へ戻る（GuiDesign.md 3.3）', async ({ page }) => {
+    await mockBacklogWorld(page, { items: Array.from({ length: 80 }, (_, i) => row(i + 1, `行${i + 1}`)) })
+    await mockDocs(page)
+    await meAs(page, { projects: { demo: [...EDIT_PERMS, 'doc.view'] } })
+    await page.setViewportSize({ width: 1440, height: 700 })
+    await page.goto('/p/demo/search')
+    await expect(searchRows(page)).toHaveCount(80)
+
+    // **送る行を画面に入れてから測る**（押す前に Playwright が送ると値がずれる）
+    await searchLink(page, '行40').scrollIntoViewIfNeeded()
+    const before = await searchScroll(page)
+    expect(before).toBeGreaterThan(0)
+
+    await page.getByRole('link', { name: 'Docs', exact: true }).click()
+    await expect(page).toHaveURL(/\/p\/demo\/docs/)
+    await page.goBack()
+    await expect(page).toHaveURL(/\/p\/demo\/search$/)
+    await expect(searchRows(page)).toHaveCount(80)
+    await expect.poll(async () => Math.abs((await searchScroll(page)) - before)).toBeLessThanOrEqual(2)
+
+    // 進むで文書へ行き、もう一度戻っても同じ位置
+    await page.goForward()
+    await expect(page).toHaveURL(/\/p\/demo\/docs/)
+    await page.goBack()
+    await expect(page).toHaveURL(/\/p\/demo\/search$/)
+    await expect(searchRows(page)).toHaveCount(80)
+    await expect.poll(async () => Math.abs((await searchScroll(page)) - before)).toBeLessThanOrEqual(2)
+  })
+
+  test('チケット検索：メニューで来たとき（控えのある履歴の位置でも）は先頭から出る', async ({ page }) => {
+    await mockBacklogWorld(page, { items: Array.from({ length: 80 }, (_, i) => row(i + 1, `行${i + 1}`)) })
+    await mockDocs(page)
+    await meAs(page, { projects: { demo: [...EDIT_PERMS, 'doc.view'] } })
+    await page.setViewportSize({ width: 1440, height: 700 })
+    const searchByMenu = async () => {
+      await page.getByRole('link', { name: 'チケット検索', exact: true }).click()
+      await expect(page).toHaveURL(/\/p\/demo\/search$/)
+      await expect(searchRows(page)).toHaveCount(80)
+      // 戻すなら描き終えた後なので、少し待ってから読む
+      await page.waitForTimeout(300)
+    }
+    await page.goto('/p/demo/docs')
+    await searchByMenu()
+    await searchLink(page, '行20').scrollIntoViewIfNeeded()
+    expect(await searchScroll(page)).toBeGreaterThan(0)
+
+    // 戻って、同じ履歴の位置へメニューで開き直す。**控えはある**が、戻る／進むではないので先頭から
+    await page.goBack()
+    await expect(page).toHaveURL(/\/p\/demo\/docs/)
+    await searchByMenu()
+    expect(await searchScroll(page)).toBe(0)
+
+    // 対照：同じ一覧でも、戻るなら位置が戻る（来かたの違いだけを見る）
+    await searchLink(page, '行20').scrollIntoViewIfNeeded()
+    const before = await searchScroll(page)
+    expect(before).toBeGreaterThan(0)
+    await page.getByRole('link', { name: 'Docs', exact: true }).click()
+    await expect(page).toHaveURL(/\/p\/demo\/docs/)
+    await page.goBack()
+    await expect.poll(async () => Math.abs((await searchScroll(page)) - before)).toBeLessThanOrEqual(2)
   })
 
   test('通知の「未読だけ」は URL に残り、再読み込みしても未読だけを問い合わせる', async ({ page }) => {
