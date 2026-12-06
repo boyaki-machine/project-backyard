@@ -11,6 +11,9 @@ export type UserList = components['schemas']['UserList']
 export type UserListItem = components['schemas']['UserListItem']
 export type CreateUserRequest = components['schemas']['CreateUserRequest']
 export type CreatedUser = components['schemas']['CreatedUser']
+export type UpdateUserSystemRoleRequest = components['schemas']['UpdateUserSystemRoleRequest']
+/** システムロールのキー。`null` はシステムロールなし（一般の利用者。`Design.md` 6.4.3） */
+export type SystemRoleKey = UpdateUserSystemRoleRequest['system_role']
 
 /**
  * ソート可能な列（6.1）。**種別以外のすべての列**が対象である。
@@ -117,7 +120,8 @@ export function getUser(id: string): Promise<UserDetail> {
  * つき `version` は1つ、という約束にしないと古い値で二度目が通ってしまう。
  *
  * 409 は4種類ありうる（`conflict` / `already_exists` /
- * `self_modification_forbidden` / `last_administrator`）。**画面は
+ * `self_modification_forbidden` / `last_administrator`）。**システムロールはここでは
+ * 変えない**（`updateUserSystemRole`）。**画面は
  * `message` をそのまま出す**ので、コードで分岐するのは楽観ロックの
  * `conflict`（再取得を促す）だけでよい。
  */
@@ -130,6 +134,24 @@ export function updateUser(
     // RFC 9110 8.8.3 の entity-tag。引用符で囲む（`projects.ts` と同じ）
     headers: { 'If-Match': `"${version}"` },
   })
+}
+
+/**
+ * システムロールの変更（`ApiDesign.md` 6.4.1）。`null` でシステムロールを外す。
+ *
+ * **必要権限は `user.role.assign`（アドミニストレータだけ）**で、PATCH（6.4）とは別の口である。
+ * `version` は 6.4 と同じ値を `If-Match` に載せる。応答は 6.3 と同形式。
+ */
+export function updateUserSystemRole(
+  id: string,
+  version: number,
+  systemRole: SystemRoleKey,
+): Promise<UserDetail> {
+  return api.put<UserDetail>(
+    `/admin/users/${encodeURIComponent(id)}/system-role`,
+    { system_role: systemRole } satisfies UpdateUserSystemRoleRequest,
+    { headers: { 'If-Match': `"${version}"` } },
+  )
 }
 
 /**
@@ -196,16 +218,16 @@ export function resetUserPasskeys(id: string): Promise<void> {
 /**
  * プロジェクトメンバーシップの付与・変更（`ApiDesign.md` 6.8）。
  *
- * **追加と変更を兼ねる（冪等）。** 既にメンバーならロールを上書きし、
- * `joined_at` は最初の1回のまま動かない。応答は 6.3 の
- * `project_memberships[]` の要素と同形。
+ * **`roles` でそのプロジェクトのロールを丸ごと置き換える（冪等）。** 1人が複数を持てる。
+ * `joined_at` は最初の1回のまま動かない。応答は 6.3 の `project_memberships[]` の要素と同形。
+ * **この口には付与の上限が無い**（オペレータが PM を指定する口。`Design.md` 6.4.3）。
  */
 export function putMembership(
   id: string,
   projectKey: string,
-  role: string,
+  roles: string[],
 ): Promise<UserMembership> {
-  const body: MembershipRequest = { role }
+  const body: MembershipRequest = { roles }
   return api.put<UserMembership>(
     `/admin/users/${encodeURIComponent(id)}/memberships/${encodeURIComponent(projectKey)}`,
     body,

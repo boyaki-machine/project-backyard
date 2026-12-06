@@ -82,7 +82,11 @@ func (h *handler) relyingParty(r *http.Request) (*webauthn.WebAuthn, string, *ap
 // origin だけはいまの要求から組む——clientDataJSON の origin は、いま開いている
 // ページのものだからである。
 func (h *handler) relyingPartyFor(r *http.Request, rpID string) (*webauthn.WebAuthn, *apierr.Error) {
-	wa, err := passkey.New(rpID, h.publicBaseURL(r))
+	origin, e := h.publicBaseURL(r)
+	if e != nil {
+		return nil, e
+	}
+	wa, err := passkey.New(rpID, origin)
 	if err != nil {
 		return nil, apierr.New(apierr.InternalError).
 			WithCause(fmt.Errorf("WebAuthn の RP を組めない: %w", err))
@@ -360,7 +364,7 @@ func (h *handler) completePasskeyLogin(
 		ActorID:            row.UserID,
 		DisplayName:        row.DisplayName,
 		Email:              row.Email,
-		SystemRole:         row.SystemRole,
+		SystemRole:         row.SystemRole.String,
 		Locale:             row.Locale,
 		Timezone:           row.Timezone,
 		Theme:              row.Theme,

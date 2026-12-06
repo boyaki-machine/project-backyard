@@ -21,26 +21,42 @@ import { computed, defineAsyncComponent } from 'vue'
 import type { Component } from 'vue'
 import { useRoute } from 'vue-router'
 
+import { useUiStore } from '../stores/ui'
+
 import { ticketViewOf } from '../lib/ticketViews'
 import { viewPlugins } from '../plugins/registry'
 
 const BacklogPage = defineAsyncComponent(() => import('./BacklogPage.vue'))
+// モバイル表示のバックログ（`GuiDesign.md` 2.7.5）。URL・API は PC と同じで、出し方だけを変える
+const MobileBacklogPage = defineAsyncComponent(() => import('./MobileBacklogPage.vue'))
 const GanttPage = defineAsyncComponent(() => import('./GanttPage.vue'))
+// モバイル表示のガント（`GuiDesign.md` 2.7.6）。URL・API は PC と同じ
+const MobileGanttPage = defineAsyncComponent(() => import('./MobileGanttPage.vue'))
 const SearchPage = defineAsyncComponent(() => import('./SearchPage.vue'))
+// モバイル表示のチケット検索（`GuiDesign.md` 2.7.5）。URL・API は PC と同じ
+const MobileSearchPage = defineAsyncComponent(() => import('./MobileSearchPage.vue'))
 const pluginPages = new Map<string, Component>(
   viewPlugins.map((p) => [`plugin:${p.id}`, defineAsyncComponent(p.route.page)]),
 )
+// プラグインのモバイル表示（`GuiDesign.md` 2.7。タイムラインは 2.7.7）。持たないプラグインは PC のページを出す
+const mobilePluginPages = new Map<string, Component>(
+  viewPlugins.flatMap((p) => (p.route.mobilePage ? [[`plugin:${p.id}`, defineAsyncComponent(p.route.mobilePage)] as const] : [])),
+)
 
 const route = useRoute()
+const ui = useUiStore()
 
 /** どの一覧を出すか（判定の正本は `lib/ticketViews.ts`）。ガント・プラグインの詳細は `from` で本体の上に浮かせて開く */
 const view = computed(() => ticketViewOf(route.path, route.query.from))
-const pluginPage = computed(() => pluginPages.get(view.value) ?? null)
+const pluginPage = computed(() => (ui.mobile ? mobilePluginPages.get(view.value) : undefined) ?? pluginPages.get(view.value) ?? null)
 </script>
 
 <template>
-  <SearchPage v-if="view === 'search'" />
+  <MobileSearchPage v-if="view === 'search' && ui.mobile" />
+  <SearchPage v-else-if="view === 'search'" />
+  <MobileGanttPage v-else-if="view === 'gantt' && ui.mobile" />
   <GanttPage v-else-if="view === 'gantt'" />
   <component :is="pluginPage" v-else-if="pluginPage" :key="view" />
+  <MobileBacklogPage v-else-if="ui.mobile" />
   <BacklogPage v-else />
 </template>

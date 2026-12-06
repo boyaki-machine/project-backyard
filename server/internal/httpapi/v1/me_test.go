@@ -70,8 +70,8 @@ func TestMeReturnsSessionView(t *testing.T) {
 		t.Error("expires_at が null（セッションには期限がある）")
 	}
 	perms := view["permissions"].([]any)
-	if len(perms) != 3 {
-		t.Errorf("permissions = %v, want 3件", perms)
+	if want := len(newFake(t).permissions[auth.SystemRoleAdministrator]); len(perms) != want {
+		t.Errorf("permissions = %v, want %d件", perms, want)
 	}
 }
 
@@ -111,9 +111,9 @@ func TestMeFoldsProjectMemberships(t *testing.T) {
 	token := validToken(q, `[]`)
 	q.memberships = []gen.ListProjectMembershipsByActorRow{
 		{ProjectID: "01P1", ProjectKey: "my-app", ProjectName: "社内タスク", Status: "active",
-			RoleKey: "project_admin", PermissionKey: txt("ticket.close")},
+			RoleKey: "project_owner", PermissionKey: txt("ticket.close")},
 		{ProjectID: "01P1", ProjectKey: "my-app", ProjectName: "社内タスク", Status: "active",
-			RoleKey: "project_admin", PermissionKey: txt("ticket.view")},
+			RoleKey: "project_owner", PermissionKey: txt("ticket.view")},
 		{ProjectID: "01P2", ProjectKey: "other", ProjectName: "別件", Status: "archived",
 			RoleKey: "project_viewer", PermissionKey: txt("project.view")},
 	}
@@ -125,13 +125,13 @@ func TestMeFoldsProjectMemberships(t *testing.T) {
 	}
 
 	first := projects[0].(map[string]any)
-	if first["key"] != "my-app" || first["role"] != "project_admin" {
+	if roles, _ := first["roles"].([]any); first["key"] != "my-app" || len(roles) != 1 || roles[0] != "project_owner" {
 		t.Errorf("projects[0] = %v", first)
 	}
-	// システムロール（3件）にプロジェクトロールの ticket.close が合流する。
+	// システムロールの権限にプロジェクトロールの ticket.close が合流する。
 	perms := first["permissions"].([]any)
-	if len(perms) != 4 {
-		t.Errorf("projects[0].permissions = %v, want 4件（システム3 ∪ プロジェクト1）", perms)
+	if want := len(newFake(t).permissions[auth.SystemRoleAdministrator]) + 1; len(perms) != want {
+		t.Errorf("projects[0].permissions = %v, want %d件（システム ∪ プロジェクト1）", perms, want)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestMeFiltersProjectsForScopedToken(t *testing.T) {
 	q.tokenRow.ProjectID = txt("01P1")
 	q.memberships = []gen.ListProjectMembershipsByActorRow{
 		{ProjectID: "01P1", ProjectKey: "allowed", ProjectName: "対象", RoleKey: "project_member"},
-		{ProjectID: "01P2", ProjectKey: "hidden", ProjectName: "別件", RoleKey: "project_admin"},
+		{ProjectID: "01P2", ProjectKey: "hidden", ProjectName: "別件", RoleKey: "project_owner"},
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)

@@ -41,6 +41,7 @@ import { formatDate, formatDateTime } from '../lib/datetime'
 import RolePermissionMatrix from '../components/RolePermissionMatrix.vue'
 import { useRolesStore } from '../stores/roles'
 import { useAuthStore } from '../stores/auth'
+import { useUiStore } from '../stores/ui'
 
 /**
  * 検索の debounce。`ApiDesign.md` 5.2 の `check-key` と同じ値にそろえる。
@@ -53,6 +54,8 @@ const PER_PAGE = 25
 
 const router = useRouter()
 const auth = useAuthStore()
+/** モバイル表示（`GuiDesign.md` 2.7.5）。表をカードの行にし、見出しの操作を上部バーへ移す */
+const ui = useUiStore()
 
 /**
  * ロールの表示名（`GuiDesign.md` 5.6）。**画面は対応表を持たない**——
@@ -608,8 +611,12 @@ async function retry(): Promise<void> {
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="$ui('アカウント / 権限')">
+  <div class="page" :class="{ mobile: ui.mobile }">
+    <!-- モバイル表示では上部バーが画面名を出し、追加は上部バーの右に置く（2.7.3） -->
+    <Teleport v-if="ui.mobile" defer to="#pb-mobile-actions">
+      <button v-if="tab === 'users'" type="button" class="m-add" data-testid="m-add-user" @click="addOpen = true">{{ $ui('+ 追加') }}</button>
+    </Teleport>
+    <PageHeader v-if="!ui.mobile" :title="$ui('アカウント / 権限')">
       <template #actions>
         <!-- 追加できるのはユーザータブだけ。エージェント（未実装）とロールと権限
              （参照のみ。5.6.3）では、押しても行き先が無い -->
@@ -706,6 +713,37 @@ async function retry(): Promise<void> {
 
         <!-- 列幅の合計が領域を超えたら、**表だけ**が横スクロールする（5.6）。
              ページ全体を横に流さない -->
+        <!-- モバイル表示はカードの行（2.7.5）。押すとユーザー詳細へ進む。`[⋯]` は PC と同じ -->
+        <div v-else-if="ui.mobile && (loading || !isEmpty)" class="m-users" data-testid="m-users" :aria-busy="loading">
+          <div
+            v-for="u in loading ? [] : items"
+            :key="u.id"
+            class="m-user"
+            :class="{ inactive: !u.is_active }"
+            :data-user="u.id"
+          >
+            <RouterLink class="m-user-main" :to="`/admin/users/${u.id}`">
+              <Avatar :name="u.display_name" :kind="u.kind" :id="u.id" :size="32" />
+              <span class="m-user-text">
+                <span class="m-user-name">{{ u.display_name }}</span>
+                <small>{{ u.email ?? '—' }}</small>
+              </span>
+              <span class="m-user-meta">
+                <span>{{ rolesStore.userRoleLabel(u.kind, u.system_role) }}</span>
+                <small v-if="!u.is_active">{{ activeLabel(u.is_active) }}</small>
+              </span>
+            </RouterLink>
+            <UserActionsMenu
+              v-if="auth.can('user.role.assign') || u.system_role !== 'pb_administrator'"
+              :items="menuItems(u)"
+              :label="$ui('{value0} の操作メニュー', { value0: u.display_name })"
+              compact
+              @select="onMenuSelect(u, $event)"
+            />
+          </div>
+          <p v-if="loading" class="muted">{{ $ui('読み込み中…') }}</p>
+        </div>
+
         <div v-else-if="loading || !isEmpty" ref="scroller" class="table-scroll">
           <table class="table" :style="{ width: `${tableWidth}px` }">
             <colgroup>
@@ -783,7 +821,10 @@ async function retry(): Promise<void> {
                 <td class="date">{{ formatDate(u.created_at) }}</td>
                 <!-- 行クリック（詳細へ遷移）を誘発しない。メニュー側でも止めている -->
                 <td class="actions-col" @click.stop>
+                  <!-- アドミニストレータの行は、user.role.assign を持たない人（オペレータ）には
+                       メニューごと出さない（5.6。押しても 403 になる） -->
                   <UserActionsMenu
+                    v-if="auth.can('user.role.assign') || u.system_role !== 'pb_administrator'"
                     :items="menuItems(u)"
                     :label="$ui('{value0} の操作メニュー', { value0: u.display_name })"
                     compact
@@ -1295,5 +1336,129 @@ td.date {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* ── モバイル表示（`GuiDesign.md` 2.7.4・2.7.5・2.7.8）──────────────
+   タブは折り返さず横に送る。ユーザーはカードの行（角丸 14px）。押せる大きさ 44px・入力欄 16px */
+.mobile .page-body {
+  padding: var(--pb-space-4);
+}
+
+.mobile .tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mobile .tab {
+  flex: none;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.mobile .filters {
+  flex-wrap: wrap;
+}
+
+.mobile .filters .search {
+  flex: 1 1 100%;
+}
+
+.mobile .filters .search input {
+  width: 100%;
+}
+
+.mobile input[type='search'],
+.mobile input[type='text'],
+.mobile input[type='email'],
+.mobile input[type='password'],
+.mobile select {
+  height: 44px;
+  font-size: 16px;
+}
+
+.m-add {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--pb-accent);
+  font: inherit;
+  font-weight: 600;
+}
+
+.m-users {
+  overflow: hidden;
+  border: 1px solid var(--pb-line);
+  border-radius: 14px;
+  background: var(--pb-surface);
+}
+
+.m-user {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 6px;
+}
+
+.m-user + .m-user {
+  border-top: 1px solid var(--pb-line);
+}
+
+.m-user.inactive {
+  opacity: 0.6;
+}
+
+.m-user-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px 8px 8px 14px;
+  color: var(--pb-text);
+  text-decoration: none;
+}
+
+.m-user-main:active {
+  background: var(--pb-hover);
+}
+
+.m-user-text,
+.m-user-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.m-user-text {
+  flex: 1;
+}
+
+.m-user-meta {
+  flex: none;
+  align-items: flex-end;
+  font-size: 13px;
+}
+
+.m-user-name {
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-user-text small,
+.m-user-meta small {
+  overflow: hidden;
+  color: var(--pb-text-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile :deep(.pager button) {
+  min-height: 44px;
 }
 </style>

@@ -191,11 +191,11 @@ export function updateAgent(id: string, body: UpdateAgentRequest): Promise<MyAge
  * ——画面は押す前にその旨を出す。無効化されたエージェントには 409。
  *
  * **`scopes` は省略できる**（4.5.3。手順26a で「受け取らない」から改めた）。
- * 省略すると `Design.md` 6.5 の既定8件。渡すときは**許可リストの中だけ**で、
+ * 省略すると `Design.md` 6.5 の既定11件。渡すときは**許可リストの中だけ**で、
  * 既定に足せるのは `doc.edit`（`pb_put_doc` が要求する権限）の1件である。
  *
  * **所有者の権限との積になる**ので、`doc.edit` を選んでも所有者が
- * `project_admin` でなければ実効権限には入らない。
+ * `project_owner` でなければ実効権限には入らない。
  */
 export function issueAgentToken(
   id: string,

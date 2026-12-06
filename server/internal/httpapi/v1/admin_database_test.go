@@ -131,7 +131,7 @@ func TestGetDatabaseStatusRequiresPermission(t *testing.T) {
 	stats := &fakeDBStats{}
 	r, q, token := databaseRouter(t, stats)
 	// オペレータは system.settings を持たない（administrator にだけ足した）。
-	q.tokenRow.SystemRole = txt(auth.SystemRoleOperator)
+	q.tokenRow.SystemRole = txt(auth.SystemRoleNone)
 
 	if rec := getWithCookie(r, "/api/v1/admin/database", token); rec.Code != http.StatusForbidden {
 		t.Errorf("GET = %d, want 403", rec.Code)

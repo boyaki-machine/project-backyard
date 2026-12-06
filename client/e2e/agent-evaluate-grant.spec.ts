@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
 import { login } from './fixtures/session'
+import { api } from './fixtures/api'
 
 // 評価エージェントの権限（delegation.evaluate）を、発行モーダルから付けられる（pb-288）。
 // サーバは許可リストに持っていたが、画面に選択肢が無く、評価役を用意できなかった。
@@ -16,11 +17,11 @@ test('token issue dialog grants delegation.evaluate only when checked', async ({
   const csrf = (await page.context().cookies()).find(c => c.name === 'pb_csrf')!.value
   const headers = { 'X-PB-CSRF': csrf }
   const key = `eval-${Date.now()}`
-  const created = await page.request.post('/api/v1/projects', { headers, data: { key, name: 'Agent evaluate grant', workflow_template: 'simple' } })
+  const created = await api(page).post('/api/v1/projects', { headers, data: { key, name: 'Agent evaluate grant', workflow_template: 'simple' } })
   expect(created.status()).toBe(201)
   let agentID = ''
   try {
-    const agentResponse = await page.request.post('/api/v1/me/agents', { headers, data: { project_key: key, display_name: key, client_kind: 'other' } })
+    const agentResponse = await api(page).post('/api/v1/me/agents', { headers, data: { project_key: key, display_name: key, client_kind: 'other' } })
     expect(agentResponse.status()).toBe(201)
     agentID = (await agentResponse.json()).id
     await page.goto('/me/agents')

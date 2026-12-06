@@ -2,8 +2,18 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Project Backyard</title>
+    <!-- ホーム画面に追加して全画面で開く（GuiDesign.md 2.7.2）。ファイルは client/public/ に置く -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="PB" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- --pb-bg のライトとダーク。起動後は ui ストアが選んだテーマの色に置き換える -->
+    <meta name="theme-color" content="#fafcfe" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b1014" media="(prefers-color-scheme: dark)" />
   </head>
   <body>
     <div id="app"></div>

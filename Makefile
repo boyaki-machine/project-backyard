@@ -46,6 +46,18 @@ NEXT_BUILD = $$(( $(MERGES_ON_DEVELOP) + 1 ))
 # 自前で組み立てている（Design.md 4.5）ので、変えるなら3か所を揃える。
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
+# ── Go の版（Design.md 4.5）──────────────────────────────────
+# **ビルドとライセンス表示は go.mod の toolchain の版で動かす。** toolchain 行は下限で
+# しかなく、手元の Go が新しければ手元のものが使われる（バイナリに入る標準ライブラリと、
+# THIRD_PARTY_NOTICES.txt に載せる本文が端末次第になる）。正本は server/go.mod で、
+# ここでは読み出すだけ。make test の go test には掛けない。
+GO_TOOLCHAIN := $(shell sed -n 's/^toolchain //p' $(CURDIR)/server/go.mod)
+build licenses licenses-check: export GOTOOLCHAIN := $(GO_TOOLCHAIN)
+go_toolchain_guard = @if [ -z "$(GO_TOOLCHAIN)" ]; then \
+		echo "NG: server/go.mod から toolchain の版を読めない"; \
+		exit 1; \
+	fi
+
 # マイグレーションは DDL を実行するため pb_owner で接続する（DbDesign.md 3.4）。
 # パスワードは secret ファイルから recipe 内で読む。Makefile にも argv にも残さない。
 DB_PASSWORD_FILE := $(DEV_ROOT)/deploy/dev/secrets/db_password
@@ -155,8 +167,12 @@ admin-mfa-reset:
 # 打つ人がいなければ発火しない。起票から4日間、誰も気づかないまま
 # 別のチケットが偶然直した、という経緯が根拠である。
 # **第三者のライセンス表示の鮮度も先に見る**（依存を足して再生成し忘れたまま進めない）。
+# **画面の単体テスト**（判定の純粋な関数。`client/tests/unit/`）は Node の `node --test` で走らせる。
+# 依存を足さない（Testing.md 6.2）。
 test: fmt-check licenses-check
 	@cd server && go test ./...
+	@go -C server/tools test ./notices/
+	@cd client && node --test 'tests/unit/**/*.test.ts'
 
 ## 整形されていない Go のファイルが無いことを見る
 # **パイプ越しに判定しない。** `gofmt -l . | ...` の $? は常にパイプの
@@ -343,7 +359,13 @@ gen-api:
 	cd client && npm run gen:api
 
 ## client をビルドする（client/dist を生成）
+# **client/node_modules がシンボリックリンクなら止める。** npm ci は入れ直す前に
+# node_modules を消すので、リンク先（worktree なら本体の node_modules）の中身まで消える。
 build-client:
+	@if [ -L "$(CURDIR)/client/node_modules" ]; then \
+		echo "NG: client/node_modules がシンボリックリンクである。npm ci はリンク先の中身を消すので、リンクを外してから打つ（worktree では cd client && npm ci で実体を作る）"; \
+		exit 1; \
+	fi
 	cd client && npm ci && npm run build
 
 ## embed 対象へコピーする（//go:embed は親ディレクトリを辿れない。Design.md 3.4）
@@ -361,6 +383,7 @@ sync-webui: build-client licenses-check
 
 ## client を埋め込んだ単一バイナリを作る（bin/pb）
 build: sync-webui
+	$(go_toolchain_guard)
 	cd server && CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o ../bin/pb ./cmd/pb
 	bash $(CURDIR)/deploy/build-bridges.sh $(CURDIR)/bin/bridges
 
@@ -380,6 +403,7 @@ GOOSE_TAGS := $(shell sed -n 's/^goose_tags="\(.*\)"$$/\1/p' $(CURDIR)/deploy/pr
 # npm 側（バンドルに入ったもの）を一時ファイルへ出し、Go 側と合わせて生成器へ渡す。
 # 生成器は server/tools/notices。$(1) に -check を渡すと、書かずに比べる。
 define run_notices
+	$(go_toolchain_guard)
 	@if [ ! -d "$(CURDIR)/client/node_modules/vite" ]; then \
 		echo "NG: client/node_modules に vite が無い。先に cd client && npm ci を打つ"; \
 		exit 1; \

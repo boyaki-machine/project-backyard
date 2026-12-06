@@ -324,7 +324,7 @@ type workContextView struct {
 	OpenWorkID *string    `json:"open_work_id"`
 	// OpenWorkSeq は開いている記録の開始元のチケット番号（pb-306）。
 	OpenWorkSeq *int32 `json:"open_work_seq"`
-	// OpenWorks は自分の開いている記録すべて（pb-344）。委任の main は木の中で複数開ける。
+	// OpenWorks は自分の開いている記録すべて（pb-344）。チケットごとに1件ずつ同時に開ける（pb-374）。
 	OpenWorks []openWork `json:"open_works"`
 }
 
@@ -369,19 +369,4 @@ func openWorksFor(ctx context.Context, q gen.Querier, projectID, actorID string,
 		}
 	}
 	return works, &pick.ID, &pick.Seq, nil
-}
-
-// parallelWorkAllowed は、承認済みの委任の main が、その木の中のチケットで記録を開こうと
-// しているかを返す（Design.md 8.5.7。pb-344）。真なら、開いている記録の制限は
-// 「PJ内1件」ではなく「開始元のチケットごとに1件」になる。
-func parallelWorkAllowed(ctx context.Context, q gen.Querier, projectID, actorID, ticketID string) (bool, error) {
-	d, in, e := findDelegationContainingTicket(ctx, q, projectID, ticketID)
-	if e != nil || !in {
-		return false, e
-	}
-	full, e := q.GetDelegationByID(ctx, d.ID)
-	if e != nil {
-		return false, e
-	}
-	return full.MainActorID == actorID && delegationGate(full.Status), nil
 }

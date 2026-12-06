@@ -20,9 +20,9 @@ const ticket = {
 
 function me(delegation: boolean) {
   return {
-    actor: { id: 'user', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
+    actor: { id: 'user', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'pb_administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
     permissions: ['system.settings'],
-    projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view', 'ticket.view', 'ticket.edit', 'delegation.manage'] }],
+    projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.edit', 'delegation.manage'] }],
     features: { delegation }, expires_at: 4070908800000,
   }
 }
@@ -150,8 +150,8 @@ for (const width of [1366, 768]) {
     await expect(sw).toBeChecked()
     await sw.click()
     await page.getByRole('button', { name: '変更を保存' }).click()
-    // 共通のエラー処理は conflict の文面を決まり文句へ差し替えるので、画面が次の一手を書く
-    await expect(page.getByRole('alert')).toHaveText('終了していない自律実行があるため、無効にできません。取り下げるか完了させてから無効にしてください')
+    // サーバの件数入りの文面をそのまま出す（決まり文句へ差し替えない。pb-356）
+    await expect(page.getByRole('alert')).toHaveText('終了していない自律実行が 2 件あります。取り下げるか完了させてから無効にしてください')
     expect(state.delegation).toBe(true)
     await page.screenshot({ path: info.outputPath(`settings-conflict-${width}.png`), fullPage: true })
   })

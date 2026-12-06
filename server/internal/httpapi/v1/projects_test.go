@@ -25,8 +25,8 @@ func tokenAs(q *fakeQuerier, role string) string {
 func projectFake(t *testing.T) *fakeQuerier {
 	t.Helper()
 	q := newFake(t)
-	q.permissions[auth.SystemRoleAdministrator] = []string{"project.view", "project.create"}
-	q.permissions[auth.SystemRoleOperator] = []string{"project.view"}
+	q.permissions[auth.SystemRoleAdministrator] = []string{"project.view", "project.create", "project.membership.manage"}
+	q.permissions[auth.SystemRoleOperator] = []string{"project.create", "project.membership.manage"}
 	return q
 }
 
@@ -38,7 +38,7 @@ var sampleProjectRows = []gen.ListProjectsRow{
 		Description: txt("既存のExcel管理を置き換える"),
 		Status:      "active",
 		UpdatedAt:   ts(time.Date(2026, 8, 11, 9, 12, 44, 0, time.UTC)),
-		MyRole:      txt("project_admin"),
+		MyRoles:     []string{"project_owner"},
 		TicketCount: 48,
 		ClosedCount: 36,
 		Progress:    0.75,
@@ -51,7 +51,7 @@ var sampleProjectRows = []gen.ListProjectsRow{
 		Description: pgNull(),
 		Status:      "active",
 		UpdatedAt:   ts(time.Date(2026, 8, 11, 8, 40, 0, 0, time.UTC)),
-		MyRole:      pgNull(),
+		MyRoles:     []string{},
 		TicketCount: 0,
 		ClosedCount: 0,
 		Progress:    0,
@@ -97,17 +97,17 @@ func TestListProjectsReturnsEnvelope(t *testing.T) {
 	if got, _ := first["ticket_count"].(float64); got != 48 {
 		t.Errorf("items[0].ticket_count = %v, want 48", first["ticket_count"])
 	}
-	if first["my_role"] != "project_admin" {
-		t.Errorf("items[0].my_role = %v, want project_admin", first["my_role"])
+	if roles, _ := first["my_roles"].([]any); len(roles) != 1 || roles[0] != "project_owner" {
+		t.Errorf("items[0].my_roles = %v, want [project_owner]", first["my_roles"])
 	}
 	if first["updated_at"] != float64(1786439564000) { // 2026-08-11T09:12:44Z
 		t.Errorf("items[0].updated_at = %v, want エポックミリ秒", first["updated_at"])
 	}
 
-	// 非メンバーのアドミニストレータには my_role が無い。**フィールドは省略しない。**
+	// 非メンバーのアドミニストレータには my_roles が空。**フィールドは省略しない。**
 	second, _ := items[1].(map[string]any)
-	if v, ok := second["my_role"]; !ok || v != nil {
-		t.Errorf("items[1].my_role = %v（present=%v）, want null", v, ok)
+	if v, ok := second["my_roles"].([]any); !ok || len(v) != 0 {
+		t.Errorf("items[1].my_roles = %v（present=%v）, want []", second["my_roles"], ok)
 	}
 	if v, ok := second["description"]; !ok || v != nil {
 		t.Errorf("items[1].description = %v（present=%v）, want null", v, ok)
@@ -118,14 +118,16 @@ func TestListProjectsReturnsEnvelope(t *testing.T) {
 	}
 }
 
-// 可視範囲はメンバーシップで絞る。管理者だけが全件を見る（ApiDesign.md 5.1）。
+// 可視範囲はメンバーシップで絞る。システムロールの層で project.membership.manage を
+// 持つ人（オペレータ・アドミニストレータ）だけが全件を見る（ApiDesign.md 5.1）。
 func TestListProjectsPassesVisibilityToQuery(t *testing.T) {
 	for _, tc := range []struct {
 		role      string
 		wantAdmin bool
 	}{
 		{auth.SystemRoleAdministrator, true},
-		{auth.SystemRoleOperator, false},
+		{auth.SystemRoleOperator, true},
+		{auth.SystemRoleNone, false},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
 			q := projectFake(t)
@@ -138,8 +140,8 @@ func TestListProjectsPassesVisibilityToQuery(t *testing.T) {
 				t.Fatalf("ListProjects の呼び出し回数 = %d, want 1", len(q.listParams))
 			}
 			got := q.listParams[0]
-			if got.IsAdministrator != tc.wantAdmin {
-				t.Errorf("is_administrator = %v, want %v", got.IsAdministrator, tc.wantAdmin)
+			if got.SeeAll != tc.wantAdmin {
+				t.Errorf("see_all = %v, want %v", got.SeeAll, tc.wantAdmin)
 			}
 			if got.ActorID != testActorID {
 				t.Errorf("actor_id = %q, want %q", got.ActorID, testActorID)
@@ -168,7 +170,7 @@ func TestListProjectsDefaults(t *testing.T) {
 	}
 	// 総件数と一覧は同じ絞り込みで引く。片方だけ条件が違うと total が合わない。
 	if q.summaryParams[0].StatusFilter != got.StatusFilter ||
-		q.summaryParams[0].IsAdministrator != got.IsAdministrator {
+		q.summaryParams[0].SeeAll != got.SeeAll {
 		t.Errorf("総件数の絞り込みが一覧と違う: %+v / %+v", q.summaryParams[0], got)
 	}
 }
@@ -254,6 +256,16 @@ func TestProjectsETagWithNoRows(t *testing.T) {
 	}
 }
 
+// **一覧は権限を要求しない**（ApiDesign.md 5.1）。システムロールを持たない
+// 一般の利用者はシステムロールの層に権限を1つも持たないが、自分の所属は見られる。
+func TestListProjectsNeedsNoPermission(t *testing.T) {
+	q := projectFake(t)
+	token := tokenAs(q, auth.SystemRoleNone)
+	if rec := authed(q, http.MethodGet, "/api/v1/projects", token); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200（body=%s）", rec.Code, rec.Body.String())
+	}
+}
+
 // 必要権限はルート定義で宣言する（Design.md 6.4.4）。
 func TestProjectRoutesRequirePermissions(t *testing.T) {
 	for _, tc := range []struct {
@@ -262,8 +274,7 @@ func TestProjectRoutesRequirePermissions(t *testing.T) {
 		// grant は当該ロールに与える権限。要求される権限を外して 403 を確かめる。
 		grant []string
 	}{
-		{"一覧は project.view", "/api/v1/projects", []string{"project.create"}},
-		{"check-key は project.create", "/api/v1/projects/check-key?key=my-app", []string{"project.view"}},
+		{"check-key は project.create", "/api/v1/projects/check-key?key=my-app", []string{"project.membership.manage"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			q := projectFake(t)

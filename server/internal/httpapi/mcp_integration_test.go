@@ -96,8 +96,8 @@ func TestMCPIntegration(t *testing.T) {
 		t.Fatalf("所有者の actor を作れない: %v", err)
 	}
 	if _, err := pool.Exec(ctx,
-		`INSERT INTO app_user (actor_id, email, system_role) VALUES ($1, $2, $3)`,
-		ownerID, "mcp-"+ownerID+"@example.com", auth.SystemRoleOperator); err != nil {
+		`INSERT INTO app_user (actor_id, email, system_role) VALUES ($1, $2, NULLIF($3, ''))`,
+		ownerID, "mcp-"+ownerID+"@example.com", auth.SystemRoleNone); err != nil {
 		t.Fatalf("所有者の app_user を作れない: %v", err)
 	}
 
@@ -120,7 +120,7 @@ func TestMCPIntegration(t *testing.T) {
 			t.Fatalf("プロジェクト %s を作れない: %v", p.key, err)
 		}
 	}
-	// **project_member として参加させる**（project_admin にしない）。
+	// **project_member として参加させる**（project_owner にしない）。
 	// 委譲が効いていることを、管理者ではないロールで確かめるため。
 	if _, err := pool.Exec(ctx,
 		`INSERT INTO project_member (project_id, actor_id, role_key) VALUES ($1, $2, 'project_member')`,
@@ -208,10 +208,30 @@ func TestMCPIntegration(t *testing.T) {
 	// 持ち ticket.edit を持たないので、ここが 9.5.2 の負の側になる。
 	agentToken := auth.AgentTokenPrefix + "agent-" + suffix
 	issue("agent", agentToken, projectID, []string{
-		"agent.run", "comment.create", "doc.view", "project.view",
+		"activity.view", "agent.run", "analytics.view", "comment.create", "doc.view",
+		"plan.view", "project.view",
 		"ticket.assign", "ticket.create", "ticket.reference.edit",
 		"ticket.self_edit", "ticket.transition", "ticket.view",
 	})
+
+	// withManager は所有者に project_manager を一時的に重ねる（1人複数ロール。DbDesign.md 6.36）。
+	// **実行モード・readiness・スコープ境界は ticket.execution.edit が要り**、所有者の
+	// project_member は持たない。重ねたロールの権限が和集合で効くことの確認も兼ねる。
+	withManager := func(t *testing.T) {
+		t.Helper()
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO project_member (project_id, actor_id, role_key) VALUES ($1, $2, 'project_manager')`,
+			projectID, ownerID); err != nil {
+			t.Fatalf("所有者に PM を重ねられない: %v", err)
+		}
+		t.Cleanup(func() {
+			if _, err := pool.Exec(context.Background(),
+				`DELETE FROM project_member WHERE project_id = $1 AND actor_id = $2 AND role_key = 'project_manager'`,
+				projectID, ownerID); err != nil {
+				t.Errorf("重ねた PM を外せなかった: %v", err)
+			}
+		})
+	}
 
 	narrowToken := auth.AgentTokenPrefix + "narrow-" + suffix
 	issue("narrow", narrowToken, projectID, []string{"agent.run", "project.view", "ticket.view"})
@@ -321,6 +341,26 @@ func TestMCPIntegration(t *testing.T) {
 	const initializeBody = `{"jsonrpc":"2.0","id":1,"method":"initialize",` +
 		`"params":{"protocolVersion":"2025-06-18","capabilities":{},` +
 		`"clientInfo":{"name":"integration","version":"0"}}}`
+
+	// **閲覧者のエージェントは MCP に接続できない**（0074。DbDesign.md 6.36）。閲覧者は agent.run を
+	// 持たず、入口（/mcp/{key}）が agent.run で守られている。所属はしているので 404 ではなく 403。
+	t.Run("閲覧者のエージェントは MCP に接続できない", func(t *testing.T) {
+		if _, err := pool.Exec(ctx,
+			`UPDATE project_member SET role_key = 'project_viewer' WHERE project_id = $1 AND actor_id = $2`,
+			projectID, ownerID); err != nil {
+			t.Fatalf("所有者を閲覧者にできない: %v", err)
+		}
+		t.Cleanup(func() {
+			if _, err := pool.Exec(context.Background(),
+				`UPDATE project_member SET role_key = 'project_member' WHERE project_id = $1 AND actor_id = $2`,
+				projectID, ownerID); err != nil {
+				t.Errorf("所有者のロールを戻せなかった: %v", err)
+			}
+		})
+		if w := call(fullToken, projectKey, initializeBody); w.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want 403（body=%s）", w.Code, w.Body.String())
+		}
+	})
 
 	t.Run("トークンが無ければ 401", func(t *testing.T) {
 		w := call("", projectKey, initializeBody)
@@ -476,8 +516,8 @@ func TestMCPIntegration(t *testing.T) {
 			t.Fatalf("pb_get_project が失敗した: %s", text)
 		}
 		var got struct {
-			Key    string `json:"key"`
-			MyRole string `json:"my_role"`
+			Key     string   `json:"key"`
+			MyRoles []string `json:"my_roles"`
 		}
 		if err := json.Unmarshal([]byte(text), &got); err != nil {
 			t.Fatalf("応答を読めない: %v（%s）", err, text)
@@ -485,8 +525,8 @@ func TestMCPIntegration(t *testing.T) {
 		if got.Key != projectKey {
 			t.Errorf("key = %q, want %q", got.Key, projectKey)
 		}
-		if got.MyRole != "project_member" {
-			t.Errorf("my_role = %q, want project_member（所有者のロールが出る）", got.MyRole)
+		if len(got.MyRoles) != 1 || got.MyRoles[0] != "project_member" {
+			t.Errorf("my_roles = %v, want [project_member]（所有者のロールが出る）", got.MyRoles)
 		}
 	})
 
@@ -615,6 +655,102 @@ func TestMCPIntegration(t *testing.T) {
 		// 効いていることと、トークンごと死んでいないことの両方を見る）。
 		if _, isErr := tool(t, narrowToken, "pb_get_project", ""); isErr {
 			t.Error("project.view はスコープに含めたのに読めない")
+		}
+	})
+
+	// **データの種類ごとの閲覧は MCP にもそのまま効く**（Design.md 6.4.6・8.1）。ツールは REST を
+	// 内部で叩くので、種類の権限を欠くトークンでは、その種類を読むツールが 403 になる。
+	t.Run("種類の権限を欠くトークンでは、その種類を読むツールが 403", func(t *testing.T) {
+		for _, c := range []struct{ tool, args, kind string }{
+			{"pb_get_planning_data", "", "plan.view"},
+			{"pb_get_agent_usage", "", "analytics.view"},
+			{"pb_list_activity", "", "activity.view"},
+		} {
+			text, isErr := tool(t, narrowToken, c.tool, c.args)
+			if !isErr || !strings.Contains(text, "403") {
+				t.Errorf("%s（%s を持たない）が拒まれない: %s", c.tool, c.kind, text)
+			}
+			// 通る側：既定スコープ（3つを含む）のトークンでは同じツールが通る
+			if text, isErr := tool(t, agentToken, c.tool, c.args); isErr {
+				t.Errorf("既定スコープの %s が通らない: %s", c.tool, text)
+			}
+		}
+		// チケットそのものは ticket.view で読める（種類で絞っても、チケットまで死なない）
+		if text, isErr := tool(t, narrowToken, "pb_list_tasks", ""); isErr {
+			t.Errorf("ticket.view を持つのに pb_list_tasks が通らない: %s", text)
+		}
+	})
+
+	// **ロール × 情報の種類の表はエージェントにもそのまま効く**（Design.md 6.4.7）。所有者の
+	// ロール（project_member）から文書の閲覧を外すと、既定スコープのトークンでも文書が読めない。
+	t.Run("表で所有者のロールから外した閲覧は、エージェントの MCP でも拒否される", func(t *testing.T) {
+		if _, isErr := tool(t, agentToken, "pb_get_doc", `{"path":"rules"}`); isErr {
+			t.Fatal("通る側：表を変える前に文書が読めない")
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO project_role_override (project_id, role_key, permission_key, effect)
+			VALUES ($1, 'project_member', 'doc.view', 'deny')`, projectID); err != nil {
+			t.Fatalf("差分を置けない: %v", err)
+		}
+		t.Cleanup(func() {
+			if _, err := pool.Exec(context.Background(),
+				`DELETE FROM project_role_override WHERE project_id = $1`, projectID); err != nil {
+				t.Errorf("差分の後始末に失敗した: %v", err)
+			}
+		})
+		text, isErr := tool(t, agentToken, "pb_get_doc", `{"path":"rules"}`)
+		if !isErr || !strings.Contains(text, "403") {
+			t.Errorf("表で外したのに文書が読めた: %s", text)
+		}
+		if _, err := pool.Exec(ctx, `DELETE FROM project_role_override WHERE project_id = $1`, projectID); err != nil {
+			t.Fatal(err)
+		}
+		if _, isErr := tool(t, agentToken, "pb_get_doc", `{"path":"rules"}`); isErr {
+			t.Error("差分を消した後も文書が読めない（すぐ効いていない）")
+		}
+	})
+
+	// **区分で隠された憲章は、そのロールの人のエージェントのパックに入らない**（Design.md 6.4.8）。
+	// 所有者は project_member なので限定の文書を見られない。PM を重ねると見える。
+	t.Run("区分で隠された憲章は、所有者が見られなければエージェントのパックにも目次にも入らない", func(t *testing.T) {
+		secretID, innerID := ulidgen.New(), ulidgen.New()
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO document (id, project_id, slug, title, body_md, sort_order, pack_mode, classification)
+			VALUES ($1, $3, 'secret-knowhow', '限定の指示書', '限定の本文マーカー', 60, 'full', 'restricted'),
+			       ($2, $3, 'inner-knowhow',  '内部の指示書', '内部の本文マーカー', 70, 'full', 'internal')`,
+			secretID, innerID, projectID); err != nil {
+			t.Fatalf("区分つきの文書を作れない: %v", err)
+		}
+		t.Cleanup(func() {
+			if _, err := pool.Exec(context.Background(),
+				`DELETE FROM document WHERE id = ANY($1)`, []string{secretID, innerID}); err != nil {
+				t.Errorf("文書の後始末に失敗した: %v", err)
+			}
+		})
+
+		pack, isErr := tool(t, fullToken, "pb_get_context", `{"seq":1}`)
+		if isErr {
+			t.Fatalf("pb_get_context が失敗した: %s", pack)
+		}
+		if strings.Contains(pack, "限定の本文マーカー") || strings.Contains(pack, "secret-knowhow") {
+			t.Errorf("所有者が見られない限定の憲章がパックに入った")
+		}
+		// 通る側：所有者が見られる内部の憲章は載る（絞りすぎていない）
+		if !strings.Contains(pack, "内部の本文マーカー") {
+			t.Errorf("所有者が見られる内部の憲章がパックに無い")
+		}
+		docs, isErr := tool(t, fullToken, "pb_list_docs", "")
+		if isErr || strings.Contains(docs, "secret-knowhow") || !strings.Contains(docs, "inner-knowhow") {
+			t.Errorf("pb_list_docs の目次が区分に従っていない: %s", docs)
+		}
+		if text, isErr := tool(t, fullToken, "pb_get_doc", `{"path":"secret-knowhow"}`); !isErr || !strings.Contains(text, "404") {
+			t.Errorf("限定の文書が pb_get_doc で読めた: %s", text)
+		}
+
+		// 所有者に PM を重ねると見える（ロールの権限で決まる）
+		withManager(t)
+		pack, isErr = tool(t, fullToken, "pb_get_context", `{"seq":1}`)
+		if isErr || !strings.Contains(pack, "限定の本文マーカー") {
+			t.Errorf("PM を重ねたのに限定の憲章がパックに無い（isErr=%v）", isErr)
 		}
 	})
 
@@ -785,7 +921,7 @@ func TestMCPIntegration(t *testing.T) {
 	})
 
 	t.Run("既発行トークンのticket.assignでも通常エージェントは担当指定で迂回できない", func(t *testing.T) {
-		if _, err := pool.Exec(ctx, `UPDATE project_member SET role_key='project_admin' WHERE project_id=$1 AND actor_id=$2`, projectID, ownerID); err != nil {
+		if _, err := pool.Exec(ctx, `UPDATE project_member SET role_key='project_owner' WHERE project_id=$1 AND actor_id=$2`, projectID, ownerID); err != nil {
 			t.Fatal(err)
 		}
 		defer func() {
@@ -921,11 +1057,11 @@ func TestMCPIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("doc.edit を持たない所有者では pb_put_doc が 403", func(t *testing.T) {
-		// **所有者は project_member であり、doc.edit は project_admin だけが持つ**
-		// （0017。DbDesign.md 8.1.4）。fullToken はスコープを絞っていないので、
-		// **ここで効いているのは所有者のロールのほう**である（6.4.1 の積の左辺）。
-		text, isErr := tool(t, fullToken, "pb_put_doc",
+	t.Run("doc.edit をスコープに持たないトークンでは pb_put_doc が 403", func(t *testing.T) {
+		// **所有者（project_member）は 0074 から doc.edit を持つ**（DbDesign.md 6.36）。
+		// それでもトークンのスコープ（agentToken は既定の許可リストで doc.edit を含まない）との
+		// 積で消える（6.4.1 の右辺）。
+		text, isErr := tool(t, agentToken, "pb_put_doc",
 			`{"path":"handbook","body_md":"# 書き換え\n\n通らないはず"}`)
 		if !isErr {
 			t.Fatalf("403 になるはずが成功した: %s", text)
@@ -946,7 +1082,7 @@ func TestMCPIntegration(t *testing.T) {
 		// **委譲を実データで測る**（Design.md 6.5）。所有者のロールを上げると、
 		// トークンを再発行しなくてもエージェントの実効権限が変わる。
 		if _, err := pool.Exec(ctx,
-			`UPDATE project_member SET role_key = 'project_admin'
+			`UPDATE project_member SET role_key = 'project_owner'
 			 WHERE project_id = $1 AND actor_id = $2`, projectID, ownerID); err != nil {
 			t.Fatalf("所有者のロールを上げられない: %v", err)
 		}
@@ -1245,9 +1381,9 @@ func TestMCPIntegration(t *testing.T) {
 		}
 	})
 
-	// この2検証だけ所有者を project_admin にする。実行者の変更には
+	// この2検証だけ所有者を project_owner にする。実行者の変更には
 	// ticket.edit と ticket.assign が必要で、project_member は後者を持たない。
-	if _, err := pool.Exec(ctx, `UPDATE project_member SET role_key = 'project_admin'
+	if _, err := pool.Exec(ctx, `UPDATE project_member SET role_key = 'project_owner'
 		WHERE project_id = $1 AND actor_id = $2`, projectID, ownerID); err != nil {
 		t.Fatalf("検証用のロールを変更できない: %v", err)
 	}
@@ -1273,6 +1409,57 @@ func TestMCPIntegration(t *testing.T) {
 		r.ServeHTTP(w, req)
 		return w
 	}
+
+	// **エージェントのトークンは REST でも agent.run を要る**（Design.md 6.5）。MCP の入口だけで
+	// 見ていると、閲覧者（agent.run を持たない）の所有者のトークンで REST を直接叩けば読めてしまう。
+	t.Run("agent.run の無いエージェントのトークンは REST にも届かない", func(t *testing.T) {
+		var role string
+		if err := pool.QueryRow(ctx, `SELECT role_key FROM project_member WHERE project_id = $1 AND actor_id = $2`,
+			projectID, ownerID).Scan(&role); err != nil {
+			t.Fatal(err)
+		}
+		path := "/projects/" + projectKey + "/tickets"
+		// 通る側：いまの所有者のロールでは読める
+		if w := restJSON(http.MethodGet, path, agentToken, "", ""); w.Code != http.StatusOK {
+			t.Fatalf("前提：エージェントが REST で読めない status = %d（%s）", w.Code, w.Body.String())
+		}
+		if _, err := pool.Exec(ctx, `UPDATE project_member SET role_key = 'project_viewer' WHERE project_id = $1 AND actor_id = $2`,
+			projectID, ownerID); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			bg := context.Background()
+			if _, err := pool.Exec(bg, `UPDATE project_member SET role_key = $3 WHERE project_id = $1 AND actor_id = $2`,
+				projectID, ownerID, role); err != nil {
+				t.Errorf("所有者のロールを戻せなかった: %v", err)
+			}
+			if _, err := pool.Exec(bg, `DELETE FROM project_role_override WHERE project_id = $1`, projectID); err != nil {
+				t.Errorf("差分の後始末に失敗した: %v", err)
+			}
+		})
+		for _, c := range []struct{ method, path string }{
+			{http.MethodGet, path},
+			{http.MethodGet, path + "/1"},
+			{http.MethodGet, "/projects/" + projectKey + "/docs"},
+			{http.MethodGet, "/projects/" + projectKey},
+		} {
+			if w := restJSON(c.method, c.path, agentToken, "", ""); w.Code != http.StatusForbidden {
+				t.Errorf("閲覧者のエージェントが REST %s %s に届いた status = %d, want 403", c.method, c.path, w.Code)
+			}
+		}
+		// 人のトークンには掛けない：閲覧者本人は REST で読める
+		if w := restJSON(http.MethodGet, path, humanToken, "", ""); w.Code != http.StatusOK {
+			t.Errorf("閲覧者本人のトークンが読めない status = %d（%s）", w.Code, w.Body.String())
+		}
+		// 表で閲覧者に「エージェントを使う」を許すと、すぐ届く（Design.md 6.4.7）
+		if _, err := pool.Exec(ctx, `INSERT INTO project_role_override (project_id, role_key, permission_key, effect)
+			VALUES ($1, 'project_viewer', 'agent.run', 'grant')`, projectID); err != nil {
+			t.Fatal(err)
+		}
+		if w := restJSON(http.MethodGet, path, agentToken, "", ""); w.Code != http.StatusOK {
+			t.Errorf("表で許したのに届かない status = %d（%s）", w.Code, w.Body.String())
+		}
+	})
 
 	t.Run("人は PATCH で実行者を消せる", func(t *testing.T) {
 		// 直前の遷移で seq 1 に実行者が立っている。**版を実物から取る**
@@ -1354,6 +1541,7 @@ func TestMCPIntegration(t *testing.T) {
 	// 落ちるか」が測れる。
 
 	t.Run("pb_get_context が境界・憲章・依存を1枚にまとめる", func(t *testing.T) {
+		withManager(t)
 		// **版を実物から取る**（先行する検証が1つ増えるたびに腐るため）。
 		get := restJSON(http.MethodGet, "/projects/"+projectKey+"/tickets/1", fullToken, "", "")
 		if get.Code != http.StatusOK {
@@ -1839,6 +2027,7 @@ func TestMCPIntegration(t *testing.T) {
 	// **人（ticket.edit）は従来どおり変えられる。** self_edit は部分集合で
 	// あって、画面の振る舞いを変えるものではない。
 	t.Run("スコープを絞らないトークンでは実行モードも変えられる", func(t *testing.T) {
+		withManager(t)
 		var cur struct {
 			Version int64 `json:"version"`
 		}

@@ -7,6 +7,7 @@ import (
 	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/apierr"
 	"github.com/boyaki-machine/project-backyard/server/internal/store/gen"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"net/http"
 )
 
@@ -61,6 +62,29 @@ func planningLinkProblem(ctx context.Context, q gen.Querier, r *http.Request, pr
 	return planningWriteProblem(ctx, q, r, projectID, ticketID, id)
 }
 
+// planningUnparentProblem は、エージェントが委任の範囲内のチケットの親を外すのを拒む（pb-384）。
+//
+// **親を外すと、そのチケットは委任の木から出る。** 承認された計画の範囲から黙って
+// 抜けることになるので、範囲を変える操作として人に残す。**委任の根だけは外してよい**
+// ——根の親を外しても木の中身は変わらない。
+func planningUnparentProblem(ctx context.Context, q gen.Querier, projectID, ticketID string, seq int32) *apierr.Error {
+	p := auth.PrincipalFromContext(ctx)
+	if p == nil || !p.IsAgent() {
+		return nil
+	}
+	d, err := q.GetPlanningDelegation(ctx, gen.GetPlanningDelegationParams{TicketID: ticketID, ProjectID: projectID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return apierr.New(apierr.InternalError).WithCause(err)
+	}
+	if d.RootSeq == seq {
+		return nil
+	}
+	return delegationForbidden(d.RootSeq, "委任の範囲内のチケットは、親を外せません")
+}
+
 func preparePlanningMove(ctx context.Context, q gen.Querier, r *http.Request, projectID string, seq int32, req *moveTicketRequest) *apierr.Error {
 	target, err := q.GetPlanningPosition(ctx, gen.GetPlanningPositionParams{ProjectID: projectID, Seq: seq})
 	if err != nil {
@@ -69,8 +93,22 @@ func preparePlanningMove(ctx context.Context, q gen.Querier, r *http.Request, pr
 	if e := planningWriteProblem(ctx, q, r, projectID, target.ID); e != nil {
 		return e
 	}
+	if req.unparent() {
+		if e := planningUnparentProblem(ctx, q, projectID, target.ID, seq); e != nil {
+			return e
+		}
+	}
+	// **基準は移動先の親・段で見る**（pb-384）。段や親を変えるとき、今の並びの中で
+	// 位置を決めても意味が無い。
+	parentID, staged := target.ParentID, target.Staged
+	if req.unparent() {
+		parentID = pgtype.Text{}
+	}
+	if req.Staged != nil {
+		staged = *req.Staged
+	}
 	if req.Position != "" {
-		siblings, e := q.ListPlanningSiblings(ctx, gen.ListPlanningSiblingsParams{ProjectID: projectID, ParentID: target.ParentID, Staged: target.Staged, ExceptID: target.ID})
+		siblings, e := q.ListPlanningSiblings(ctx, gen.ListPlanningSiblingsParams{ProjectID: projectID, ParentID: parentID, Staged: staged, ExceptID: target.ID})
 		if e != nil {
 			return apierr.New(apierr.InternalError).WithCause(e)
 		}
@@ -97,8 +135,8 @@ func preparePlanningMove(ctx context.Context, q gen.Querier, r *http.Request, pr
 		if e != nil {
 			return apierr.New(apierr.InternalError).WithCause(e)
 		}
-		if row.ParentID != target.ParentID || row.Staged != target.Staged {
-			return apierr.New(apierr.ValidationFailed).WithMessage("同じ親と段の中で並べ替えてください")
+		if row.ParentID != parentID || row.Staged != staged {
+			return apierr.New(apierr.ValidationFailed).WithMessage("基準には、移動先と同じ親・段のチケットを指定してください")
 		}
 		if e := planningWriteProblem(ctx, q, r, projectID, row.ID); e != nil {
 			return e

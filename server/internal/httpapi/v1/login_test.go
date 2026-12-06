@@ -46,8 +46,8 @@ func TestLoginSuccess(t *testing.T) {
 
 	// permissions はシステムロール由来の実効権限（ApiDesign.md 4.1）。
 	perms, _ := view["permissions"].([]any)
-	if len(perms) != 3 {
-		t.Errorf("permissions = %v, want 3件", view["permissions"])
+	if want := len(newFake(t).permissions[auth.SystemRoleAdministrator]); len(perms) != want {
+		t.Errorf("permissions = %v, want %d件", view["permissions"], want)
 	}
 
 	// projects は所属が無くても null ではなく空配列で返る。
@@ -148,6 +148,37 @@ func TestLoginCookieSecure(t *testing.T) {
 		if c := cookieOf(rec, name); c == nil || !c.Secure {
 			t.Errorf("%s に Secure が付かない", name)
 		}
+	}
+}
+
+// PB 自身が TLS を終端している要求では、cookie_secure が偽でも Secure が付く（Design.md 6.6.1）。
+// httptest.NewRequest は https:// の URL を渡すと r.TLS を埋める。
+func TestLoginCookieSecureOnTLS(t *testing.T) {
+	for _, tc := range []struct {
+		name, url  string
+		wantSecure bool
+	}{
+		{"TLS 終端", "https://pb.example.com/api/v1/auth/login", true},
+		{"平文（プロキシの背後を含む）", "http://pb.example.com/api/v1/auth/login", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := newFake(t)
+			r := routerWithDeps(Deps{Queries: q, Settings: config.LiveWith()})
+			rec := call(r, http.MethodPost, tc.url,
+				`{"email":"tanaka@example.com","password":"`+testPassword+`"}`)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d（body=%s）", rec.Code, rec.Body.String())
+			}
+			for _, name := range []string{auth.SessionCookieName, auth.CSRFCookieName} {
+				c := cookieOf(rec, name)
+				if c == nil {
+					t.Fatalf("%s が無い", name)
+				}
+				if c.Secure != tc.wantSecure {
+					t.Errorf("%s の Secure = %v, want %v", name, c.Secure, tc.wantSecure)
+				}
+			}
+		})
 	}
 }
 

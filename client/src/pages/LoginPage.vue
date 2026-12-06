@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -16,6 +17,7 @@ import {
 import type { PasskeyOptionsEnvelope } from '../lib/passkey'
 import { REDIRECT_QUERY, safeRedirect } from '../router/guards'
 import { useAuthStore } from '../stores/auth'
+import { useUiStore } from '../stores/ui'
 import { APP_VERSION } from '../version'
 
 /**
@@ -32,6 +34,9 @@ import { APP_VERSION } from '../version'
  *
  * **パスキーのボタンはパスワードの欄の下に置く**（5.1.2）。
  * パスキーは第2要素ではないので、5.1.1 のコード入力には出さない。
+ *
+ * **モバイル表示では逆にし、パスキーを先頭の主ボタンにする**（`GuiDesign.md` 2.7.5。端末の生体認証が
+ * そのまま使える）。メールとパスワードはその下に置く。
  */
 const route = useRoute()
 const router = useRouter()
@@ -45,8 +50,18 @@ const error = ref<ApiError | null>(null)
 
 const emailInput = useTemplateRef<HTMLInputElement>('emailInput')
 const codeInput = useTemplateRef<HTMLInputElement>('codeInput')
+const ui = useUiStore()
 
-onMounted(() => emailInput.value?.focus())
+/**
+ * パスキーを先頭の主ボタンにするか（2.7.5）。モバイル表示で、パスキーを押せるときだけ。
+ * 押せない（WebAuthn が無い・IP アドレスで開いた）ときは PC と同じ並びに戻す——押せない主ボタンを先頭に置かない。
+ * **このとき、メールアドレスの欄にフォーカスを置かない**（スマホでは鍵盤が開き、主ボタンを覆う）。
+ */
+const passkeyFirst = computed(() => ui.mobile && showPasskey && !passkeyBlocked)
+
+onMounted(() => {
+  if (!passkeyFirst.value) emailInput.value?.focus()
+})
 
 /**
  * 第2要素の挑戦（5.1.1）。
@@ -184,6 +199,9 @@ async function submit() {
       // **第2要素が要る**（`ApiDesign.md` 3.1）。まだログインしていないので
       // 遷移せず、同じカードをコード入力へ差し替える。
       challenge.value = next
+      // **送信中を先に下ろす。** 確認コードの欄は送信中は無効で、無効な要素への
+      // focus() は何もしない（finally を待つと、フォーカスがどこにも来ない）
+      submitting.value = false
       await nextTick()
       codeInput.value?.focus()
       return
@@ -198,7 +216,7 @@ async function submit() {
 </script>
 
 <template>
-  <div class="login">
+  <div class="login" :class="{ mobile: ui.mobile }">
     <!-- ── 第2要素の入力（5.1.1）──────────────────────────
          **同じカードを差し替える。** ルートを増やさない -->
     <form v-if="challenge" class="card" @submit.prevent="submitCode">
@@ -215,7 +233,7 @@ async function submit() {
           name="code"
           :inputmode="useRecovery ? 'text' : 'numeric'"
           :autocomplete="useRecovery ? 'off' : 'one-time-code'"
-          :maxlength="useRecovery ? 16 : 8"
+          v-max-chars="useRecovery ? 16 : 8"
           :aria-invalid="codeDetail !== undefined"
           :disabled="submitting"
         />
@@ -247,10 +265,25 @@ async function submit() {
       <button type="button" class="link" @click="backToPassword"> {{ $ui('← メールアドレスから入力') }} </button>
     </form>
 
-    <form v-else class="card" @submit.prevent="submit">
+    <form v-else class="card" :class="{ 'passkey-first': passkeyFirst }" @submit.prevent="submit">
       <h1 class="brand">Project Backyard</h1>
 
       <p v-if="generalError" class="alert" role="alert">{{ generalError }}</p>
+
+      <!-- モバイル表示ではパスキーが主ボタン（2.7.5）。読み上げとフォーカスの順も見た目と同じにするため、
+           CSS の order ではなく置き場で並べ替える -->
+      <template v-if="passkeyFirst">
+        <button
+          type="button"
+          class="passkey primary"
+          data-testid="passkey-login"
+          :disabled="submitting"
+          @click="loginWithPasskey"
+        >
+          {{ passkeyBusy ? $ui("確認中…") : $ui("🔑 パスキーでログイン") }}
+        </button>
+        <div class="or" aria-hidden="true">{{ $ui('または') }}</div>
+      </template>
 
       <label class="field">
         <span class="label">{{ $ui('メールアドレス') }}</span>
@@ -290,17 +323,18 @@ async function submit() {
         <span v-if="passwordDetail" class="detail">{{ passwordDetail.message }}</span>
       </label>
 
-      <button type="submit" class="submit" :disabled="submitting">
+      <button type="submit" class="submit" :class="{ secondary: passkeyFirst }" :disabled="submitting">
         {{ submitting && !passkeyBusy ? $ui("ログイン中…") : $ui("ログイン") }}
       </button>
 
       <!-- ── パスキー（5.1.2）────────────────────────
            **パスワードの欄より上に置かない。** WebAuthn の無いブラウザでは出さない -->
-      <template v-if="showPasskey">
+      <template v-if="showPasskey && !passkeyFirst">
         <div class="or" aria-hidden="true">{{ $ui('または') }}</div>
         <button
           type="button"
           class="passkey"
+          data-testid="passkey-login"
           :disabled="submitting || passkeyBlocked"
           @click="loginWithPasskey"
         >
@@ -484,5 +518,74 @@ input[aria-invalid='true'] {
 .version {
   font-size: 13px;
   color: var(--pb-text-muted);
+}
+
+/* ── モバイル表示（`GuiDesign.md` 2.7.4・2.7.5）────────────────
+   パスキーが主ボタン（基調色）、パスワードの送信は一段控えめにする。
+   押せる大きさは 44px、入力欄は 16px（iOS は 16px 未満の欄に触れると画面を拡大する） */
+.passkey-first input {
+  height: 44px;
+  font-size: 16px;
+}
+
+.passkey-first .reveal {
+  width: 44px;
+  height: 44px;
+}
+
+.passkey-first .password input {
+  padding-right: 44px;
+}
+
+.passkey-first .submit,
+.passkey-first .passkey {
+  height: 44px;
+  font-size: 15px;
+  /* ボタンは flex で描かれ、text-align が効かない（iPhone の撮影で文字が左に寄っていた）。中央にそろえる */
+  justify-content: center;
+  align-items: center;
+}
+
+.passkey.primary {
+  border-color: var(--pb-accent);
+  background: var(--pb-accent);
+  color: var(--pb-on-accent);
+}
+
+.passkey.primary:hover:not(:disabled) {
+  border-color: var(--pb-accent-hover);
+  background: var(--pb-accent-hover);
+}
+
+.submit.secondary {
+  border-color: var(--pb-border);
+  background: var(--pb-surface);
+  color: var(--pb-text);
+}
+
+.submit.secondary:hover:not(:disabled) {
+  border-color: var(--pb-border);
+  background: var(--pb-bg);
+}
+
+.passkey-first {
+  border-radius: 14px;
+}
+
+/* スマホの横持ちはカードが画面より高い。中央寄せのまま溢れると上端が切れて戻れない
+   （iPhone 横で題名が画面の外へ出た）。上から並べてスクロールさせ、余るときだけ余白で中央に置く */
+.login.mobile {
+  justify-content: flex-start;
+  overflow-y: auto;
+  padding: max(var(--pb-space-4), env(safe-area-inset-top)) var(--pb-space-4)
+    max(var(--pb-space-4), env(safe-area-inset-bottom));
+}
+
+.login.mobile > :first-child {
+  margin-top: auto;
+}
+
+.login.mobile > :last-child {
+  margin-bottom: auto;
 }
 </style>

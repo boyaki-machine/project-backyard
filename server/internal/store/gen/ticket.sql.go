@@ -133,23 +133,24 @@ func (q *Queries) CreateTicket(ctx context.Context, arg CreateTicketParams) erro
 	return err
 }
 
-const deleteTicket = `-- name: DeleteTicket :execrows
-DELETE FROM ticket WHERE project_id = $1 AND seq = $2
+const deleteTickets = `-- name: DeleteTickets :execrows
+DELETE FROM ticket WHERE project_id = $1 AND id = ANY($2::pg_catalog.bpchar[])
 `
 
-type DeleteTicketParams struct {
+type DeleteTicketsParams struct {
 	ProjectID string
-	Seq       int32
+	Ids       []string
 }
 
-// DeleteTicket は 9.5.3 の物理削除。
+// DeleteTickets は 9.5.3 の物理削除。**部分木ごと消す**（ListTicketSubtreeIDs の id）。
 //
-// **子は消えない**（ticket.parent_id が ON DELETE SET NULL）。親を失って
-// トップレベルへ上がる。コメント・DoD・リンク・タグ付けは CASCADE で消える。
+// ticket.parent_id は ON DELETE SET NULL のままで、子孫を消すのはこの文である。
+// 1文で消すので、親が先に消えて子が一瞬トップレベルへ上がる状態は外から見えない。
+// コメント・DoD・リンク・タグ付けは CASCADE で消える。
 // **activity は残る**——entity_id は多相参照で FK を持てず、9.13.2 が
 // 「削除されたチケットの行」を表示する前提で組まれている（9.5.3）。
-func (q *Queries) DeleteTicket(ctx context.Context, arg DeleteTicketParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteTicket, arg.ProjectID, arg.Seq)
+func (q *Queries) DeleteTickets(ctx context.Context, arg DeleteTicketsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTickets, arg.ProjectID, arg.Ids)
 	if err != nil {
 		return 0, err
 	}
@@ -646,6 +647,28 @@ func (q *Queries) IsTicketDescendant(ctx context.Context, arg IsTicketDescendant
 	return is_descendant, err
 }
 
+const isTicketOnStage = `-- name: IsTicketOnStage :one
+WITH RECURSIVE up AS (
+  SELECT t.id, t.parent_id, t.type, t.staged_at, 0 AS depth
+    FROM ticket t
+   WHERE t.id = $1 AND t.type <> 'epic'
+  UNION ALL
+  SELECT p.id, p.parent_id, p.type, p.staged_at, up.depth + 1
+    FROM ticket p JOIN up ON p.id = up.parent_id
+   WHERE p.type <> 'epic' AND up.depth < 32
+)
+SELECT EXISTS (SELECT 1 FROM up WHERE staged_at IS NOT NULL)::boolean AS on_stage
+`
+
+// IsTicketOnStage は詳細（9.5.1）の on_stage を求める。**ListTickets の staged_tree と
+// 同じ定義**——エピックを通らずに辿れる祖先（自分を含む）が staged_at を持つか。
+func (q *Queries) IsTicketOnStage(ctx context.Context, ticketID string) (bool, error) {
+	row := q.db.QueryRow(ctx, isTicketOnStage, ticketID)
+	var on_stage bool
+	err := row.Scan(&on_stage)
+	return on_stage, err
+}
+
 const listTagsForTickets = `-- name: ListTagsForTickets :many
 SELECT tt.ticket_id, tg.id, tg.name
   FROM ticket_tag tt
@@ -768,6 +791,42 @@ func (q *Queries) ListTicketIDsInSortOrder(ctx context.Context, projectID string
 	return items, nil
 }
 
+const listTicketSubtreeIDs = `-- name: ListTicketSubtreeIDs :many
+WITH RECURSIVE subtree AS (
+  SELECT root.id FROM ticket root WHERE root.id = $1
+  UNION
+  SELECT c.id FROM ticket c JOIN subtree s ON c.parent_id = s.id
+)
+SELECT id FROM subtree ORDER BY id
+`
+
+// ListTicketSubtreeIDs は 9.5.3 で消える範囲（そのチケットと全子孫）の id を返す。
+//
+// **削除の前に引く。** activity は消えたチケットごとに1行書くので、消える行の
+// id が要る。並びは id 順（根を先頭に置くのは呼ぶ側。sqlc が CTE の ORDER BY に
+// 式を書くと解釈できない）。
+// UNION ALL ではなく UNION を使うのは ListTickets の subtree と同じ理由で、
+// 万一の循環でも止まるようにするためである（循環の検出はアプリ層。DbDesign.md 6.6）。
+func (q *Queries) ListTicketSubtreeIDs(ctx context.Context, rootID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listTicketSubtreeIDs, rootID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTicketTitlesByProject = `-- name: ListTicketTitlesByProject :many
 
 SELECT id, seq, title FROM ticket WHERE project_id = $1 ORDER BY seq
@@ -872,6 +931,9 @@ filtered AS (
     EXISTS (SELECT 1 FROM ticket ch WHERE ch.parent_id = t.id) AS has_children,
     t.sort_key,
     t.staged_at,
+    -- オンステージ段に出るか（9.2.2 の on_stage）。**staged_tree と同じ定義**で、
+    -- 親がフィルタ・上限で欠けても、画面が段を取り違えないようにする（pb-369）
+    (t.id IN (SELECT id FROM staged_tree))::boolean AS on_stage,
     t.sprint_id,
     sp.name AS sprint_name,
     t.estimate_point,
@@ -1050,11 +1112,11 @@ backlog_matches AS (
    WHERE p.project_id = $5::pg_catalog.bpchar
 ),
 search_filtered AS (
-  SELECT f.id, f.seq, f.type, f.title, f.status_key, f.status_name, f.status_category, f.status_sort_order, f.priority, f.assignee_id, f.assignee_kind, f.assignee_name, f.reporter_id, f.reporter_kind, f.reporter_name, f.working_agent_id, f.working_agent_kind, f.working_agent_name, f.parent_seq, f.has_children, f.sort_key, f.staged_at, f.sprint_id, f.sprint_name, f.estimate_point, f.estimate_hours, f.actual_hours, f.actual_point, f.actual_point_version, f.start_at, f.due_at, f.all_day, f.no_overlap, f.start_pinned, f.due_pinned, f.closed_at, f.version, f.created_at, f.updated_at, f.timeline_epic_seq FROM filtered f
+  SELECT f.id, f.seq, f.type, f.title, f.status_key, f.status_name, f.status_category, f.status_sort_order, f.priority, f.assignee_id, f.assignee_kind, f.assignee_name, f.reporter_id, f.reporter_kind, f.reporter_name, f.working_agent_id, f.working_agent_kind, f.working_agent_name, f.parent_seq, f.has_children, f.sort_key, f.staged_at, f.on_stage, f.sprint_id, f.sprint_name, f.estimate_point, f.estimate_hours, f.actual_hours, f.actual_point, f.actual_point_version, f.start_at, f.due_at, f.all_day, f.no_overlap, f.start_pinned, f.due_pinned, f.closed_at, f.version, f.created_at, f.updated_at, f.timeline_epic_seq FROM filtered f
    WHERE NOT $29::boolean OR f.id IN (SELECT id FROM backlog_matches)
 )
 SELECT
-  f.id, f.seq, f.type, f.title, f.status_key, f.status_name, f.status_category, f.status_sort_order, f.priority, f.assignee_id, f.assignee_kind, f.assignee_name, f.reporter_id, f.reporter_kind, f.reporter_name, f.working_agent_id, f.working_agent_kind, f.working_agent_name, f.parent_seq, f.has_children, f.sort_key, f.staged_at, f.sprint_id, f.sprint_name, f.estimate_point, f.estimate_hours, f.actual_hours, f.actual_point, f.actual_point_version, f.start_at, f.due_at, f.all_day, f.no_overlap, f.start_pinned, f.due_pinned, f.closed_at, f.version, f.created_at, f.updated_at, f.timeline_epic_seq,
+  f.id, f.seq, f.type, f.title, f.status_key, f.status_name, f.status_category, f.status_sort_order, f.priority, f.assignee_id, f.assignee_kind, f.assignee_name, f.reporter_id, f.reporter_kind, f.reporter_name, f.working_agent_id, f.working_agent_kind, f.working_agent_name, f.parent_seq, f.has_children, f.sort_key, f.staged_at, f.on_stage, f.sprint_id, f.sprint_name, f.estimate_point, f.estimate_hours, f.actual_hours, f.actual_point, f.actual_point_version, f.start_at, f.due_at, f.all_day, f.no_overlap, f.start_pinned, f.due_pinned, f.closed_at, f.version, f.created_at, f.updated_at, f.timeline_epic_seq,
   count(*) OVER ()                        AS total,
   (max(f.updated_at) OVER ())::timestamptz AS last_updated_at
 FROM search_filtered f
@@ -1157,6 +1219,7 @@ type ListTicketsRow struct {
 	HasChildren        bool
 	SortKey            pgtype.Text
 	StagedAt           *time.Time
+	OnStage            bool
 	SprintID           pgtype.Text
 	SprintName         pgtype.Text
 	EstimatePoint      pgtype.Float8
@@ -1321,6 +1384,7 @@ func (q *Queries) ListTickets(ctx context.Context, arg ListTicketsParams) ([]Lis
 			&i.HasChildren,
 			&i.SortKey,
 			&i.StagedAt,
+			&i.OnStage,
 			&i.SprintID,
 			&i.SprintName,
 			&i.EstimatePoint,
@@ -1671,6 +1735,31 @@ func (q *Queries) TicketSortKeyBefore(ctx context.Context, arg TicketSortKeyBefo
 	var column_1 string
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const unstageTicketUnderParent = `-- name: UnstageTicketUnderParent :execrows
+UPDATE ticket t SET staged_at = NULL
+  FROM ticket p
+ WHERE t.project_id = $1 AND t.id = $2
+   AND t.staged_at IS NOT NULL
+   AND p.id = t.parent_id AND p.type <> 'epic'
+`
+
+type UnstageTicketUnderParentParams struct {
+	ProjectID string
+	ID        string
+}
+
+// UnstageTicketUnderParent は、オンステージの行をオンステージの親の下へ移したときに
+// 段から降ろす（ApiDesign.md 9.5.2。pb-478）。**子は親と一緒に運ばれる**ので
+// staged_at を持たない。親がエピックなら表示上のトップレベルのまま段に残るので触らない。
+// **version は上げない**——同じ PATCH の UpdateTicket が既に1つ上げている。
+func (q *Queries) UnstageTicketUnderParent(ctx context.Context, arg UnstageTicketUnderParentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unstageTicketUnderParent, arg.ProjectID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateTicket = `-- name: UpdateTicket :execrows

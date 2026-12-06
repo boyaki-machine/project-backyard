@@ -137,6 +137,9 @@ filtered AS (
     EXISTS (SELECT 1 FROM ticket ch WHERE ch.parent_id = t.id) AS has_children,
     t.sort_key,
     t.staged_at,
+    -- オンステージ段に出るか（9.2.2 の on_stage）。**staged_tree と同じ定義**で、
+    -- 親がフィルタ・上限で欠けても、画面が段を取り違えないようにする（pb-369）
+    (t.id IN (SELECT id FROM staged_tree))::boolean AS on_stage,
     t.sprint_id,
     sp.name AS sprint_name,
     t.estimate_point,
@@ -434,6 +437,20 @@ LEFT JOIN ticket pt ON pt.id = t.parent_id
 LEFT JOIN sprint sp ON sp.id = t.sprint_id
 WHERE t.project_id = @project_id AND t.seq = @seq;
 
+-- IsTicketOnStage は詳細（9.5.1）の on_stage を求める。**ListTickets の staged_tree と
+-- 同じ定義**——エピックを通らずに辿れる祖先（自分を含む）が staged_at を持つか。
+-- name: IsTicketOnStage :one
+WITH RECURSIVE up AS (
+  SELECT t.id, t.parent_id, t.type, t.staged_at, 0 AS depth
+    FROM ticket t
+   WHERE t.id = @ticket_id AND t.type <> 'epic'
+  UNION ALL
+  SELECT p.id, p.parent_id, p.type, p.staged_at, up.depth + 1
+    FROM ticket p JOIN up ON p.id = up.parent_id
+   WHERE p.type <> 'epic' AND up.depth < 32
+)
+SELECT EXISTS (SELECT 1 FROM up WHERE staged_at IS NOT NULL)::boolean AS on_stage;
+
 -- GetTicketBrief は 9.5.1 の parent（親の要約）を引く。
 -- name: GetTicketBrief :one
 SELECT t.seq, t.title, t.type, t.status_key,
@@ -632,6 +649,17 @@ UPDATE ticket SET
  WHERE project_id = @project_id AND id = @id
 RETURNING seq, sort_key, staged_at, version;
 
+-- UnstageTicketUnderParent は、オンステージの行をオンステージの親の下へ移したときに
+-- 段から降ろす（ApiDesign.md 9.5.2。pb-478）。**子は親と一緒に運ばれる**ので
+-- staged_at を持たない。親がエピックなら表示上のトップレベルのまま段に残るので触らない。
+-- **version は上げない**——同じ PATCH の UpdateTicket が既に1つ上げている。
+-- name: UnstageTicketUnderParent :execrows
+UPDATE ticket t SET staged_at = NULL
+  FROM ticket p
+ WHERE t.project_id = @project_id AND t.id = @id
+   AND t.staged_at IS NOT NULL
+   AND p.id = t.parent_id AND p.type <> 'epic';
+
 -- ── 開発用デモデータ（pb dev seed。DbDesign.md 7.6.4）──────────
 
 -- ListTicketTitlesByProject は投入の冪等判定と親の解決に使う。
@@ -749,14 +777,30 @@ SELECT (count(t.id) > 0)::boolean AS is_descendant
 -- name: DetachTicketTags :exec
 DELETE FROM ticket_tag WHERE ticket_id = @ticket_id;
 
--- DeleteTicket は 9.5.3 の物理削除。
+-- ListTicketSubtreeIDs は 9.5.3 で消える範囲（そのチケットと全子孫）の id を返す。
 --
--- **子は消えない**（ticket.parent_id が ON DELETE SET NULL）。親を失って
--- トップレベルへ上がる。コメント・DoD・リンク・タグ付けは CASCADE で消える。
+-- **削除の前に引く。** activity は消えたチケットごとに1行書くので、消える行の
+-- id が要る。並びは id 順（根を先頭に置くのは呼ぶ側。sqlc が CTE の ORDER BY に
+-- 式を書くと解釈できない）。
+-- UNION ALL ではなく UNION を使うのは ListTickets の subtree と同じ理由で、
+-- 万一の循環でも止まるようにするためである（循環の検出はアプリ層。DbDesign.md 6.6）。
+-- name: ListTicketSubtreeIDs :many
+WITH RECURSIVE subtree AS (
+  SELECT root.id FROM ticket root WHERE root.id = @root_id
+  UNION
+  SELECT c.id FROM ticket c JOIN subtree s ON c.parent_id = s.id
+)
+SELECT id FROM subtree ORDER BY id;
+
+-- DeleteTickets は 9.5.3 の物理削除。**部分木ごと消す**（ListTicketSubtreeIDs の id）。
+--
+-- ticket.parent_id は ON DELETE SET NULL のままで、子孫を消すのはこの文である。
+-- 1文で消すので、親が先に消えて子が一瞬トップレベルへ上がる状態は外から見えない。
+-- コメント・DoD・リンク・タグ付けは CASCADE で消える。
 -- **activity は残る**——entity_id は多相参照で FK を持てず、9.13.2 が
 -- 「削除されたチケットの行」を表示する前提で組まれている（9.5.3）。
--- name: DeleteTicket :execrows
-DELETE FROM ticket WHERE project_id = @project_id AND seq = @seq;
+-- name: DeleteTickets :execrows
+DELETE FROM ticket WHERE project_id = @project_id AND id = ANY(@ids::pg_catalog.bpchar[]);
 
 -- SetTicketStatus は 9.6 の遷移。**closed_at を同じ文で決める。**
 --

@@ -41,6 +41,6 @@ func (h *handler) logout(w http.ResponseWriter, r *http.Request) {
 
 	// Bearer 認証でも Cookie の削除指示を返して差し支えない（送っていなければ
 	// 消すものが無いだけ）。経路で分岐させると、片方の削除漏れを生みやすい。
-	h.clearSessionCookies(w)
+	h.clearSessionCookies(w, r)
 	w.WriteHeader(http.StatusNoContent)
 }

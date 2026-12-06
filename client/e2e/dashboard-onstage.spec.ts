@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { login } from './fixtures/session'
 import type { ProjectStats } from '../src/api/dashboard'
+import { api } from './fixtures/api'
 
 async function showFilters(page: Page) {
   if (!await page.locator('.backlog-filter-scope select').isVisible()) {
@@ -17,25 +18,25 @@ test('real onstage cards and backlog agree across descendants, retirement, scope
   const headers = { 'X-PB-CSRF': csrf }
   const key = `os178-${Date.now().toString(36)}`
   const base = `/api/v1/projects/${key}`
-  const project = await page.request.post('/api/v1/projects', {
+  const project = await api(page).post('/api/v1/projects', {
     headers, data: { key, name: 'Onstage regression', workflow_template: 'with_review' },
   })
   expect(project.status(), await project.text()).toBe(201)
   try {
-    const stats = async () => (await (await page.request.get(base + '/stats')).json()) as ProjectStats
+    const stats = async () => (await (await api(page).get(base + '/stats')).json()) as ProjectStats
     expect((await stats()).onstage).toEqual({ by_category: { todo: 0, in_progress: 0, review: 0, done: 0 }, total: 0, unknown: 0 })
     const create = async (title: string, type = 'task', parent_seq?: number) => {
-      const r = await page.request.post(base + '/tickets', { headers, data: { title, type, parent_seq } })
+      const r = await api(page).post(base + '/tickets', { headers, data: { title, type, parent_seq } })
       expect(r.status(), await r.text()).toBe(201)
       return await r.json()
     }
     const stage = async (seq: number, staged = true) => {
-      const r = await page.request.post(`${base}/tickets/${seq}/move`, { headers, data: { staged, position: 'last' } })
+      const r = await api(page).post(`${base}/tickets/${seq}/move`, { headers, data: { staged, position: 'last' } })
       expect(r.status(), await r.text()).toBe(200)
     }
     const transition = async (seq: number, to: string) => {
-      const current = await page.request.get(`${base}/tickets/${seq}`)
-      const r = await page.request.post(`${base}/tickets/${seq}/transition`, {
+      const current = await api(page).get(`${base}/tickets/${seq}`)
+      const r = await api(page).post(`${base}/tickets/${seq}/transition`, {
         headers: { ...headers, 'If-Match': current.headers()['etag']! }, data: { to },
       })
       expect(r.status(), await r.text()).toBe(200)
@@ -45,10 +46,10 @@ test('real onstage cards and backlog agree across descendants, retirement, scope
     const shelf = await create('Retired root')
     await stage(root.seq)
     await stage(shelf.seq)
-    const started = await page.request.post(base + '/sprints/start', { headers, data: { name: 'Regression sprint' } })
+    const started = await api(page).post(base + '/sprints/start', { headers, data: { name: 'Regression sprint' } })
     expect(started.status(), await started.text()).toBe(201)
     const sprint = await started.json()
-    expect((await page.request.post(`${base}/sprints/${sprint.id}/finish`, { headers })).status()).toBe(200)
+    expect((await api(page).post(`${base}/sprints/${sprint.id}/finish`, { headers })).status()).toBe(200)
     await transition(child.seq, 'in_progress')
     await transition(root.seq, 'review')
     await page.goto(`/p/${key}`)
@@ -145,15 +146,15 @@ test('real onstage cards and backlog agree across descendants, retirement, scope
 
 test('onstage block handles failure, retry, unknown statuses, zero and English', async ({ page }) => {
   await login(page)
-  const response = await page.request.get('/api/v1/projects/demo/stats')
+  const response = await api(page).get('/api/v1/projects/demo/stats')
   const sample = await response.json() as ProjectStats
   let fail = true
   await page.route('**/api/v1/projects/demo/stats', async route => {
-    if (fail) return route.fulfill({ status: 500, json: { error: { code: 'internal_error', message: 'Regression error' } } })
+    if (fail) return route.fulfill({ status: 500, json: { error: { code: 'internal_error', message: 'サーバ内部でエラーが発生しました' } } })
     return route.fulfill({ json: { ...sample, onstage: { by_category: { todo: 0, in_progress: 0, review: 0, done: 0 }, total: 1, unknown: 1 } } })
   })
   await page.goto('/p/demo')
-  await expect(page.locator('.dash-cards [role="alert"]')).toContainText('サーバでエラーが発生しました')
+  await expect(page.locator('.dash-cards [role="alert"]')).toContainText('サーバ内部でエラーが発生しました')
   fail = false
   await page.locator('.dash-cards .dash-retry').click()
   await expect(page.locator('.dash-cards')).toContainText('状態を分類できない1件')

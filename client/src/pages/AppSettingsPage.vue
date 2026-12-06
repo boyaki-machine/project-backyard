@@ -4,7 +4,8 @@ import { uiText } from '../locales/ui'
  * アプリケーション設定 `/admin/settings`（`GuiDesign.md` 5.12）。
  *
  * サーバ全体の設定を、アドミニストレータが確認・変更する。必要権限は
- * `system.settings`。設計の正本は `Design.md` 10.3（設定の3層）と
+ * `system.settings` か `system.backup`。**`system.backup` だけを持つ人には、タブを出さず
+ * バックアップの書き出しだけを出す**（5.12）。設計の正本は `Design.md` 10.3（設定の3層）と
  * `ApiDesign.md` 11章。
  *
  * **出どころの札がこの画面の中心である。** 出どころが見えないと、設定の誤りが
@@ -21,6 +22,7 @@ import { ApiError } from '../api/client'
 import * as settingsApi from '../api/settings'
 import { usePendingStore } from '../stores/pending'
 import { useAuthStore } from '../stores/auth'
+import { useUiStore } from '../stores/ui'
 import type { Setting, SettingSource } from '../api/settings'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Avatar from '../components/Avatar.vue'
@@ -40,6 +42,8 @@ import WorkSweepTab from './WorkSweepTab.vue'
  */
 type Tab = 'general' | 'tls' | 'database' | 'work'
 const tab = ref<Tab>('general')
+/** モバイル表示（`GuiDesign.md` 2.7.5）。タブは横に送り、再起動が要る設定は行ごとに案内する */
+const ui = useUiStore()
 
 const items = ref<Setting[]>([])
 const configFilePath = ref<string | null>(null)
@@ -85,6 +89,12 @@ function sourceLabel(source: SettingSource): string {
 const pendingStore = usePendingStore()
 const auth = useAuthStore()
 
+/**
+ * 書き出しだけを出す形か（5.12）。**設定の一覧も引かない**——`GET /admin/settings` は
+ * `system.settings` が要り、引けば `403` になる。
+ */
+const exportOnly = computed(() => !auth.can('system.settings'))
+
 async function load() {
   loading.value = true
   loadError.value = null
@@ -101,7 +111,9 @@ async function load() {
     loading.value = false
   }
 }
-onMounted(load)
+onMounted(() => {
+  if (!exportOnly.value) void load()
+})
 
 /**
  * 2つの節に分ける（5.12）。**分ける軸は `restart_required`** で、利用者にとっての
@@ -248,30 +260,10 @@ async function save() {
         uiText("押さないまま300秒が過ぎると、元の設定へ戻ります。")
       : uiText("{value0}件の設定を保存しました。", { value0: payload.length })
   } catch (e: unknown) {
-    actionError.value = conflictOnDisablingDelegation(e) ?? asApiError(e)
+    actionError.value = asApiError(e)
   } finally {
     saving.value = false
   }
-}
-
-/**
- * 自律実行を無効にしようとして 409 が返ったときの文面（`ApiDesign.md` 11.2）。
- *
- * **サーバの文面（件数入り）は、共通のエラー処理が `conflict` の決まり文句へ差し替えて
- * しまう**（`api/client.ts`）。「再読み込みしてください」では次の一手を誤るので、
- * ここで分かっていることだけを書く。
- */
-function conflictOnDisablingDelegation(e: unknown): ApiError | null {
-  if (!(e instanceof ApiError) || e.status !== 409) return null
-  const disabling = changed.value.some(
-    (s) => s.key === 'delegation_enabled' && (draft.value[s.key] ?? s.default_value) !== 'true',
-  )
-  if (!disabling) return null
-  return new ApiError({
-    status: 409,
-    code: 'conflict',
-    message: uiText('終了していない自律実行があるため、無効にできません。取り下げるか完了させてから無効にしてください'),
-  })
 }
 
 /**
@@ -279,12 +271,14 @@ function conflictOnDisablingDelegation(e: unknown): ApiError | null {
  * ついて「ではどこで変えるのか」を画面が答えられないと、行き止まりになる。
  */
 function pinnedReason(s: Setting): string {
+  // 秘密のファイルで与えられているなら、起動前の文言より先に「どのファイルか」を出す（5.12 のモック）
+  if (s.source === 'secret_file') {
+    return uiText("{value0}_FILE が指すファイルで固定されています", { value0: s.env_key })
+  }
   if (s.restart_required && s.layer === 1) {
     return uiText("起動前に要る設定です。{value0} か設定ファイルの {value1} で与えてください", { value0: s.env_key, value1: s.config_file_key })
   }
   switch (s.source) {
-    case 'secret_file':
-      return uiText("{value0}_FILE が指すファイルで固定されています", { value0: s.env_key })
     case 'config_file':
       return uiText("設定ファイルの {value0} で固定されています", { value0: s.config_file_key })
     case 'env':
@@ -301,10 +295,11 @@ function asApiError(e: unknown): ApiError {
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="$ui('アプリケーション設定')" />
+  <div class="page" :class="{ mobile: ui.mobile }">
+    <!-- モバイル表示では上部バーが画面名を出す（2.7.3） -->
+    <PageHeader v-if="!ui.mobile" :title="$ui('アプリケーション設定')" />
 
-    <div class="tabs" role="tablist">
+    <div v-if="!exportOnly" class="tabs" role="tablist">
       <button
         type="button"
         role="tab"
@@ -339,13 +334,17 @@ function asApiError(e: unknown): ApiError {
 
     <div class="page-body">
       <div class="page-inner">
-    <TlsCertificatesTab v-if="tab === 'tls'" />
+    <DatabaseTab v-if="exportOnly" export-only />
+    <TlsCertificatesTab v-else-if="tab === 'tls'" />
     <DatabaseTab v-else-if="tab === 'database'" />
     <WorkSweepTab v-else-if="tab === 'work'" />
 
     <template v-else>
     <p v-if="loading" class="muted">{{ $ui('読み込み中…') }}</p>
-    <p v-else-if="loadError" class="error" role="alert">{{ loadError.message }}</p>
+    <p v-else-if="loadError" class="error" role="alert">
+      {{ loadError.message }}
+      <button type="button" class="secondary app-settings-retry" @click="load">{{ $ui('再試行') }}</button>
+    </p>
 
     <template v-else>
       <p v-if="notice" class="notice" role="status">{{ notice }}</p>
@@ -368,8 +367,11 @@ function asApiError(e: unknown): ApiError {
             <span class="badge" :class="`src-${s.source}`">{{ sourceLabel(s.source) }}</span>
           </div>
 
-          <!-- 秘密は値を出さない（11.1 が value を返さない） -->
-          <p v-if="s.secret" class="value masked">●●●●●●●●</p>
+          <!-- 秘密は値を出さない（11.1 が value を返さない）。変える場所は秘密でも出す（5.12） -->
+          <template v-if="s.secret">
+            <p class="value masked">●●●●●●●●</p>
+            <p v-if="!s.editable" class="muted reason">{{ pinnedReason(s) }}</p>
+          </template>
 
           <!-- 編集できるもの -->
           <template v-else-if="s.editable">
@@ -411,6 +413,11 @@ function asApiError(e: unknown): ApiError {
           </template>
 
           <p class="desc">{{ settingDescription(s) }}</p>
+
+          <!-- モバイル表示では節の見出しから離れて読むので、その場に出す（2.7.5、`Design.md` 10.3） -->
+          <p v-if="ui.mobile && s.restart_required" class="restart" data-testid="restart-note">
+            <span aria-hidden="true">⟳</span> {{ $ui('再起動すると反映されます') }}
+          </p>
 
           <p v-if="s.key === 'cookie_secure' && s.editable" class="warn"> {{ $ui('⚠ http で提供している場合、有効にするとログインできなくなります') }} </p>
 
@@ -518,6 +525,9 @@ function asApiError(e: unknown): ApiError {
 }
 .error {
   color: var(--pb-danger-text);
+}
+.app-settings-retry {
+  margin-left: var(--pb-space-2);
 }
 .group {
   margin-top: var(--pb-space-6);
@@ -643,5 +653,42 @@ function asApiError(e: unknown): ApiError {
   align-items: center;
   gap: var(--pb-space-3);
   margin-top: var(--pb-space-4);
+}
+
+/* ── モバイル表示（`GuiDesign.md` 2.7.4・2.7.5・2.7.8）──────────────
+   タブは折り返さず横に送る。押せる大きさ 44px・入力欄 16px */
+.mobile .tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mobile .tabs button {
+  flex: none;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.mobile .page-inner {
+  max-width: none;
+}
+.mobile :deep(input[type='text']),
+.mobile :deep(input[type='url']),
+.mobile :deep(input[type='number']),
+.mobile :deep(input[type='file']),
+.mobile :deep(select),
+.mobile :deep(textarea) {
+  font-size: 16px;
+}
+.mobile :deep(input[type='text']),
+.mobile :deep(input[type='url']),
+.mobile :deep(input[type='number']),
+.mobile :deep(select) {
+  height: 44px;
+}
+.mobile :deep(button) {
+  min-height: 44px;
+}
+.restart {
+  margin: var(--pb-space-1) 0 0;
+  color: var(--pb-text-muted);
+  font-size: 13px;
 }
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * 自分の設定 `/me`（`GuiDesign.md` 5.8）。
@@ -38,7 +39,7 @@ import { normalizeLocale } from '../locales'
 import type { SupportedLocale } from '../locales'
 import { ipAddressReason, openedByIPAddress, passkeySupported } from '../lib/passkey'
 import { useAuthStore } from '../stores/auth'
-import type { Hue, ThemePreference } from '../stores/ui'
+import type { Hue, ThemePreference, ViewMode } from '../stores/ui'
 import { useUiStore } from '../stores/ui'
 
 const auth = useAuthStore()
@@ -386,6 +387,8 @@ async function regenerateCodes() {
  * 利用者が「ログインのときにパスキーも求められる」と読む。
  */
 const passkeys = ref<Passkey[]>([])
+/** 一覧を一度でも取れたか。**取れていない間の 0 件は「無い」ではない**（GuiDesign.md 6.2） */
+const passkeysLoaded = ref(false)
 const passkeyError = ref<ApiError | null>(null)
 const passkeyNotice = ref('')
 const passkeyRegisterOpen = ref(false)
@@ -421,6 +424,7 @@ async function loadPasskeys() {
   passkeyError.value = null
   try {
     passkeys.value = (await passkeysApi.listPasskeys()).items
+    passkeysLoaded.value = true
   } catch (e: unknown) {
     passkeyError.value = asApiError(e)
   }
@@ -488,13 +492,18 @@ function asApiError(e: unknown): ApiError {
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="$ui('自分の設定')" />
+  <div class="page" :class="{ mobile: ui.mobile }">
+    <!-- モバイル表示では上部バーが画面名を出す（2.7.3）ので、二重に出さない -->
+    <PageHeader v-if="!ui.mobile" :title="$ui('自分の設定')" />
 
     <div class="page-body">
       <MeTabs current="general" />
 
       <div class="blocks">
+        <!-- モバイル表示では「デザイン」（表示モード・テーマ・色相）を先頭に置く（`GuiDesign.md` 2.7.5）。
+             下の塊をここへ移す（Teleport）。CSS の order で並べ替えないのは、読み上げとフォーカスの順を
+             見た目と揃えるため -->
+        <div id="me-design-top" class="design-top" />
         <!-- ── 基本情報 ──────────────────────────────────── -->
         <form class="block" @submit.prevent="saveProfile">
           <h2 class="block-title">{{ $ui('基本情報') }}</h2>
@@ -523,7 +532,7 @@ function asApiError(e: unknown): ApiError {
               v-model="displayName"
               type="text"
               name="display_name"
-              :maxlength="MAX_DISPLAY_NAME"
+              v-max-chars="MAX_DISPLAY_NAME"
               :aria-invalid="profileDetail('display_name') !== undefined"
               :disabled="savingProfile"
             />
@@ -538,7 +547,7 @@ function asApiError(e: unknown): ApiError {
               v-model="email"
               type="text"
               name="email"
-              :maxlength="MAX_EMAIL"
+              v-max-chars="MAX_EMAIL"
               :aria-invalid="profileDetail('email') !== undefined"
               :disabled="savingProfile"
             />
@@ -584,8 +593,27 @@ function asApiError(e: unknown): ApiError {
         </form>
 
         <!-- ── デザイン（8.11）───────────────────────────── -->
-        <section class="block">
+        <Teleport defer to="#me-design-top" :disabled="!ui.mobile">
+        <section class="block" data-testid="design-block">
           <h2 class="block-title">{{ $ui('デザイン') }}</h2>
+
+          <!-- 表示モード（2.7.1）。**この端末のブラウザにだけ保存する**（サーバへは送らない） -->
+          <fieldset class="field choices" data-testid="view-mode">
+            <legend class="label">{{ $ui('表示モード') }}</legend>
+            <div class="choices-row">
+              <label v-for="m in (['auto', 'mobile', 'pc'] as ViewMode[])" :key="m">
+                <input
+                  type="radio"
+                  name="view_mode"
+                  :value="m"
+                  :checked="ui.viewMode === m"
+                  @change="ui.setViewMode(m)"
+                />
+                <span>{{ { auto: $ui("自動"), mobile: $ui("モバイル"), pc: $ui("PC") }[m] }}</span>
+              </label>
+            </div>
+            <p class="hint">{{ $ui('この端末にだけ保存します。自動はタッチ操作のスマホ・タブレットでモバイル表示にします') }}</p>
+          </fieldset>
 
           <fieldset class="field choices">
             <legend class="label">{{ $ui('テーマ') }}</legend>
@@ -622,6 +650,7 @@ function asApiError(e: unknown): ApiError {
           <!-- 成功時は何も出さない。見た目が変わることが結果の表示である -->
           <p v-if="designError" class="alert" role="alert">{{ designError.message }}</p>
         </section>
+        </Teleport>
 
         <!-- ── セキュリティ ──────────────────────────────── -->
         <form class="block" @submit.prevent="changePassword">
@@ -720,7 +749,8 @@ function asApiError(e: unknown): ApiError {
                 </tr>
               </tbody>
             </table>
-            <p v-else class="empty">{{ $ui('登録されていません。') }}</p>
+            <!-- 取れていない間は「無い」と言い切らない（GuiDesign.md 6.2。エラーと空は別の状態） -->
+            <p v-else-if="mfa !== null" class="empty">{{ $ui('登録されていません。') }}</p>
 
             <!-- リカバリコード。**認証器が0件のときは行そのものを出さない**
                  （作れないため。`ApiDesign.md` 4.6.5 が 409） -->
@@ -744,7 +774,11 @@ function asApiError(e: unknown): ApiError {
 
             <!-- 結果は MFA の表の直上ではなくこの領域に出す（6.4）。
                  パスワードの結果欄と混ざらないようにする -->
-            <p v-if="mfaError" class="alert" role="alert">{{ mfaError.message }}</p>
+            <p v-if="mfaError" class="alert" role="alert">
+              {{ mfaError.message }}
+              <!-- 取り直すのは読み込みの失敗だけ。削除・作り直しの失敗では表が残っている（6.2） -->
+              <button v-if="mfa === null" type="button" class="secondary" @click="loadMfa">{{ $ui('再試行') }}</button>
+            </p>
             <p v-else-if="mfaNotice" class="ok" role="status">{{ mfaNotice }}</p>
           </div>
 
@@ -797,7 +831,8 @@ function asApiError(e: unknown): ApiError {
                 </template>
               </tbody>
             </table>
-            <p v-else class="empty">{{ $ui('登録されていません。') }}</p>
+            <!-- 一覧が取れていない間は空状態を出さない（6.2） -->
+            <p v-else-if="passkeysLoaded" class="empty">{{ $ui('登録されていません。') }}</p>
 
             <!-- 結果はパスキーの項目の中に出す（6.4）。MFA の結果欄は使わない -->
             <p v-if="passkeyError" class="alert" role="alert">{{ passkeyError.message }}</p>
@@ -1121,5 +1156,33 @@ select:disabled {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+/* ── モバイル表示（`GuiDesign.md` 2.7.4・2.7.8）──────────────────
+   余白 16px・カードの角丸 14px・押せる大きさ 44px・入力欄 16px（iOS は 16px 未満の欄で画面を拡大する） */
+.design-top:empty {
+  display: none;
+}
+
+.mobile .page-body {
+  padding: var(--pb-space-4);
+}
+
+.mobile .block {
+  border-radius: 14px;
+}
+
+.mobile input[type='text'],
+.mobile input[type='password'],
+.mobile select {
+  height: 44px;
+  font-size: 16px;
+}
+
+.mobile .choices label {
+  min-height: 44px;
+}
+
+.mobile button {
+  min-height: 44px;
 }
 </style>

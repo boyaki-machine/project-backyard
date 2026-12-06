@@ -17,6 +17,7 @@ type Querier interface {
 	// のであって人・評価エージェントの決定ではないため、decided_by は NULL のままにする。
 	AcceptDelegationPlan(ctx context.Context, id string) (int64, error)
 	AddProjectMember(ctx context.Context, arg AddProjectMemberParams) error
+	AddProjectMemberRoles(ctx context.Context, arg AddProjectMemberRolesParams) error
 	// 所属を1回で書く（DbDesign.md 6.9.1）。
 	//
 	// **行ごとに INSERT しない。** オンステージは200件になりうる（9.2.1 の per_page）。
@@ -223,6 +224,10 @@ type Querier interface {
 	// ?open=true と同じ判定）。ステータスのカテゴリで数え直すと、同じ事実を2通りに
 	// 数えることになり、片方だけ直した日にずれる。
 	CountOpenChildren(ctx context.Context, parentID pgtype.Text) (int64, error)
+	// CountPackDocumentsByClassification は区分ごとに、コンテキストパックに載る文書
+	// （掲載方法が「載せない」以外）の件数を返す。表で文書の列を下げるときの警告に使う
+	// （Design.md 6.4.8、ApiDesign.md 5.9.1 の pack_documents）。
+	CountPackDocumentsByClassification(ctx context.Context, projectID pgtype.Text) ([]CountPackDocumentsByClassificationRow, error)
 	// CountPasskeys は上限（5件）に使う。
 	CountPasskeys(ctx context.Context, userID string) (int64, error)
 	// 未確認が何件あるか。**次の危険な変更を断るために使う。**
@@ -307,6 +312,7 @@ type Querier interface {
 	// **書いた／既にあったに関わらず、呼び出し側は改めて GetAppSecret で読む。**
 	CreateAppSecretIfAbsent(ctx context.Context, arg CreateAppSecretIfAbsentParams) error
 	// system_role を引数に取る点だけが CreateAdministrator と違う。
+	// **NULL を渡せばシステムロールなし**（一般の利用者。DbDesign.md 6.35）。
 	CreateAppUser(ctx context.Context, arg CreateAppUserParams) error
 	// コメントに関するクエリ（DbDesign.md 6.7、ApiDesign.md 9.8）。
 	//
@@ -385,6 +391,12 @@ type Querier interface {
 	//
 	// **本人の口のクエリは、すべて recipient_id を条件に含める。** 他人の通知の id では
 	// 行が返らず、ハンドラが 404 にする（4.8）。
+	//
+	// **受けた人がそのプロジェクトで ticket.view を持たない通知は、無いものとして扱う**
+	// （Design.md 6.4.6、ApiDesign.md 4.8）。作るときではなく読むときに見るので、ロールを
+	// 外せば過去の通知も見えなくなり、戻せばまた見える。実効権限（Design.md 6.4.1）の
+	// 左辺と同じ材料（プロジェクトでのロールの権限 ∪ システムロール。DbDesign.md 6.38）で見る。本人の口は人のセッション
+	// だけなので（RequireHumanSession）、スコープの積は取らない。
 	// CreateNotification は使い手の処理から通知を1件作る（DbDesign.md 6.33.1）。
 	CreateNotification(ctx context.Context, arg CreateNotificationParams) error
 	// CreatePasskey は検証の済んだパスキーを1件保存する（ApiDesign.md 4.7.3）。
@@ -508,6 +520,7 @@ type Querier interface {
 	// DeleteMyNotification は受けた人か出した人が消す（4.8.5）。
 	//
 	// **宛先と種類を返す**のは、受けた人以外が消したときの監査（4.8.7）に使うためである。
+	// **受けた人として消すときだけ、見えるかを問う**（出した人は自分が出したものを消せる）。
 	DeleteMyNotification(ctx context.Context, arg DeleteMyNotificationParams) (DeleteMyNotificationRow, error)
 	// DeleteNotificationByAdmin は管理者が誰宛てでも消す（4.8.6）。
 	DeleteNotificationByAdmin(ctx context.Context, id string) (DeleteNotificationByAdminRow, error)
@@ -534,13 +547,8 @@ type Querier interface {
 	// ON DELETE CASCADE で追従する（DbDesign.md 6.4 / 6.5）。
 	DeleteProjectByKey(ctx context.Context, key string) (int64, error)
 	DeleteProjectCalendarDay(ctx context.Context, arg DeleteProjectCalendarDayParams) error
-	// DeleteProjectMember は DELETE /admin/users/:id/memberships/:project_key。
-	//
-	// **0 行は「元から居ない」**。6.8 は PUT を冪等と定めるだけで DELETE には
-	// 触れていないが、削除は本来冪等な操作であり、呼び出し側は 0 行でも 204 を
-	// 返す（何度呼んでも「居ない」状態に収束する）。
-	//
-	DeleteProjectMember(ctx context.Context, arg DeleteProjectMemberParams) (int64, error)
+	// DeleteProjectRoleOverrides は1行（ロール）の差分のうち、指定した権限キーのものを消す。
+	DeleteProjectRoleOverrides(ctx context.Context, arg DeleteProjectRoleOverridesParams) error
 	// DeleteRecoveryCodes は全部消す（作り直し・最後の認証器の削除・管理者の解除）。
 	DeleteRecoveryCodes(ctx context.Context, userID string) (int64, error)
 	// DeleteScheduleBaseline は版を物理削除する。行は ON DELETE CASCADE で消える（6.32）。
@@ -554,15 +562,16 @@ type Querier interface {
 	// 使用中でも削除できる。禁止すると、要らなくなった分類を消すために
 	// 全チケットから手で外すことになる（ApiDesign.md 9.11）。
 	DeleteTag(ctx context.Context, arg DeleteTagParams) (int64, error)
-	// DeleteTicket は 9.5.3 の物理削除。
-	//
-	// **子は消えない**（ticket.parent_id が ON DELETE SET NULL）。親を失って
-	// トップレベルへ上がる。コメント・DoD・リンク・タグ付けは CASCADE で消える。
-	// **activity は残る**——entity_id は多相参照で FK を持てず、9.13.2 が
-	// 「削除されたチケットの行」を表示する前提で組まれている（9.5.3）。
-	DeleteTicket(ctx context.Context, arg DeleteTicketParams) (int64, error)
 	DeleteTicketLink(ctx context.Context, arg DeleteTicketLinkParams) (int64, error)
 	DeleteTicketReference(ctx context.Context, arg DeleteTicketReferenceParams) (int64, error)
+	// DeleteTickets は 9.5.3 の物理削除。**部分木ごと消す**（ListTicketSubtreeIDs の id）。
+	//
+	// ticket.parent_id は ON DELETE SET NULL のままで、子孫を消すのはこの文である。
+	// 1文で消すので、親が先に消えて子が一瞬トップレベルへ上がる状態は外から見えない。
+	// コメント・DoD・リンク・タグ付けは CASCADE で消える。
+	// **activity は残る**——entity_id は多相参照で FK を持てず、9.13.2 が
+	// 「削除されたチケットの行」を表示する前提で組まれている（9.5.3）。
+	DeleteTickets(ctx context.Context, arg DeleteTicketsParams) (int64, error)
 	// DeleteWebauthnChallengesForUser は本人の挑戦（＝登録の挑戦）を消す。
 	//
 	// 登録を始め直したとき（ApiDesign.md 4.7.2）と、管理者の全削除（6.10）で使う。
@@ -740,11 +749,12 @@ type Querier interface {
 	// 「存在しない」と「見えない」を同じ 404 に**倒す判断はアプリ側で行う**。
 	// クエリはその判断ができるだけの事実を返す。
 	//
-	// 権限を1件も持たないロールでも行を返すよう、role_permission も LEFT JOIN。
+	// 権限を1件も持たないロールでも行を返すよう、権限のビューも LEFT JOIN。
 	//
 	// アーカイブ済みプロジェクトも返す。アーカイブは status で表す状態であって
 	// 不可視にするものではない（ApiDesign.md 5.6）。
 	//
+	// **プロジェクトでのロールの権限**（表の調整を反映したもの。DbDesign.md 6.38）
 	FindProjectAuthzByKey(ctx context.Context, arg FindProjectAuthzByKeyParams) ([]FindProjectAuthzByKeyRow, error)
 	// プロジェクトとワークフローに関するクエリ（DbDesign.md 6.4 / 6.5）。
 	//
@@ -964,7 +974,6 @@ type Querier interface {
 	GetLiveWorkPointInputs(ctx context.Context, ticketID string) ([]GetLiveWorkPointInputsRow, error)
 	// GetMyNotification は1件を返す（4.8.3 の応答）。
 	GetMyNotification(ctx context.Context, arg GetMyNotificationParams) (GetMyNotificationRow, error)
-	GetOpenWorkSession(ctx context.Context, arg GetOpenWorkSessionParams) (string, error)
 	// GetParentForCascade は「子が動いたら親を進行中にする」で祖先をたどる1段ぶん
 	// （9.6）。子の id を渡すと、その親の seq とステータスのカテゴリが返る。
 	//
@@ -1015,10 +1024,12 @@ type Querier interface {
 	// project.holiday_source_id を通してだけ辿る。
 	// 5.8.1 の source。取得元が無ければ行が返らない。
 	GetProjectCalendarSource(ctx context.Context, projectID string) (GetProjectCalendarSourceRow, error)
+	// GetProjectDefaultDocClassification は新しい文書に付く区分（Design.md 6.4.8）。
+	GetProjectDefaultDocClassification(ctx context.Context, id string) (string, error)
 	// GetProjectMembership は PUT の 200 応答（6.3 の要素と同形）を引く。
 	//
 	// 更新と同じトランザクションから読む。別トランザクションで読むと、
-	// 返した role が既に古いことがありうる（UpdateProject と同じ考え方）。
+	// 返した roles が既に古いことがありうる（UpdateProject と同じ考え方）。
 	//
 	GetProjectMembership(ctx context.Context, arg GetProjectMembershipParams) (GetProjectMembershipRow, error)
 	// プロジェクトの集計（ApiDesign.md 9.13.1、GuiDesign.md 5.3 のダッシュボード）。
@@ -1159,6 +1170,9 @@ type Querier interface {
 	//
 	// **hearing（8.1 の8）は関門に数えない**（8.2「ヒアリングは止めない」）。
 	HasOpenConfirmation(ctx context.Context, delegationID string) (bool, error)
+	// HasOtherOpenWorkOnTicket は、同じ実行者の別の開いた記録が、そのチケットへ配分しているかを返す。
+	// 開いた記録はチケットごとに1件まで（Design.md 8.5.7。pb-374）。配分先も数え、二重計上を防ぐ。
+	HasOtherOpenWorkOnTicket(ctx context.Context, arg HasOtherOpenWorkOnTicketParams) (bool, error)
 	HasReportForRun(ctx context.Context, agentRunID string) (bool, error)
 	HasTicketOpenWork(ctx context.Context, arg HasTicketOpenWorkParams) (bool, error)
 	// 業務履歴（ApiDesign.md 9.1.1、DbDesign.md 6.8 の activity）。
@@ -1176,6 +1190,8 @@ type Querier interface {
 	// 日の一括投入。3つの配列は同じ長さで、添字が1日に対応する。
 	// SELECT 句に unnest を並べると、同じ長さの配列は添字ごとに1行になる。
 	InsertHolidaySourceDays(ctx context.Context, arg InsertHolidaySourceDaysParams) error
+	// InsertProjectRoleOverride は差分を1件置く。
+	InsertProjectRoleOverride(ctx context.Context, arg InsertProjectRoleOverrideParams) error
 	// InvalidateActorPermissionCache は、あるアクターの**全トークン**の
 	// キャッシュを捨てる（Design.md 6.4.5「ロール変更時は当該ユーザーの
 	// キャッシュを無効化する」）。
@@ -1212,6 +1228,9 @@ type Querier interface {
 	// UNION ALL ではなく UNION を使うのは ListTickets の subtree と同じ理由で、
 	// 重複を運ぶ意味がないためである。
 	IsTicketDescendant(ctx context.Context, arg IsTicketDescendantParams) (bool, error)
+	// IsTicketOnStage は詳細（9.5.1）の on_stage を求める。**ListTickets の staged_tree と
+	// 同じ定義**——エピックを通らずに辿れる祖先（自分を含む）が staged_at を持つか。
+	IsTicketOnStage(ctx context.Context, ticketID string) (bool, error)
 	LinkFailedAgentRun(ctx context.Context, arg LinkFailedAgentRunParams) error
 	// ── エージェント用トークン（ApiDesign.md 4.5.3 / 4.5.5） ──────────────
 	// FindActiveAgentToken は再発行のときに失効させる相手を引く。
@@ -1422,6 +1441,13 @@ type Querier interface {
 	// 並びは source_seq → target_seq → link_type。実行ごとに揺れないようにする。
 	// created_at は応答に出さず、ETag の材料（9.2.5）にだけ使う。
 	ListLinksAmongTickets(ctx context.Context, ticketIds []string) ([]ListLinksAmongTicketsRow, error)
+	// ListMemberCandidates は GET /projects/:key/member-candidates（ApiDesign.md 6.8.1）。
+	//
+	// **有効な人間のユーザーで、まだこのプロジェクトに所属していない人**を、表示名・メールの
+	// 部分一致で最大20件返す。@q_pattern は呼び出し側が % と _ をエスケープ済みの LIKE パターン。
+	// **q を必須にして名簿を丸ごと引かせない**（判定は呼び出し側）。
+	//
+	ListMemberCandidates(ctx context.Context, arg ListMemberCandidatesParams) ([]ListMemberCandidatesRow, error)
 	// ── アクセストークン（ApiDesign.md 4.4）──────────────────────────────
 	//
 	// **いずれも token_type = 'api' に限る。** ブラウザのセッション
@@ -1495,7 +1521,7 @@ type Querier interface {
 	ListOpenWorkForSweep(ctx context.Context, onlyID pgtype.Text) ([]ListOpenWorkForSweepRow, error)
 	// ListOpenWorkSessionTickets は自分の開いている記録と、その開始元のチケット番号を返す。
 	// 案内に ID だけを出すと、別のチケットで開いた記録を今のチケットの計時と取り違える（pb-306）。
-	// 委任の main は木の中で複数開ける（Design.md 8.5.7。pb-344）ので、すべてを開始の古い順に返す。
+	// 開いた記録はチケットごとに1件ずつ同時に持てる（Design.md 8.5.7。pb-374）ので、すべてを開始の古い順に返す。
 	ListOpenWorkSessionTickets(ctx context.Context, arg ListOpenWorkSessionTicketsParams) ([]ListOpenWorkSessionTicketsRow, error)
 	// ListOwnedAgentActorIDs は、その人が所有するエージェントを列挙する。
 	//
@@ -1544,6 +1570,9 @@ type Querier interface {
 	ListProjectCalendarDays(ctx context.Context, arg ListProjectCalendarDaysParams) ([]ListProjectCalendarDaysRow, error)
 	// 5.8.5 の events。期間は [from, to)。
 	ListProjectHolidayEvents(ctx context.Context, arg ListProjectHolidayEventsParams) ([]ListProjectHolidayEventsRow, error)
+	// ListProjectMemberRoles は1人が1プロジェクトで持つロール（変更前の値と、付与の上限の判定に使う）。
+	//
+	ListProjectMemberRoles(ctx context.Context, arg ListProjectMemberRolesParams) ([]string, error)
 	// ListProjectMembers は 5.4 の members[] を返す。
 	//
 	// actor を JOIN するのは kind と display_name のため。エージェントも
@@ -1553,6 +1582,9 @@ type Querier interface {
 	// app_user の行を持たないため、INNER にするとメンバー一覧から消える。
 	// email が NULL になるのはその2種別である（ApiDesign.md 5.4）。
 	//
+	//
+	// **1人1行に畳む**（DbDesign.md 6.36。ロールごとの行を roles 配列へ）。joined_at は
+	// 最初に参加した日（最も古い行）。
 	ListProjectMembers(ctx context.Context, projectID string) ([]ListProjectMembersRow, error)
 	// ListProjectMembershipsByActor は所属プロジェクトと、そこでの
 	// プロジェクトロール由来の権限キーを返す（ApiDesign.md 3.1 の projects[]）。
@@ -1567,14 +1599,22 @@ type Querier interface {
 	// アーカイブ済みプロジェクトも返す。この一覧はフロントの権限判定に使うもので
 	// （Design.md 6.4.4）、表示用の絞り込みは GET /projects 側の役割である。
 	//
+	// **プロジェクトでのロールの権限**（表の調整を反映したもの。DbDesign.md 6.38）
+	// **1人が複数のロールを持てる**（DbDesign.md 6.36）。ロールが role.sort_order の順に
+	// 現れるよう並べ、呼び出し側が出現順に roles を作れるようにする。
 	ListProjectMembershipsByActor(ctx context.Context, actorID string) ([]ListProjectMembershipsByActorRow, error)
+	// ListProjectRoleOverrides はプロジェクトの差分を返す（ApiDesign.md 5.9）。
+	ListProjectRoleOverrides(ctx context.Context, projectID string) ([]ListProjectRoleOverridesRow, error)
+	// ListProjectRolePermissions は、あるプロジェクトでのロールの権限を返す（表の調整を反映したもの。
+	// DbDesign.md 6.38）。付与の上限（Design.md 6.4.3）とロール × 情報の種類の表（6.4.7）が使う。
+	ListProjectRolePermissions(ctx context.Context, arg ListProjectRolePermissionsParams) ([]string, error)
 	// ── 一覧（ApiDesign.md 5.1）─────────────────────────────────
 	// ListProjects は GET /projects の1ページ分を返す。
 	//
 	// **可視範囲**：自分がメンバーであるプロジェクトのみ。ただし
-	// アドミニストレータは全件（5.1）。判定は @is_administrator で受け取る。
-	// 「project.view を持つか」では絞らない。オペレータもシステムロールとして
-	// project.view を持つため、それでは全件が見えてしまう（手順6a の判断）。
+	// システムロールの層で project.membership.manage を持つ人（pb_operator /
+	// pb_administrator）は全件（5.1）。判定は呼び出し側が権限から求め、@see_all で受け取る。
+	// 役割の名前では判定しない（Design.md 6.4.5）。
 	//
 	// **件数と進捗を一覧に含める**（5.1）。プロジェクトごとに問い合わせる N+1 を
 	// 避けるためであり、LATERAL の集約1回で ticket_count / closed_count を得る。
@@ -1621,7 +1661,7 @@ type Querier interface {
 	// 書き写さない。写すと DbDesign.md 7.2 / 7.3 のシードと二重管理になる。
 	// ListRolePermissions はロール1つに割り当てられた権限キーを返す。
 	//
-	// app_user.system_role（'operator' / 'administrator'）は role.key と同じ
+	// app_user.system_role（'pb_operator' / 'pb_administrator'。NULL はロールなし）は role.key と同じ
 	// 語彙であるため、システムロールの権限もこのクエリで引ける（DbDesign.md 7.3）。
 	//
 	ListRolePermissions(ctx context.Context, roleKey string) ([]string, error)
@@ -1808,6 +1848,14 @@ type Querier interface {
 	//
 	// kind は 'code' / 'doc' の2値しか取らないので、照合順によらず code が先に来る。
 	ListTicketReferences(ctx context.Context, ticketID string) ([]ListTicketReferencesRow, error)
+	// ListTicketSubtreeIDs は 9.5.3 で消える範囲（そのチケットと全子孫）の id を返す。
+	//
+	// **削除の前に引く。** activity は消えたチケットごとに1行書くので、消える行の
+	// id が要る。並びは id 順（根を先頭に置くのは呼ぶ側。sqlc が CTE の ORDER BY に
+	// 式を書くと解釈できない）。
+	// UNION ALL ではなく UNION を使うのは ListTickets の subtree と同じ理由で、
+	// 万一の循環でも止まるようにするためである（循環の検出はアプリ層。DbDesign.md 6.6）。
+	ListTicketSubtreeIDs(ctx context.Context, rootID string) ([]string, error)
 	// ── 開発用デモデータ（pb dev seed。DbDesign.md 7.6.4）──────────
 	// ListTicketTitlesByProject は投入の冪等判定と親の解決に使う。
 	//
@@ -2090,6 +2138,14 @@ type Querier interface {
 	// pb-248）。**decided_by は呼び出し元ではなく PB 自身**——AcceptDelegationPlan
 	// と同じ理由で、不合格にしたのは main でも PM でもなく評価の結果である。
 	RejectDelegationPlan(ctx context.Context, id string) (int64, error)
+	// ── プロジェクトメンバーシップ（ApiDesign.md 6.8）───────────────
+	// ── 所属のロールを丸ごと置き換える（ApiDesign.md 6.8 / 6.8.1）──
+	//
+	// **2文で置き換える。** 足りないロールの行を足し（AddProjectMemberRoles）、外すロールの行を
+	// 消す（RemoveProjectMemberRolesExcept）。**この順で呼ぶ**——足す行の joined_at を、既に居る
+	// 人の最初の参加日に揃えるためである。先に消すと、ロールを全部入れ替えたときに参加日が
+	// 今日へ動く（6.3 の joined_at が意味を失う）。同じトランザクションで呼ぶ。
+	RemoveProjectMemberRolesExcept(ctx context.Context, arg RemoveProjectMemberRolesExceptParams) error
 	// ResetAgentMonitor は解除の時刻をアプリから受け取る。**DB の now() を使わない。**
 	// ListAgentAttempts が比べる agent_attempt.started_at はアプリの時計で付くので、
 	// 解除だけ DB の時計で付けると、2つの時計のずれだけ解除前の失敗が解除後に数えられる。
@@ -2412,6 +2468,11 @@ type Querier interface {
 	// **sprint_id は消さない。** 終わったあとも「最後に属したスプリント」を指し
 	// 続ける——9.2.1 の判定がこれを読むので、ここで NULL にすると材料が消える。
 	UnstageClosedTicketsInSprint(ctx context.Context, arg UnstageClosedTicketsInSprintParams) (int64, error)
+	// UnstageTicketUnderParent は、オンステージの行をオンステージの親の下へ移したときに
+	// 段から降ろす（ApiDesign.md 9.5.2。pb-478）。**子は親と一緒に運ばれる**ので
+	// staged_at を持たない。親がエピックなら表示上のトップレベルのまま段に残るので触らない。
+	// **version は上げない**——同じ PATCH の UpdateTicket が既に1つ上げている。
+	UnstageTicketUnderParent(ctx context.Context, arg UnstageTicketUnderParentParams) (int64, error)
 	// UpdateAdminUserActor は PATCH /admin/users/:id の actor 側を更新する。
 	//
 	// display_name と is_active は actor の列である（DbDesign.md 6.2）。
@@ -2428,14 +2489,20 @@ type Querier interface {
 	// 直後に古い version でもう一度 PATCH が通ってしまう。したがって呼び出し側は
 	// **どのフィールドを変えるときも必ずこの文を通す**こと。
 	//
-	// 部分更新は sqlc.narg + COALESCE（UpdateProject と同じ）。email も
-	// system_role も NULL への更新は無く（どちらも NOT NULL 列）、
-	// description のような「送られたか」を別に受ける必要はない。
+	// 部分更新は sqlc.narg + COALESCE（UpdateProject と同じ）。email は
+	// NOT NULL 列で NULL への更新は無く、「送られたか」を別に受ける必要はない。
+	// **system_role はここでは変えない**——NULL（ロールなし）へ戻せる必要があり、
+	// 必要権限も違う（ApiDesign.md 6.4.1。UpdateAdminUserSystemRole）。
 	//
 	// 不一致・不在はどちらも 0 行になる。呼び出し側が行の有無を引いて
 	// 409（conflict）と 404（not_found）を分ける。
 	//
 	UpdateAdminUserProfile(ctx context.Context, arg UpdateAdminUserProfileParams) (int64, error)
+	// UpdateAdminUserSystemRole は PUT /admin/users/:id/system-role の更新である
+	// （ApiDesign.md 6.4.1）。**NULL を書ける**（システムロールを外す）ので COALESCE を使わない。
+	// 楽観ロックは UpdateAdminUserProfile と同じ version で取る。
+	//
+	UpdateAdminUserSystemRole(ctx context.Context, arg UpdateAdminUserSystemRoleParams) (int64, error)
 	// UpdateAgentActor は表示名と有効・無効を更新する（ApiDesign.md 4.5.4）。
 	//
 	// **owner_actor_id を条件に含めるため agent と結合する。** actor だけを
@@ -2612,18 +2679,6 @@ type Querier interface {
 	// どちらの経路でも埋まる。
 	UpsertAppSetting(ctx context.Context, arg UpsertAppSettingParams) error
 	UpsertProjectCalendarDay(ctx context.Context, arg UpsertProjectCalendarDayParams) error
-	// ── プロジェクトメンバーシップ（ApiDesign.md 6.8）───────────────
-	// UpsertProjectMember は PUT /admin/users/:id/memberships/:project_key。
-	//
-	// **追加と変更を兼ねる（冪等）**（6.8）。AddProjectMember が
-	// DO NOTHING なのに対し、こちらは DO UPDATE でロールを上書きする。
-	// 用途が違う——あちらはプロジェクト作成時に作成者を入れるもので、
-	// 既に居るなら何もしないのが正しい。
-	//
-	// **joined_at は上書きしない。** ロールを変えただけで参加日が動くと、
-	// 6.3 の project_memberships[].joined_at が意味を失う。
-	//
-	UpsertProjectMember(ctx context.Context, arg UpsertProjectMemberParams) error
 	// WithdrawNotifications は同じ対象の通知をまとめて取り下げる（物理削除）。
 	WithdrawNotifications(ctx context.Context, subjectKey string) (int64, error)
 	// WithdrawOpenConfirmations は委任の取り下げで、開いている確認待ちを畳む

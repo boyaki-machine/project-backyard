@@ -112,6 +112,36 @@ export function updateProject(
  * 何も変えずに 200 が返る。応答は 5.4 と同形式なので、`status` と `version` を
  * 1往復で更新できる。
  */
+// ── プロジェクト側の所属（`ApiDesign.md` 6.8.1）────────────────────
+
+export type MemberCandidate = components['schemas']['MemberCandidate']
+
+/**
+ * メンバーに加えられる人を探す（6.8.1）。**`q` は必須**（名簿を丸ごと引かせない）。最大20件。
+ * 必要権限は `project.membership.manage`（オーナーと PM）。
+ */
+export function listMemberCandidates(key: string, q: string): Promise<{ items: MemberCandidate[] }> {
+  return api.get<{ items: MemberCandidate[] }>(
+    `/projects/${encodeURIComponent(key)}/member-candidates?q=${encodeURIComponent(q)}`,
+  )
+}
+
+/**
+ * メンバーのロールを丸ごと置き換える（6.8.1）。**付与の上限が掛かる**——自分が持たない権限を
+ * 含むロールは 403（オーナーは評価者を付けられる。`Design.md` 6.4.3）。
+ */
+export function putProjectMember(key: string, actorId: string, roles: string[]): Promise<ProjectMember> {
+  return api.put<ProjectMember>(
+    `/projects/${encodeURIComponent(key)}/members/${encodeURIComponent(actorId)}`,
+    { roles },
+  )
+}
+
+/** メンバーをプロジェクトから外す（6.8.1）。冪等で `204`。 */
+export function deleteProjectMember(key: string, actorId: string): Promise<void> {
+  return api.del<void>(`/projects/${encodeURIComponent(key)}/members/${encodeURIComponent(actorId)}`)
+}
+
 export function archiveProject(key: string): Promise<ProjectDetail> {
   return api.post<ProjectDetail>(`/projects/${encodeURIComponent(key)}/archive`)
 }

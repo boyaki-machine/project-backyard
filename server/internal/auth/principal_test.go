@@ -25,21 +25,13 @@ func TestPrincipalFromContextWhenAbsent(t *testing.T) {
 
 func TestPrincipalPredicates(t *testing.T) {
 	var nilP *Principal
-	if nilP.IsUser() || nilP.IsAdministrator() {
+	if nilP.IsUser() {
 		t.Error("nil のプリンシパルが真を返した")
 	}
 
 	op := &Principal{ActorKind: ActorKindUser, SystemRole: SystemRoleOperator}
 	if !op.IsUser() {
 		t.Error("IsUser = false, want true")
-	}
-	if op.IsAdministrator() {
-		t.Error("オペレータが IsAdministrator = true を返した")
-	}
-
-	admin := &Principal{ActorKind: ActorKindUser, SystemRole: SystemRoleAdministrator}
-	if !admin.IsAdministrator() {
-		t.Error("IsAdministrator = false, want true")
 	}
 
 	agent := &Principal{ActorKind: ActorKindAgent}

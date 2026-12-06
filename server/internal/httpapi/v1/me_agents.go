@@ -3,8 +3,8 @@
 // **登録するのは本人である。** Requirements.md 10.9.1 の系統B（メンバーの参画）が
 // 「誰が」の欄に「参加する本人」を挙げており、トークンは 10.10.3 のとおり
 // 参加者ごとに発行する。**4.4（/me/tokens）と同じく権限キーを要求しない**
-// ——agent.register / agent.token.issue は「他人のエージェントを管理する」側の
-// 権限であり、自分のものには要らない。
+// ——自分のエージェントの登録とトークンの発行は本人の操作である（他人のエージェントの
+// トークンを発行する機能は無い。DbDesign.md 6.40）。
 //
 // **1件が表すのは「ある参加者の手元で動くクライアント1つ」である。** 人ではない。
 // キーは（所有者・クライアント種別・プロジェクト）の3つ組で、同じ人が
@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -33,6 +34,7 @@ import (
 	"github.com/boyaki-machine/project-backyard/server/internal/audit"
 	"github.com/boyaki-machine/project-backyard/server/internal/auth"
 	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/apierr"
+	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/middleware"
 	"github.com/boyaki-machine/project-backyard/server/internal/store/gen"
 	"github.com/boyaki-machine/project-backyard/server/internal/ulidgen"
 )
@@ -129,6 +131,11 @@ func validateAgentEnvSuffix(v string) (string, *apierr.Detail) {
 // readiness / scope まで開けるので、**エージェントが自分の縛りを緩められる**
 // （DbDesign.md 6.13）。
 //
+// **comment.edit_own も入れる**（pb-375）。pb_update_note が要求する権限で、
+// **自分が書いたコメントの誤記を直すのは書いた本人の通常の仕事**である。
+// 「自分が書いたものか」は REST が行を読んで判定する（comments.go）ので、
+// 所有者や他の参加者のコメントには届かない。
+//
 // **既に発行済みのトークンには入らない。** scopes は access_token の jsonb 列として
 // 発行時に固定されるので（0002）、既定を増やしても遡って効かない。使うには
 // トークンを発行し直す（4.5.3 の「有効なトークンは1件につき1本」）。
@@ -136,9 +143,15 @@ func validateAgentEnvSuffix(v string) (string, *apierr.Detail) {
 // **昇順で持つ。** auth.EffectivePermissions が昇順で返すので、応答の並びと
 // 突き合わせるときに並べ替えが要らない。
 var agentDefaultScopes = []string{
+	"activity.view",
 	"agent.run",
+	"analytics.view",
 	"comment.create",
+	"comment.edit_own",
+	"doc.internal.view",
+	"doc.restricted.view",
 	"doc.view",
+	"plan.view",
 	"project.view",
 	"ticket.assign",
 	"ticket.create",
@@ -171,7 +184,8 @@ var agentDefaultScopes = []string{
 // 渡せる——所有者との積で消えるとはいえ、アドミニストレータが所有者のときは
 // 消えない。
 // 計画権限は任意の追加。一般編集と委任の管理は付与しない。
-var agentGrantableScopes = []string{"doc.edit", "ticket.actual_point.edit", "delegation.evaluate", "ticket.plan.edit"}
+// 文書の区分の編集（doc.internal.edit / doc.restricted.edit）は doc.edit と同じ扱い（Design.md 6.4.8）。
+var agentGrantableScopes = []string{"doc.edit", "doc.internal.edit", "doc.restricted.edit", "ticket.actual_point.edit", "delegation.evaluate", "ticket.plan.edit", "tag.edit", "sprint.manage", "schedule_baseline.create"}
 
 // agentAllowedScopes は発行時に受け付ける権限の全体（既定 ∪ 足せるもの）。
 func agentAllowedScopes() map[string]bool {
@@ -187,7 +201,7 @@ func agentAllowedScopes() map[string]bool {
 
 // resolveAgentScopes は 4.5.3 の scopes を検証して並べ替える。
 //
-// **省略（nil）は既定8件。** 空配列 [] は「絞り込みなし」ではなく**空のスコープ**
+// **省略（nil）は既定16件。** 空配列 [] は「絞り込みなし」ではなく**空のスコープ**
 // として扱い、422 で弾く——4.4.2 の個人トークンは [] を「絞り込みなし」と
 // 定めており（本人の全権が乗る）、エージェントで同じ意味に取ると
 // **既定より広いトークンが黙って出る**。語彙が同じで意味が逆になる欄は作らない。
@@ -222,6 +236,50 @@ func resolveAgentScopes(in []string) ([]string, *apierr.Error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// ownerLackedGrant は、足せる権限（agentGrantableScopes）のうち、所有者がエージェントの
+// プロジェクトで持たないものを1つ返す。無ければ空（ApiDesign.md 4.5.3。pb-384）。
+//
+// **所有者が持たない権限はエージェントに足させない。** 実効権限は所有者との積なので
+// 足しても効かないが、効かない権限が載ったトークンは「PM の補佐ができる」と読めてしまう。
+// 一般メンバー配下のエージェントには PM を支援する権限を割り当てられない、を発行の口で守る。
+//
+// 所有者の権限は middleware.projectAuthz と同じ式（システムロール ∪ プロジェクトロール、
+// 呼び出し元のトークンのスコープとの積）で求める。
+func ownerLackedGrant(ctx context.Context, q gen.Querier, p *auth.Principal, projectKey pgtype.Text, scopes []string) (string, error) {
+	var grants []string
+	for _, k := range scopes {
+		if slices.Contains(agentGrantableScopes, k) {
+			grants = append(grants, k)
+		}
+	}
+	if len(grants) == 0 {
+		return "", nil
+	}
+	systemPerms, err := middleware.ComputeSystemPermissions(ctx, q, p.SystemRole, p.Scopes)
+	if err != nil {
+		return "", err
+	}
+	var projectPerms []string
+	if projectKey.Valid {
+		rows, err := q.FindProjectAuthzByKey(ctx, gen.FindProjectAuthzByKeyParams{ActorID: p.AuthzActorID(), ProjectKey: projectKey.String})
+		if err != nil {
+			return "", fmt.Errorf("所有者の権限を読めない: %w", err)
+		}
+		for _, row := range rows {
+			if row.PermissionKey.Valid {
+				projectPerms = append(projectPerms, row.PermissionKey.String)
+			}
+		}
+	}
+	owned := auth.EffectivePermissions(systemPerms, projectPerms, p.Scopes)
+	for _, k := range grants {
+		if !auth.HasPermission(owned, k) {
+			return k, nil
+		}
+	}
+	return "", nil
 }
 
 // projectRef は応答の project 部分（ApiDesign.md 4.5.1）。
@@ -1000,7 +1058,7 @@ func (h *handler) updateMyAgent(w http.ResponseWriter, r *http.Request) {
 
 type createAgentTokenRequest struct {
 	ExpiresInDays *int `json:"expires_in_days"`
-	// Scopes は省略可（ApiDesign.md 4.5.3。手順26a）。省略すると既定8件。
+	// Scopes は省略可（ApiDesign.md 4.5.3。手順26a）。省略すると既定16件。
 	Scopes []string `json:"scopes"`
 }
 
@@ -1085,6 +1143,17 @@ func (h *handler) createMyAgentToken(w http.ResponseWriter, r *http.Request) {
 				WithMessage("無効化されたエージェントにはトークンを発行できません。先に有効化してください")
 		}
 		projectKey = ag.ProjectKey.String
+
+		lacked, err := ownerLackedGrant(ctx, q, p, ag.ProjectKey, scopes)
+		if err != nil {
+			return err
+		}
+		if lacked != "" {
+			return apierr.New(apierr.ValidationFailed).WithDetails(apierr.Detail{
+				Field: "scopes", Code: "not_owned",
+				Message: "あなたがこのプロジェクトで持っていない権限は、エージェントに足せません: " + lacked,
+			})
+		}
 
 		// **有効なトークンは1件につき1本**（4.5.3）。再発行のときは
 		// それまでの有効なトークンを失効させる。**同じトランザクションで

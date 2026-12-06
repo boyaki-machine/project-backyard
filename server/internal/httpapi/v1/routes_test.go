@@ -3,9 +3,12 @@ package v1
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/boyaki-machine/project-backyard/server/internal/auth"
 	"github.com/boyaki-machine/project-backyard/server/internal/store/gen"
@@ -223,9 +226,9 @@ func tagRouteFake(t *testing.T, projectRole string) *fakeQuerier {
 	// システムロール側からは ticket.view を外す。残したままだと、
 	// プロジェクトロールを持たない利用者にも権限が渡り、
 	// 「メンバーかどうか」ではなく「システムロール」を測ることになる。
-	q.permissions[auth.SystemRoleOperator] = []string{"project.view"}
+	q.permissions[auth.SystemRoleNone] = []string{"project.view"}
 	q.permissions["project_member"] = []string{"ticket.view", "ticket.create"}
-	q.permissions["project_admin"] = []string{"ticket.view", "project.edit"}
+	q.permissions["project_owner"] = []string{"ticket.view", "project.edit"}
 	q.projectIDByKey = map[string]string{"demo": testProjectID}
 	q.tagByID = map[string]gen.GetTagByIDRow{}
 	q.sprintByID = map[string]gen.GetSprintByIDRow{}
@@ -233,13 +236,12 @@ func tagRouteFake(t *testing.T, projectRole string) *fakeQuerier {
 	return q
 }
 
-// callAsMember はオペレータとして叩く。
+// callAsMember はシステムロールを持たない利用者として叩く。
 //
-// **アドミニストレータでは非メンバーの経路を検証できない。** projectAuthz の
-// Reachable は `(RoleKey != "" || IsAdministrator())` であり、アドミニストレータは
-// メンバーでなくても全プロジェクトへ到達する（middleware/authz.go）。
-// ここで見たいのはプロジェクトロール側の判定なので、システムロールは
-// オペレータに落とす。
+// **アドミニストレータでは非メンバーの経路を検証できない。** 非メンバーでも、
+// 要求する権限をシステムロールの層で持てば届き（middleware/authz.go）、
+// アドミニストレータは全権限を持つ。ここで見たいのはプロジェクトロール側の
+// 判定なので、システムロールは外す。
 func callAsMember(q *fakeQuerier, method, path, body string) *httptest.ResponseRecorder {
 	var req *http.Request
 	if body == "" {
@@ -247,7 +249,7 @@ func callAsMember(q *fakeQuerier, method, path, body string) *httptest.ResponseR
 	} else {
 		req = httptest.NewRequest(method, path, strings.NewReader(body))
 	}
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleOperator)})
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleNone)})
 	if method != http.MethodGet {
 		addCSRF(req)
 	}
@@ -290,13 +292,13 @@ func TestTagRoutesSplitReadAndWritePermissions(t *testing.T) {
 
 // project.edit を持つプロジェクト管理者は定義を変えられる。
 func TestTagRoutesAllowProjectAdmin(t *testing.T) {
-	q := tagRouteFake(t, "project_admin")
+	q := tagRouteFake(t, "project_owner")
 	rec := callAsMember(q, http.MethodPost, "/api/v1/projects/demo/tags", `{"name":"設計"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201 (%s)", rec.Code, rec.Body.String())
 	}
 
-	q2 := tagRouteFake(t, "project_admin")
+	q2 := tagRouteFake(t, "project_owner")
 	rec2 := callAsMember(q2, http.MethodPost, "/api/v1/projects/demo/sprints", `{"name":"Sprint 4"}`)
 	if rec2.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201 (%s)", rec2.Code, rec2.Body.String())
@@ -319,10 +321,10 @@ func TestTagRoutesHideProjectFromNonMember(t *testing.T) {
 
 // 状態変更系は CSRF を要求する（2.4）。
 func TestTagWriteRequiresCSRF(t *testing.T) {
-	q := tagRouteFake(t, "project_admin")
+	q := tagRouteFake(t, "project_owner")
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/projects/demo/tags",
 		strings.NewReader(`{"name":"設計"}`))
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleOperator)})
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleNone)})
 	// CSRF を付けない。
 	rec := httptest.NewRecorder()
 	router(q).ServeHTTP(rec, req)
@@ -414,7 +416,7 @@ func TestTicketRoutesAllowCreateForMember(t *testing.T) {
 }
 
 func TestTicketRoutesAllowMoveWithTicketEdit(t *testing.T) {
-	q := ticketRouteFake(t, "project_admin", "ticket.view", "ticket.create", "ticket.edit")
+	q := ticketRouteFake(t, "project_owner", "ticket.view", "ticket.create", "ticket.edit")
 	rec := callAsMember(q, http.MethodPost, "/api/v1/projects/demo/tickets/31/move",
 		`{"position":"last"}`)
 	if rec.Code != http.StatusOK {
@@ -436,7 +438,7 @@ func TestTicketWriteRequiresCSRF(t *testing.T) {
 	q := ticketRouteFake(t, "project_member", "ticket.view", "ticket.create")
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/projects/demo/tickets",
 		strings.NewReader(`{"type":"task","title":"x"}`))
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleOperator)})
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleNone)})
 	// CSRF を付けない。
 	rec := httptest.NewRecorder()
 	router(q).ServeHTTP(rec, req)
@@ -498,7 +500,7 @@ func TestTicketDetailRoutesSplitPermissions(t *testing.T) {
 }
 
 // **ticket.delete だけは「持たない人」が実在する**——operator は
-// 持たず、administrator と project_admin だけが持つ（migration 0010）。
+// 持たず、administrator と project_owner だけが持つ（migration 0010）。
 // ここでは編集・遷移が通ることと、削除だけが 403 になることを並べて見る。
 func TestTicketDeleteNeedsItsOwnPermission(t *testing.T) {
 	const path = "/api/v1/projects/demo/tickets/31"
@@ -545,8 +547,8 @@ func TestTicketDeleteNeedsItsOwnPermission(t *testing.T) {
 // chi は静的なセグメントをパラメータより先に照合するが、宣言の順序を変えた
 // ときに気づけるよう明示で測る。
 func TestTicketSeqAndSubroutesDoNotCollide(t *testing.T) {
-	q := detailRouteFake(t, "project_admin",
-		"ticket.view", "ticket.edit", "ticket.transition", "ticket.delete")
+	q := detailRouteFake(t, "project_owner",
+		"ticket.view", "plan.view", "ticket.edit", "ticket.transition", "ticket.delete")
 	q.ticket.sortRowBySeq[31] = gen.GetTicketSortRowRow{
 		ID: testTicketID, Type: "task", SortKey: txt("0|n:"), Version: 1,
 	}
@@ -683,7 +685,7 @@ func detailRouteReq(q *fakeQuerier, method, path, body string) *http.Request {
 	} else {
 		req = httptest.NewRequest(method, path, strings.NewReader(body))
 	}
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleOperator)})
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleNone)})
 	if method != http.MethodGet {
 		addCSRF(req)
 	}
@@ -706,17 +708,20 @@ func dashRouteFake(t *testing.T, projectRole string) *fakeQuerier {
 	// システムロール側から project.view を外す。残したままだと、プロジェクト
 	// ロールを持たない利用者にも権限が渡り、「メンバーかどうか」ではなく
 	// 「システムロール」を測ることになる（tagRouteFake と同じ理由）。
-	q.permissions[auth.SystemRoleOperator] = []string{}
-	q.permissions["project_viewer"] = []string{"ticket.view"}
-	q.permissions["project_member"] = []string{"ticket.view", "project.view"}
+	q.permissions[auth.SystemRoleNone] = []string{}
+	// メンバーは種類ごとの閲覧を持ち、閲覧者は ticket.view と project.view だけを持つ
+	// （Design.md 6.4.6。旧い権限では集計・活動履歴に届かないことを測る）。
+	q.permissions["project_viewer"] = []string{"ticket.view", "project.view"}
+	q.permissions["project_member"] = []string{"ticket.view", "project.view", "analytics.view", "activity.view"}
 	q.projectIDByKey = map[string]string{"demo": testProjectID}
 	q.ticket.activityAll = nil
 	q.withProjectMember("demo", projectRole)
 	return q
 }
 
-// **2本とも project.view である**（9.13）。ticket.view では通らない。
-func TestDashboardRoutesRequireProjectView(t *testing.T) {
+// **集計・推移は analytics.view、活動履歴は activity.view（と ticket.view）である**（9.13、
+// Design.md 6.4.6）。project.view と ticket.view だけでは通らない。
+func TestDashboardRoutesRequireDataViewPermissions(t *testing.T) {
 	paths := []string{
 		"/api/v1/projects/demo/stats",
 		"/api/v1/projects/demo/activity",
@@ -730,7 +735,7 @@ func TestDashboardRoutesRequireProjectView(t *testing.T) {
 			}
 		})
 		t.Run(path+"/viewer", func(t *testing.T) {
-			// ticket.view はあるが project.view が無い。**403 であって 404 ではない**
+			// ticket.view と project.view はあるが種類の権限が無い。**403 であって 404 ではない**
 			// ——到達はできる（メンバーである）が権限が足りない。
 			rec := callAsMember(dashRouteFake(t, "project_viewer"), http.MethodGet, path, "")
 			if rec.Code != http.StatusForbidden {
@@ -789,17 +794,17 @@ func docRouteFake(t *testing.T, projectRole string) *fakeQuerier {
 	t.Helper()
 	q := newFake(t)
 	// システムロール側の operator は doc.view を持ち doc.edit を持たない（8.1.4）。
-	q.permissions[auth.SystemRoleOperator] = []string{"project.view", "doc.view"}
+	q.permissions[auth.SystemRoleNone] = []string{"project.view", "doc.view"}
 	q.permissions["project_member"] = []string{"doc.view"}
 	q.permissions["project_viewer"] = []string{"doc.view"}
-	q.permissions["project_admin"] = []string{"doc.view", "doc.edit"}
+	q.permissions["project_owner"] = []string{"doc.view", "doc.edit"}
 	q.projectIDByKey = map[string]string{"demo": testProjectID}
 	q.docs = docFakeState{
 		tree: []gen.ListDocumentTreeRow{
-			{ID: testDocRulesID, Slug: "rules", Title: "規約", SortOrder: 20, Version: 3},
+			{ID: testDocRulesID, Slug: "rules", Title: "規約", SortOrder: 20, Version: 3, Classification: "general"},
 		},
 		byID: map[string]gen.GetDocumentRow{
-			testDocRulesID: {ID: testDocRulesID, Slug: "rules", Title: "規約", Version: 3},
+			testDocRulesID: {ID: testDocRulesID, Slug: "rules", Title: "規約", Version: 3, Classification: "general"},
 		},
 		bodies:         map[string]string{testDocRulesID: "本文\n"},
 		nextSortOrder:  30,
@@ -844,7 +849,7 @@ func TestDocRoutesSplitReadAndWritePermissions(t *testing.T) {
 
 // doc.edit を持つプロジェクト管理者は書ける。
 func TestDocRoutesAllowProjectAdmin(t *testing.T) {
-	q := docRouteFake(t, "project_admin")
+	q := docRouteFake(t, "project_owner")
 	rec := callAsMember(q, http.MethodPost, "/api/v1/projects/demo/docs",
 		`{"slug":"decisions","title":"判断の記録"}`)
 	if rec.Code != http.StatusCreated {
@@ -868,7 +873,7 @@ func TestDocRoutesHideProjectFromNonMember(t *testing.T) {
 
 // /docs と /docs/* は衝突しない（chi は静的なセグメントを先に照合する）。
 func TestDocRoutesWildcardDoesNotSwallowIndex(t *testing.T) {
-	q := docRouteFake(t, "project_admin")
+	q := docRouteFake(t, "project_owner")
 	rec := callAsMember(q, http.MethodGet, "/api/v1/projects/demo/docs", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("目次: status = %d, want 200 (%s)", rec.Code, rec.Body.String())
@@ -880,11 +885,11 @@ func TestDocRoutesWildcardDoesNotSwallowIndex(t *testing.T) {
 
 // 状態変更系は CSRF を要求する（2.4）。
 func TestDocWriteRequiresCSRF(t *testing.T) {
-	q := docRouteFake(t, "project_admin")
+	q := docRouteFake(t, "project_owner")
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/projects/demo/docs",
 		strings.NewReader(`{"slug":"x","title":"題"}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleOperator)})
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tokenAs(q, auth.SystemRoleNone)})
 	rec := httptest.NewRecorder()
 	routerWithDeps(Deps{Queries: q, Tx: &fakeTxRunner{q: q}}).ServeHTTP(rec, req)
 
@@ -893,5 +898,83 @@ func TestDocWriteRequiresCSRF(t *testing.T) {
 	}
 	if got := errorOf(t, rec).Code; got != "csrf_failed" {
 		t.Errorf("error.code = %q, want csrf_failed", got)
+	}
+}
+
+// ── 書き込みの口の閲覧権限（Design.md 6.4.6）──────────────────────────────
+
+// allPermissionKeysForRouteTest は権限カタログの全キー（Design.md 6.4.2）。評価を除く。
+var allPermissionKeysForRouteTest = []string{
+	"project.view", "project.create", "project.edit", "project.archive", "project.delete",
+	"project.membership.manage", "project.planning.manage", "tag.edit", "sprint.manage",
+	"schedule_baseline.create", "plan.view", "analytics.view", "activity.view",
+	"ticket.view", "ticket.create", "ticket.edit", "ticket.transition", "ticket.close",
+	"ticket.assign", "ticket.delete", "ticket.reference.edit", "ticket.self_edit",
+	"ticket.actual_point.edit", "ticket.plan.edit", "ticket.execution.edit",
+	"comment.create", "comment.edit_own", "comment.delete_any", "doc.view", "doc.edit",
+	"delegation.manage", "delegation.evaluate", "agent.setup", "agent.run", "agent.manage",
+	"role.manage",
+}
+
+// **チケット配下・文書・予定の書き込みの口は、閲覧の権限が無ければ必ず 403**（Design.md 6.4.6）。
+// ルートを列挙して確かめるので、口を足したときに宣言を忘れると落ちる。書き込みの権限は
+// 全部持たせ、閲覧の権限だけを1つ外す——403 になるのは閲覧の宣言があるときだけである。
+func TestWriteRoutesRequireViewPermission(t *testing.T) {
+	param := regexp.MustCompile(`\{[^}]+\}`)
+	cases := []struct {
+		view  string
+		match func(path string) bool
+	}{
+		{"ticket.view", func(p string) bool { return strings.HasPrefix(p, "/api/v1/projects/{key}/tickets") }},
+		{"plan.view", func(p string) bool {
+			return strings.HasPrefix(p, "/api/v1/projects/{key}/schedule-baselines") ||
+				strings.HasPrefix(p, "/api/v1/projects/{key}/tickets/{seq}/links") ||
+				strings.HasPrefix(p, "/api/v1/projects/{key}/tickets/{seq}/reschedule")
+		}},
+		{"doc.view", func(p string) bool { return strings.HasPrefix(p, "/api/v1/projects/{key}/docs") }},
+	}
+	for _, c := range cases {
+		t.Run(c.view, func(t *testing.T) {
+			q := newFake(t)
+			q.permissions[auth.SystemRoleNone] = []string{}
+			q.permissions["project_member"] = slices.DeleteFunc(slices.Clone(allPermissionKeysForRouteTest),
+				func(p string) bool { return p == c.view })
+			q.projectIDByKey = map[string]string{"demo": testProjectID}
+			q.withProjectMember("demo", "project_member")
+
+			routes, ok := routerWithDeps(Deps{Queries: q, Tx: &fakeTxRunner{q: q}}).(chi.Routes)
+			if !ok {
+				t.Fatal("ルータが chi.Routes でない")
+			}
+			tested := 0
+			if err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+				if method == http.MethodGet || method == http.MethodHead || !c.match(route) {
+					return nil
+				}
+				path := strings.ReplaceAll(route, "/*", "/rules")
+				path = param.ReplaceAllStringFunc(path, func(p string) string {
+					switch p {
+					case "{key}":
+						return "demo"
+					case "{seq}", "{version}":
+						return "1"
+					default:
+						return "01K0000000000000000000000A"
+					}
+				})
+				tested++
+				if rec := callAsMember(q, method, path, `{}`); rec.Code != http.StatusForbidden {
+					t.Errorf("%s %s：%s が無いのに status = %d, want 403（body=%s）",
+						method, route, c.view, rec.Code, rec.Body.String())
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if tested == 0 {
+				t.Fatalf("%s：対象の書き込みの口が1本も見つからない（列挙の条件が外れている）", c.view)
+			}
+			t.Logf("%s：%d 本を確かめた", c.view, tested)
+		})
 	}
 }

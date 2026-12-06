@@ -123,7 +123,7 @@ func TestAuditIntegration(t *testing.T) {
 	adminID, operatorID := ulidgen.New(), ulidgen.New()
 	adminEmail, operatorEmail := "audit-admin-"+strings.ToLower(adminID)+"@example.com", "audit-operator-"+strings.ToLower(operatorID)+"@example.com"
 	seedUserWithRole(t, ctx, pool, q, adminID, adminEmail, auth.SystemRoleAdministrator)
-	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleNone)
 	adminSession, operatorSession := loginAs(t, r, adminEmail), loginAs(t, r, operatorEmail)
 	marker := ulidgen.New()
 	base := time.Now().UTC().Truncate(time.Second)

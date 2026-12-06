@@ -8,7 +8,7 @@
 //
 // **入口ごとに違うのは3点だけ**で、いずれも CreateParams で表す。
 //
-//	作成者のアクター      HTTP は認証されたプリンシパル、CLI は定義ファイルの project_admin
+//	作成者のアクター      HTTP は認証されたプリンシパル、CLI は定義ファイルの project_owner
 //	作成者のメンバー登録  HTTP だけが行う（CLI は定義ファイルのメンバーを別途登録する）
 //	監査の detail の via  CLI だけが "pb dev seed" を足す
 //
@@ -32,7 +32,7 @@ import (
 
 // CreatorRoleKey は作成者に与えるプロジェクトロール（ApiDesign.md 5.3）。
 // 値は DbDesign.md 7.3 のシードにある role.key で、FK が存在を保証する。
-const CreatorRoleKey = "project_admin"
+const CreatorRoleKey = "project_owner"
 
 // DefaultDocTemplateKey は複製する文書テンプレートの束（DbDesign.md 8.1.2）。
 //
@@ -54,10 +54,10 @@ type CreateParams struct {
 	WorkflowTemplate string
 
 	// CreatedBy は project / document の created_by に入るアクター。
-	// 無効（NULL）でもよい——CLI は定義ファイルに project_admin がいなければ空になる。
+	// 無効（NULL）でもよい——CLI は定義ファイルに project_owner がいなければ空になる。
 	CreatedBy pgtype.Text
 
-	// RegisterCreatorAsAdmin は CreatedBy を project_admin として
+	// RegisterCreatorAsAdmin は CreatedBy を project_owner として
 	// project_member へ登録するかどうか。
 	//
 	// **HTTP だけが true。** CLI は定義ファイルの members をそのまま登録するので、
@@ -74,7 +74,7 @@ type CreateParams struct {
 //  2. project_counter を初期化する
 //  3. テンプレートから workflow / workflow_status / workflow_transition を複製する
 //  4. テンプレートから document を複製する（DbDesign.md 8.1.2）
-//  5. 作成者を project_member（project_admin）として登録する（HTTP のみ）
+//  5. 作成者を project_member（project_owner）として登録する（HTTP のみ）
 //  6. audit_log へ記録する
 //
 // **キーの重複はそのまま返す。** 呼び出し側が pgconn.PgError の 23505 を見て
@@ -254,7 +254,10 @@ func copyDocumentTemplates(ctx context.Context, q gen.Querier, p CreateParams) e
 			BodyMd:    t.BodyMd,
 			SortOrder: t.SortOrder,
 			PackMode:  t.PackMode,
-			CreatedBy: p.CreatedBy,
+			// テンプレートの文書は一般の区分で入る（DbDesign.md 6.39）。作った時点の
+			// プロジェクトの既定も一般なので、違いが出ない。
+			Classification: "general",
+			CreatedBy:      p.CreatedBy,
 		}); err != nil {
 			return fmt.Errorf("文書 %q を複製できない: %w", t.Slug, err)
 		}

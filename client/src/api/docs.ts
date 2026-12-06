@@ -17,6 +17,7 @@ import type { components } from './schema'
 
 export type DocTreeList = components['schemas']['DocTreeList']
 export type DocTreeItem = components['schemas']['DocTreeItem']
+export type DocClassification = components['schemas']['DocTreeList']['classifications'][number]
 export type DocOutlineItem = components['schemas']['DocOutlineItem']
 export type Doc = components['schemas']['Doc']
 export type DocSection = components['schemas']['DocSection']

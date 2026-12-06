@@ -87,21 +87,24 @@ PB は、アジャイル・ウォーターフォールのどちらの進め方�
 
 | 分類 | 機能 |
 |---|---|
-| **プロジェクト** | プロジェクトの一覧・ダッシュボード・メンバーと役割 |
-| **チケット** | バックログ（親子の階層・絞り込み）、ガントチャート（予定の帯と依存の線。ドラッグで編集、Excel へ出力）、チケットの詳細、検索、ステータスの遷移、タグ、完了条件（DoD） |
+| **プロジェクト** | プロジェクトの一覧・ダッシュボード・メンバーと役割・スプリント |
+| **チケット** | バックログ（親子の階層・絞り込み）、ガントチャート（予定の帯と依存の線。ドラッグで編集、Excel へ出力）、チケットの詳細、検索、ステータスの遷移、タグ、完了条件（DoD）、作業実績の記録 |
+| **進捗分析** | エージェントの作業実績（期間ごとの実行・トークン・結果） |
 | **プロジェクト文書** | 規約・価値観・判断の記録などを Markdown で書き、全員とエージェントで共有する |
 | **AI エージェント** | MCP サーバ、エージェントの登録と資格情報の発行、リポジトリへ置く設定ファイルの生成、コンテキストパック、完了レポート |
 | **認証** | パスワード、多要素認証（認証アプリ）、パスキー、API トークン |
 | **管理** | ユーザー管理、アプリケーション設定、TLS 証明書、DB のバックアップと復元、監査ログとCSV出力 |
 | **通知・自律実行** | 自分宛ての通知、計画・評価・確認待ちを通じたエージェントへの作業委任 |
-| **表示言語** | 日本語・英語（利用者ごとに切り替え） |
+| **表示** | 日本語・英語（利用者ごとに切り替え）、スマートフォン・タブレット向けの表示 |
 
 ### 準備中の機能
 
 画面の枠はありますが、中身はまだありません。
 
 - カンバンボード
-- 承認キュー、プロジェクトメモリ、進捗分析、プロジェクトのヒストリー
+- プロジェクトのヒストリー
+
+承認キューとプロジェクトメモリは構想の段階で、画面もまだありません。
 
 機能ごとの仕様は [docs/design/Requirements.md](docs/design/Requirements.md)（要件）と [docs/design/GuiDesign.md](docs/design/GuiDesign.md)（画面）にあります。
 
@@ -113,8 +116,8 @@ PB は、アジャイル・ウォーターフォールのどちらの進め方�
 [Docker](https://www.docker.com/)（または [Rancher Desktop](https://rancherdesktop.io/) などの互換環境）が要ります。
 
 ```sh
-git clone <このリポジトリの URL>
-cd ProjectBackyard
+git clone https://github.com/boyaki-machine/project-backyard.git
+cd project-backyard
 
 # 一式を作る。ARCH は端末の CPU に合わせる（Apple シリコンは arm64、Intel / AMD は amd64）
 make release TARGET=compose ARCH=arm64
@@ -281,6 +284,7 @@ PB は、次のオープンソースソフトウェアの上に成り立って�
 | [chi](https://github.com/go-chi/chi) | HTTP ルータ | MIT |
 | [pgx](https://github.com/jackc/pgx) | PostgreSQL ドライバ | MIT |
 | [goose](https://github.com/pressly/goose) | スキーマのマイグレーション | MIT |
+| [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk) | MCP サーバ | Apache-2.0 / MIT（移行中） |
 | [go-webauthn](https://github.com/go-webauthn/webauthn) | パスキー | BSD-3-Clause |
 | [argon2id](https://github.com/alexedwards/argon2id) | パスワードのハッシュ | MIT |
 | [ulid](https://github.com/oklog/ulid) | ID の生成 | Apache-2.0 |
@@ -315,8 +319,11 @@ PB は、次のオープンソースソフトウェアの上に成り立って�
 | [DbDesign.md](docs/design/DbDesign.md) | DB のスキーマとマイグレーション |
 | [ApiDesign.md](docs/design/ApiDesign.md)・[openapi.yaml](docs/design/openapi.yaml) | REST API |
 | [GuiDesign.md](docs/design/GuiDesign.md) | 画面・画面遷移・配色 |
+| [Delegation.md](docs/design/Delegation.md) | 自律実行（エージェントへの作業委任・評価・確認待ち）の設計 |
 | [Development.md](docs/Development.md) | ソースから動かす手順 |
 | [Testing.md](docs/Testing.md) | 試験の設計 |
+| [Security.md](docs/Security.md) | 依存・コンテナ・秘密情報の検査と、公開前の確認 |
+| [Delegation-Guide.md](docs/Delegation-Guide.md) | 自律実行の使い方 |
 
 ### 技術スタック
 

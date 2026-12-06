@@ -132,7 +132,7 @@ func TestManagedAgentIntegration(t *testing.T) {
 	memberID := ulidgen.New()
 	memberEmail := "control-member-" + memberID + "@example.com"
 	q := gen.New(f.pool)
-	seedUserWithRole(t, ctx, f.pool, q, memberID, memberEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, f.pool, q, memberID, memberEmail, auth.SystemRoleNone)
 	if _, e := f.pool.Exec(ctx, `INSERT INTO project_member(project_id,actor_id,role_key) SELECT id,$1,'project_member' FROM project WHERE key=$2`, memberID, f.key); e != nil {
 		t.Fatal(e)
 	}
@@ -160,7 +160,7 @@ func TestManagedAgentIntegration(t *testing.T) {
 		t.Fatalf("cross project stop status=%d", rec.Code)
 	}
 	// A project admin with an ordinary system role can manage the same target.
-	if _, e := f.pool.Exec(ctx, `UPDATE project_member SET role_key='project_admin' WHERE actor_id=$1`, memberID); e != nil {
+	if _, e := f.pool.Exec(ctx, `UPDATE project_member SET role_key='project_owner' WHERE actor_id=$1`, memberID); e != nil {
 		t.Fatal(e)
 	}
 	rec = getWithCookie(f.r, f.base+"/agents", memberSession)

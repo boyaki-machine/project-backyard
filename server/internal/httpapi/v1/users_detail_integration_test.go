@@ -61,7 +61,7 @@ func TestAdminUserDetailIntegration(t *testing.T) {
 	seedUserWithRole(t, ctx, pool, q, admin2ID, admin2Email, auth.SystemRoleAdministrator)
 	operatorID := ulidgen.New()
 	operatorEmail := "dtl-op-" + operatorID + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleNone)
 
 	adminSession := loginAs(t, r, adminEmail)
 	operatorSession := loginAs(t, r, operatorEmail)
@@ -190,7 +190,7 @@ func TestAdminUserDetailIntegration(t *testing.T) {
 	t.Run("自分自身のロール変更と無効化は409", func(t *testing.T) {
 		version := userVersion(t, r, adminSession, adminID)
 
-		role := patchUserAs(r, adminSession, adminID, version, `{"system_role":"operator"}`)
+		role := putSystemRoleAs(r, adminSession, adminID, version, `{"system_role":"pb_operator"}`)
 		if role.Code != http.StatusConflict {
 			t.Fatalf("ロール変更 status = %d, want 409（body=%s）", role.Code, role.Body.String())
 		}
@@ -254,13 +254,13 @@ func TestAdminUserDetailIntegration(t *testing.T) {
 
 		// 降格でも減る。**現在値は毎回読み直す**（前の操作の結果を固定値で書かない）。
 		v = userVersion(t, r, adminSession, admin2ID)
-		if rec := patchUserAs(r, adminSession, admin2ID, v, `{"system_role":"operator"}`); rec.Code != http.StatusOK {
+		if rec := putSystemRoleAs(r, adminSession, admin2ID, v, `{"system_role":null}`); rec.Code != http.StatusOK {
 			t.Fatalf("降格 status = %d, want 200（body=%s）", rec.Code, rec.Body.String())
 		}
 		t.Cleanup(func() {
 			// **途中で落ちても admin2 を管理者へ戻す。**
 			cv := userVersion(t, r, adminSession, admin2ID)
-			if rec := patchUserAs(r, adminSession, admin2ID, cv, `{"system_role":"administrator"}`); rec.Code != http.StatusOK {
+			if rec := putSystemRoleAs(r, adminSession, admin2ID, cv, `{"system_role":"pb_administrator"}`); rec.Code != http.StatusOK {
 				t.Errorf("admin2 を戻せない status = %d（body=%s）", rec.Code, rec.Body.String())
 			}
 		})
@@ -403,20 +403,20 @@ func TestAdminUserDetailIntegration(t *testing.T) {
 		})
 
 		path := "/api/v1/admin/users/" + id + "/memberships/" + key
-		first := putWithCookie(r, path, adminSession, `{"role":"project_member"}`)
+		first := putWithCookie(r, path, adminSession, `{"roles":["project_member"]}`)
 		if first.Code != http.StatusOK {
 			t.Fatalf("1回目 status = %d, want 200（body=%s）", first.Code, first.Body.String())
 		}
 		joined := viewOf(t, first)["joined_at"]
 
 		// **ロールを変えても joined_at は動かない**（6.3 の joined_at が意味を失う）。
-		second := putWithCookie(r, path, adminSession, `{"role":"project_admin"}`)
+		second := putWithCookie(r, path, adminSession, `{"roles":["project_owner"]}`)
 		if second.Code != http.StatusOK {
 			t.Fatalf("2回目 status = %d, want 200（body=%s）", second.Code, second.Body.String())
 		}
 		view := viewOf(t, second)
-		if view["role"] != "project_admin" {
-			t.Errorf("role = %v, want project_admin", view["role"])
+		if fmt.Sprint(view["roles"]) != "[project_owner]" {
+			t.Errorf("roles = %v, want [project_owner]", view["roles"])
 		}
 		if view["joined_at"] != joined {
 			t.Errorf("joined_at = %v, want %v（ロール変更で動かさない）", view["joined_at"], joined)
@@ -440,7 +440,7 @@ func TestAdminUserDetailIntegration(t *testing.T) {
 	t.Run("存在しないプロジェクトへの付与は404", func(t *testing.T) {
 		id, _, _ := createTarget(t, "nomember")
 		rec := putWithCookie(r, "/api/v1/admin/users/"+id+"/memberships/no-such-"+uniq[:6],
-			adminSession, `{"role":"project_member"}`)
+			adminSession, `{"roles":["project_member"]}`)
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("status = %d, want 404（body=%s）", rec.Code, rec.Body.String())
 		}
@@ -502,7 +502,7 @@ func TestAdminUserDetailIntegration(t *testing.T) {
 			{http.MethodPost, path + "/password-reset", `{}`},
 			{http.MethodPost, path + "/sessions/revoke", ""},
 			{http.MethodPost, path + "/mfa/reset", ""},
-			{http.MethodPut, path + "/memberships/whatever", `{"role":"project_member"}`},
+			{http.MethodPut, path + "/memberships/whatever", `{"roles":["project_member"]}`},
 			{http.MethodDelete, path + "/memberships/whatever", ""},
 		}
 		for _, c := range cases {
@@ -567,6 +567,14 @@ func patchUserAs(
 	r http.Handler, token, id string, version int, body string,
 ) *httptest.ResponseRecorder {
 	return bodyWithCookie(r, http.MethodPatch, "/api/v1/admin/users/"+id, token, body,
+		strconv.Quote(strconv.Itoa(version)))
+}
+
+// putSystemRoleAs は 6.4.1 の PUT /admin/users/:id/system-role を送る。
+func putSystemRoleAs(
+	r http.Handler, token, id string, version int, body string,
+) *httptest.ResponseRecorder {
+	return bodyWithCookie(r, http.MethodPut, "/api/v1/admin/users/"+id+"/system-role", token, body,
 		strconv.Quote(strconv.Itoa(version)))
 }
 

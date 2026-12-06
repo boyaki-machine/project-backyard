@@ -55,16 +55,16 @@ func TestMeAgentsIntegration(t *testing.T) {
 
 	// ── 材料を作る ───────────────────────────────────────────
 	//
-	// 所有者は operator（システムロール）＋ project_admin（プロジェクトロール）。
-	// project_admin は doc.edit を持つ。operator は 0040 以降も
+	// 所有者は operator（システムロール）＋ project_owner（プロジェクトロール）。
+	// project_owner は doc.edit を持つ。operator は 0040 以降も
 	// doc.view を持つが、doc.edit はプロジェクトロールから得る。
 	ownerID := ulidgen.New()
 	ownerEmail := "agt-owner-" + uniq + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, ownerID, ownerEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, ownerID, ownerEmail, auth.SystemRoleNone)
 
 	otherID := ulidgen.New()
 	otherEmail := "agt-other-" + uniq + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, otherID, otherEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, otherID, otherEmail, auth.SystemRoleNone)
 
 	adminID := ulidgen.New()
 	adminEmail := "agt-admin-" + uniq + "@example.com"
@@ -84,7 +84,7 @@ func TestMeAgentsIntegration(t *testing.T) {
 		}
 	})
 	if err := q.AddProjectMember(ctx, gen.AddProjectMemberParams{
-		ProjectID: projectID, ActorID: ownerID, RoleKey: "project_admin",
+		ProjectID: projectID, ActorID: ownerID, RoleKey: "project_owner",
 	}); err != nil {
 		t.Fatalf("メンバーを追加できない: %v", err)
 	}
@@ -204,7 +204,7 @@ func TestMeAgentsIntegration(t *testing.T) {
 			return false
 		}
 		if !has("doc.view") {
-			t.Errorf("doc.view が無い（所有者は project_admin で持つはず）: %v", perms)
+			t.Errorf("doc.view が無い（所有者は project_owner で持つはず）: %v", perms)
 		}
 		if !has("ticket.view") {
 			t.Errorf("ticket.view が無い: %v", perms)
@@ -477,7 +477,7 @@ func TestMeAgentsIntegration(t *testing.T) {
 			t.Errorf("既定の scopes = %v, want %d件", def.Scopes, len(agentDefaultScopes))
 		}
 
-		// doc.edit を足す。**所有者は project_admin なので積で消えない。**
+		// doc.edit を足す。**所有者は project_owner なので積で消えない。**
 		with := append(append([]string{}, agentDefaultScopes...), "doc.edit")
 		raw, err := json.Marshal(with)
 		if err != nil {
@@ -621,7 +621,7 @@ func TestMeAgentsIntegration(t *testing.T) {
 
 		victimID := ulidgen.New()
 		victimEmail := "agt-victim-" + strings.ToLower(victimID) + "@example.com"
-		seedUserWithRole(t, ctx, pool, q, victimID, victimEmail, auth.SystemRoleOperator)
+		seedUserWithRole(t, ctx, pool, q, victimID, victimEmail, auth.SystemRoleNone)
 		if err := q.AddProjectMember(ctx, gen.AddProjectMemberParams{
 			ProjectID: projectID, ActorID: victimID, RoleKey: "project_member",
 		}); err != nil {

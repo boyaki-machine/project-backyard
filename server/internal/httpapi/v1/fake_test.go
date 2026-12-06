@@ -262,33 +262,34 @@ type fakeQuerier struct {
 	//
 	// detailUser が GetAdminUser の戻り。detailUserErr に pgx.ErrNoRows を
 	// 入れると「居ない（または kind が user でない）」を表せる。
-	detailUser        gen.GetAdminUserRow
-	detailUserErr     error
-	identityRows      []gen.ListUserIdentitiesRow
-	membershipRows    []gen.ListUserProjectMembershipsRow
-	sessionRows       []gen.ListUserSessionsRow
-	activeAdmins      int64
-	updateUserParams  []gen.UpdateAdminUserProfileParams
-	updateUserRows    int64
-	updateUserErr     error
-	updateActorParams []gen.UpdateAdminUserActorParams
-	subjectUpdates    []gen.UpdateLocalIdentitySubjectParams
-	appUserExists     bool
-	commentCount      int64
-	deletedActors     []string
-	deleteUserRows    int64
-	credentialID      string
-	credentialErr     error
-	credentialResets  []gen.ResetLocalCredentialParams
-	revokedActors     []string
-	revokedSessions   int64
-	upsertedMembers   []gen.UpsertProjectMemberParams
-	membershipRow     gen.GetProjectMembershipRow
-	deletedMembers    []gen.DeleteProjectMemberParams
-	deleteMemberRows  int64
-	invalidatedCaches []string
-	projectIDByKey    map[string]string
-	projectRoles      map[string]bool
+	detailUser             gen.GetAdminUserRow
+	detailUserErr          error
+	identityRows           []gen.ListUserIdentitiesRow
+	membershipRows         []gen.ListUserProjectMembershipsRow
+	sessionRows            []gen.ListUserSessionsRow
+	activeAdmins           int64
+	updateUserParams       []gen.UpdateAdminUserProfileParams
+	updateSystemRoleParams []gen.UpdateAdminUserSystemRoleParams
+	updateUserRows         int64
+	updateUserErr          error
+	updateActorParams      []gen.UpdateAdminUserActorParams
+	subjectUpdates         []gen.UpdateLocalIdentitySubjectParams
+	appUserExists          bool
+	commentCount           int64
+	deletedActors          []string
+	deleteUserRows         int64
+	credentialID           string
+	credentialErr          error
+	credentialResets       []gen.ResetLocalCredentialParams
+	revokedActors          []string
+	revokedSessions        int64
+	memberRoles            []string // ListProjectMemberRoles が返す、対象の今のロール
+	memberRoleAdds         []gen.AddProjectMemberRolesParams
+	membershipRow          gen.GetProjectMembershipRow
+	memberRoleRemoves      []gen.RemoveProjectMemberRolesExceptParams
+	invalidatedCaches      []string
+	projectIDByKey         map[string]string
+	projectRoles           map[string]bool
 
 	// 自分自身（手順15。ApiDesign.md 4.2 / 4.3）
 	//
@@ -525,6 +526,14 @@ func (q *fakeQuerier) GetActorProfile(_ context.Context, actorID string) (gen.Ge
 func (q *fakeQuerier) ListRolePermissions(_ context.Context, roleKey string) ([]string, error) {
 	q.roleCalls++
 	return q.permissions[roleKey], nil
+}
+
+// ListProjectRolePermissions はプロジェクトでのロールの権限（DbDesign.md 6.38）。フェイクは
+// 差分を持たないので、組み込みロールの権限をそのまま返す。
+func (q *fakeQuerier) ListProjectRolePermissions(
+	_ context.Context, arg gen.ListProjectRolePermissionsParams,
+) ([]string, error) {
+	return q.permissions[arg.RoleKey], nil
 }
 
 func (q *fakeQuerier) ListProjectMembershipsByActor(context.Context, string) ([]gen.ListProjectMembershipsByActorRow, error) {
@@ -962,7 +971,7 @@ func loginRow(t *testing.T) gen.FindLocalLoginByEmailRow {
 		DisplayName:  "田中",
 		IsActive:     true,
 		Email:        testEmail,
-		SystemRole:   auth.SystemRoleAdministrator,
+		SystemRole:   pgtype.Text{String: auth.SystemRoleAdministrator, Valid: true},
 		Locale:       "ja",
 		Timezone:     "Asia/Tokyo",
 		IdentityID:   testIdentity,
@@ -976,9 +985,9 @@ func newFake(t *testing.T) *fakeQuerier {
 	return &fakeQuerier{
 		loginRow: loginRow(t),
 		permissions: map[string][]string{
-			auth.SystemRoleAdministrator: {"project.view", "ticket.view", "user.manage"},
-			auth.SystemRoleOperator:      {"project.view", "ticket.view"},
-			"project_admin":              {"ticket.close"},
+			auth.SystemRoleAdministrator: {"project.view", "ticket.view", "user.manage", "user.role.assign", "project.membership.manage"},
+			auth.SystemRoleOperator:      {"user.manage", "project.membership.manage", "project.archive"},
+			"project_owner":              {"ticket.close"},
 		},
 	}
 }
@@ -1169,6 +1178,15 @@ func (q *fakeQuerier) UpdateAdminUserProfile(_ context.Context, arg gen.UpdateAd
 	return q.updateUserRows, nil
 }
 
+func (q *fakeQuerier) UpdateAdminUserSystemRole(_ context.Context, arg gen.UpdateAdminUserSystemRoleParams) (int64, error) {
+	q.opLog = append(q.opLog, "UpdateAdminUserSystemRole")
+	q.updateSystemRoleParams = append(q.updateSystemRoleParams, arg)
+	if q.updateUserErr != nil {
+		return 0, q.updateUserErr
+	}
+	return q.updateUserRows, nil
+}
+
 func (q *fakeQuerier) UpdateAdminUserActor(_ context.Context, arg gen.UpdateAdminUserActorParams) error {
 	q.opLog = append(q.opLog, "UpdateAdminUserActor")
 	q.updateActorParams = append(q.updateActorParams, arg)
@@ -1310,9 +1328,25 @@ func (q *fakeQuerier) IsProjectScopedRole(_ context.Context, key string) (bool, 
 	return q.projectRoles[key], nil
 }
 
-func (q *fakeQuerier) UpsertProjectMember(_ context.Context, arg gen.UpsertProjectMemberParams) error {
-	q.opLog = append(q.opLog, "UpsertProjectMember")
-	q.upsertedMembers = append(q.upsertedMembers, arg)
+func (q *fakeQuerier) ListProjectMemberRoles(context.Context, gen.ListProjectMemberRolesParams) ([]string, error) {
+	return slices.Clone(q.memberRoles), nil
+}
+
+func (q *fakeQuerier) RemoveProjectMemberRolesExcept(_ context.Context, arg gen.RemoveProjectMemberRolesExceptParams) error {
+	q.opLog = append(q.opLog, "RemoveProjectMemberRolesExcept")
+	q.memberRoleRemoves = append(q.memberRoleRemoves, arg)
+	q.memberRoles = slices.DeleteFunc(q.memberRoles, func(r string) bool { return !slices.Contains(arg.KeepRoles, r) })
+	return nil
+}
+
+func (q *fakeQuerier) AddProjectMemberRoles(_ context.Context, arg gen.AddProjectMemberRolesParams) error {
+	q.opLog = append(q.opLog, "AddProjectMemberRoles")
+	q.memberRoleAdds = append(q.memberRoleAdds, arg)
+	for _, r := range arg.Roles {
+		if !slices.Contains(q.memberRoles, r) {
+			q.memberRoles = append(q.memberRoles, r)
+		}
+	}
 	return nil
 }
 
@@ -1321,13 +1355,8 @@ func (q *fakeQuerier) GetProjectMembership(_ context.Context, arg gen.GetProject
 	if row.ProjectID == "" {
 		row.ProjectID = arg.ProjectID
 	}
+	row.Roles = slices.Clone(q.memberRoles)
 	return row, nil
-}
-
-func (q *fakeQuerier) DeleteProjectMember(_ context.Context, arg gen.DeleteProjectMemberParams) (int64, error) {
-	q.opLog = append(q.opLog, "DeleteProjectMember")
-	q.deletedMembers = append(q.deletedMembers, arg)
-	return q.deleteMemberRows, nil
 }
 
 // ── ロール・権限カタログ（手順14。ApiDesign.md 7.1 / 7.2）─────────
@@ -1584,10 +1613,16 @@ type ticketFakeState struct {
 
 	updated    []gen.UpdateTicketParams
 	updateRows int64
-	deleted    []gen.DeleteTicketParams
+	deleted    []gen.DeleteTicketsParams
 	deleteRows int64
-	detached   []string
-	descendant bool
+	// subtree は 9.5.3 の部分木（根の id → 子孫の id。根を含まない）。無ければ根だけ
+	subtree map[string][]string
+	// workAffected は作業記録の配分先（消えるチケットの id → 配分していた相手）
+	workAffected map[string][]string
+	// effortRecalc は実績を計算し直したチケットの id（EnsureTicketEffort の呼び出し順）
+	effortRecalc []string
+	detached     []string
+	descendant   bool
 	// descendantPairs は (ancestor, candidate) ごとに答えを変えたいときだけ使う
 	// ——pb-246 の委任の木の判定は、同じ呼び出しの中で「親子の循環か」
 	// （ancestor=自分）と「委任の木に属するか」（ancestor=委任の根）を
@@ -2232,6 +2267,35 @@ func (q *fakeQuerier) DeleteTicketReference(
 	}
 	q.ticket.references = append(q.ticket.references[:i], q.ticket.references[i+1:]...)
 	return 1, nil
+}
+
+// IsTicketOnStage は詳細の on_stage（9.5.1）。フェイクは親子をたどらず、自分の staged_at だけを見る。
+// **opLog に積まない**——詳細を組むたびに呼ばれるので、操作の順序を見る試験を揺らさない。
+// 親子をたどる定義は結合テスト（tickets_staged_integration_test.go）で確かめる。
+func (q *fakeQuerier) IsTicketOnStage(_ context.Context, id string) (bool, error) {
+	for _, row := range q.ticket.bySeq {
+		if row.ID == id {
+			return row.StagedAt != nil, nil
+		}
+	}
+	return false, nil
+}
+
+// UnstageTicketUnderParent は 9.5.2（pb-478）。SQL と同じく、段に居て親がエピック以外の行だけを降ろす。
+func (q *fakeQuerier) UnstageTicketUnderParent(_ context.Context, arg gen.UnstageTicketUnderParentParams) (int64, error) {
+	q.opLog = append(q.opLog, "UnstageTicketUnderParent")
+	for seq, row := range q.ticket.bySeq {
+		if row.ID != arg.ID || row.StagedAt == nil || !row.ParentSeq.Valid {
+			continue
+		}
+		if parent, ok := q.ticket.bySeq[row.ParentSeq.Int32]; ok && parent.Type == ticketTypeEpic {
+			return 0, nil
+		}
+		row.StagedAt = nil
+		q.ticket.bySeq[seq] = row
+		return 1, nil
+	}
+	return 0, nil
 }
 
 func (q *fakeQuerier) CountTicketComments(_ context.Context, _ string) (int64, error) {
@@ -2974,8 +3038,15 @@ func (q *fakeQuerier) UpdateTicket(_ context.Context, arg gen.UpdateTicketParams
 	return q.ticket.updateRows, nil
 }
 
-func (q *fakeQuerier) DeleteTicket(_ context.Context, arg gen.DeleteTicketParams) (int64, error) {
-	q.opLog = append(q.opLog, "DeleteTicket")
+// ListTicketSubtreeIDs は id 順で返す（実物と同じ。根を先頭に置くのは呼ぶ側）。
+func (q *fakeQuerier) ListTicketSubtreeIDs(_ context.Context, rootID string) ([]string, error) {
+	ids := append([]string{rootID}, q.ticket.subtree[rootID]...)
+	slices.Sort(ids)
+	return ids, nil
+}
+
+func (q *fakeQuerier) DeleteTickets(_ context.Context, arg gen.DeleteTicketsParams) (int64, error) {
+	q.opLog = append(q.opLog, "DeleteTickets")
 	q.ticket.deleted = append(q.ticket.deleted, arg)
 	return q.ticket.deleteRows, nil
 }
@@ -3562,11 +3633,30 @@ func (q *fakeQuerier) CountActorWorkRecords(context.Context, string) (int64, err
 
 func (q *fakeQuerier) LockWorkProject(context.Context, string) error { return nil }
 
-func (q *fakeQuerier) ListWorkDeletionAffectedTickets(context.Context, string) ([]string, error) {
+func (q *fakeQuerier) ListWorkDeletionAffectedTickets(_ context.Context, id string) ([]string, error) {
+	return q.ticket.workAffected[id], nil
+}
+
+func (q *fakeQuerier) EnsureTicketEffort(_ context.Context, id string) error {
+	q.ticket.effortRecalc = append(q.ticket.effortRecalc, id)
+	return nil
+}
+
+// 実績の計算し直し（recalculateEffort）が通る最小限。**作業記録が無い**として答える
+// ——9.5.3 の削除が、部分木の外の誰を計算し直したかは EnsureTicketEffort で見る。
+func (q *fakeQuerier) GetWorkTotals(context.Context, string) (gen.GetWorkTotalsRow, error) {
+	return gen.GetWorkTotalsRow{}, nil
+}
+
+func (q *fakeQuerier) GetWorkBase(context.Context, string) (gen.TicketWorkBase, error) {
+	return gen.TicketWorkBase{}, pgx.ErrNoRows
+}
+
+func (q *fakeQuerier) GetLiveWorkPointInputs(context.Context, string) ([]gen.GetLiveWorkPointInputsRow, error) {
 	return nil, nil
 }
 
-func (q *fakeQuerier) EnsureTicketEffort(context.Context, string) error { return nil }
+func (q *fakeQuerier) ClearTicketEffortAuto(context.Context, string) error { return nil }
 
 func (q *fakeQuerier) GetWorkPolicyDocument(context.Context, pgtype.Text) (gen.GetWorkPolicyDocumentRow, error) {
 	return gen.GetWorkPolicyDocumentRow{}, pgx.ErrNoRows
@@ -3574,8 +3664,8 @@ func (q *fakeQuerier) GetWorkPolicyDocument(context.Context, pgtype.Text) (gen.G
 func (q *fakeQuerier) HasTicketOpenWork(context.Context, gen.HasTicketOpenWorkParams) (bool, error) {
 	return false, nil
 }
-func (q *fakeQuerier) GetOpenWorkSession(context.Context, gen.GetOpenWorkSessionParams) (string, error) {
-	return "", pgx.ErrNoRows
+func (q *fakeQuerier) HasOtherOpenWorkOnTicket(context.Context, gen.HasOtherOpenWorkOnTicketParams) (bool, error) {
+	return false, nil
 }
 func (q *fakeQuerier) GetPausedDelegationRootForActor(context.Context, gen.GetPausedDelegationRootForActorParams) (int32, error) {
 	return 0, pgx.ErrNoRows

@@ -2,7 +2,7 @@ import { type Page, type Route } from '@playwright/test'
 
 const actor = {
   id: '01K00000000000000000000000', kind: 'user', display_name: 'Test User',
-  email: 'test@example.com', system_role: 'administrator', locale: 'ja',
+  email: 'test@example.com', system_role: 'pb_administrator', locale: 'ja',
   timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false,
 }
 const status = { key: 'todo', name: '未着手', category: 'todo', sort_order: 1 }
@@ -34,7 +34,7 @@ export async function mockEditingTicket(page: Page, locale: 'ja' | 'en', options
     const path = url.pathname
     if (path === '/api/v1/me') return reply(route, {
       actor: { ...actor, locale }, permissions: [],
-      projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view', 'ticket.view', 'ticket.edit', 'ticket.actual_point.edit'] }],
+      projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.edit', 'ticket.actual_point.edit'] }],
       expires_at: 4070908800000,
     })
     if (path === '/api/v1/projects/demo') return reply(route, {
@@ -50,7 +50,7 @@ export async function mockEditingTicket(page: Page, locale: 'ja' | 'en', options
         await options.beforePatch?.()
         if (state.failures > 0) {
           state.failures--
-          return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'conflict', message: '保存を確認してください', details: [] } }) })
+          return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'conflict', message: '他の変更と競合しました。最新の状態を読み込んでからやり直してください', details: [] } }) })
         }
         Object.assign(item, body, { version: item.version + 1 })
       }

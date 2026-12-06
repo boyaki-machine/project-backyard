@@ -158,6 +158,12 @@ func (h *handler) updateTicket(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, e)
 		return
 	}
+	// **実行モード・readiness・スコープ境界は ticket.execution.edit が要る**（9.5.2、
+	// DbDesign.md 6.36）。ticket.edit を持つメンバーでも、縛る側の欄は変えられない。
+	if e := requireExecutionFields(r, key, raw); e != nil {
+		apierr.Write(w, r, e)
+		return
+	}
 	_, point := raw["actual_point"]
 	_, versionField := raw["actual_point_version"]
 	if point || versionField {
@@ -176,7 +182,11 @@ func (h *handler) updateTicket(w http.ResponseWriter, r *http.Request) {
 	// （Design.md 6.4.1 の式は1か所にしか無い）。
 	if patch.AssigneeID.Set {
 		a := auth.ProjectAuthzFromContext(r.Context(), key)
-		if a == nil || !auth.HasPermission(a.Permissions, permTicketAssign) {
+		target := ""
+		if !patch.AssigneeID.Null {
+			target = patch.AssigneeID.Value
+		}
+		if !canAssignTo(a, auth.PrincipalFromContext(r.Context()), target) {
 			apierr.Write(w, r, apierr.New(apierr.Forbidden).
 				WithMessage("担当者を変更する権限がありません"))
 			return
@@ -269,6 +279,18 @@ func (h *handler) updateTicket(w http.ResponseWriter, r *http.Request) {
 		// 「いつ担当が誰から誰へ変わったか」を出せるようにするため。
 		if err := recordTicketFieldChanges(ctx, q, rec, projectID, before, patch); err != nil {
 			return err
+		}
+
+		// **オンステージの行をオンステージの親の下へ移したら、段から降ろす**
+		// （9.5.2。pb-478）。子は親と一緒に運ばれる。検証（resolveTicketPatch）を
+		// 通った後なので、ここへ来るのは新しい親が段に出ているときだけである。
+		// 親がエピックなら段に残る（表示上のトップレベル）ので触らない
+		if before.StagedAt != nil && patch.ParentSeq.Set && !patch.ParentSeq.Null {
+			if _, err := q.UnstageTicketUnderParent(ctx, gen.UnstageTicketUnderParentParams{
+				ProjectID: projectID, ID: before.ID,
+			}); err != nil {
+				return fmt.Errorf("チケット %d を段から降ろせない: %w", seq, err)
+			}
 		}
 
 		// **オンステージの配下へ付け替えたら、部分木ごと進行中のスプリントへ入れる**
@@ -503,16 +525,28 @@ func (h *handler) resolveTicketPatch(
 	// ── オンステージの規則を破らせない（9.5.2）──────────────────
 	//
 	// **9.4.1 が move で 422 not_stageable に倒している条件と同じもの**を、
-	// PATCH からも迂回できないようにする。**自動で段から降ろす方式は採らない**
-	// ——種別や親を変えただけのつもりの利用者が、オンステージから消えたことに
-	// 気づく手段がないため（9.5.2）。
+	// PATCH からも迂回できないようにする。**新しい親がオンステージに居ないなら、
+	// 自動で段から降ろす方式は採らない**——種別や親を変えただけのつもりの利用者が、
+	// オンステージから消えたことに気づく手段がないため（9.5.2）。
+	//
+	// **新しい親がオンステージに居るなら受け付ける**（pb-478）。子は段に出たまま
+	// 親の下へ移るので消えて見えない。staged_at は更新の後で外す（unstageUnderParent）。
 	if before.StagedAt != nil && (patch.Type.Set || patch.ParentSeq.Set) {
 		newType := before.Type
 		if patch.Type.Set {
 			newType = patch.Type.Value
 		}
-		if !stageable(newType, newParentType) {
-			message := "オンステージのチケットを配下にはできません。先にバックログへ戻してください"
+		ok := stageable(newType, newParentType)
+		if !ok && newType != ticketTypeEpic && patch.ParentSeq.Set && !patch.ParentSeq.Null {
+			onStage, err := q.IsTicketOnStage(ctx, params.ParentID.String)
+			if err != nil {
+				return params, apierr.New(apierr.InternalError).
+					WithCause(fmt.Errorf("新しい親の段を読めない: %w", err))
+			}
+			ok = onStage
+		}
+		if !ok {
+			message := "オンステージのチケットは、バックログにあるチケットの配下にはできません。オンステージのチケットを親に選ぶか、先にバックログへ戻してください"
 			if newType == ticketTypeEpic {
 				message = "オンステージのチケットをエピックにはできません。先にバックログへ戻してください"
 			}
@@ -1110,8 +1144,15 @@ func denySelfEditFields(r *http.Request, key string, raw updateTicketRequest) *a
 		}
 		return nil
 	}
+	// **self_edit と plan.edit を両方持つなら、予定の項目は plan.edit で通す**（pb-384）。
+	// エージェントは既定で self_edit を持つので、ここで塞ぐと plan.edit を足しても
+	// 時間重複チェックとアンカーを変えられない。
+	planEdit := auth.HasPermission(a.Permissions, "ticket.plan.edit")
 	var denied []string
 	for _, field := range selfEditDeniedFields {
+		if planEdit && slices.Contains(planEditFields, field) {
+			continue
+		}
 		if _, ok := raw[field]; ok {
 			denied = append(denied, field)
 		}
@@ -1125,6 +1166,48 @@ func denySelfEditFields(r *http.Request, key string, raw updateTicketRequest) *a
 		WithMessage(fmt.Sprintf("次の項目を変更する権限がありません: %s",
 			strings.Join(denied, " / "))).
 		WithCause(fmt.Errorf("ticket.self_edit では書けない項目が来た: %v", denied))
+}
+
+// executionFields は ticket.execution.edit が要る項目（9.5.2、DbDesign.md 6.36）。
+var executionFields = []string{"execution_mode", "readiness", "readiness_note", "scope"}
+
+// requireExecutionFields は、縛る側の欄を送った呼び出し元が ticket.execution.edit を持つかを見る。
+//
+// **self_edit だけの呼び出し元は denySelfEditFields が先に断っている**ので、ここへ来るのは
+// ticket.edit を持つ人（メンバー以上）である。どの項目で断ったかを本文に出す。
+func requireExecutionFields(r *http.Request, key string, raw updateTicketRequest) *apierr.Error {
+	var sent []string
+	for _, f := range executionFields {
+		if _, ok := raw[f]; ok {
+			sent = append(sent, f)
+		}
+	}
+	if len(sent) == 0 {
+		return nil
+	}
+	a := auth.ProjectAuthzFromContext(r.Context(), key)
+	if a != nil && auth.HasPermission(a.Permissions, permTicketExecutionEdit) {
+		return nil
+	}
+	return apierr.New(apierr.Forbidden).
+		WithMessage(fmt.Sprintf("次の項目を変更する権限がありません: %s", strings.Join(sent, " / "))).
+		WithCause(fmt.Errorf("%s を持たずに %v を送った", permTicketExecutionEdit, sent))
+}
+
+// canAssignTo は、担当を target（空は外す）にしてよいかを返す（9.3 / 9.5.2）。
+//
+// **ticket.assign を持てば誰でもよい。持たなくても、自分を担当にするだけなら許す**
+// （メンバーは「自分を担当にするだけ」。Design.md 6.4.3）。エージェントの「自分」は所有者である
+// （6.5 の委譲）。**外す・他人にするには ticket.assign が要る**——担当が決まっているチケットを
+// 取り上げられないようにするため。
+func canAssignTo(a *auth.ProjectAuthz, p *auth.Principal, target string) bool {
+	if a == nil {
+		return false
+	}
+	if auth.HasPermission(a.Permissions, permTicketAssign) {
+		return true
+	}
+	return target != "" && p != nil && target == p.AuthzActorID()
 }
 
 // planEditFields は ticket.plan.edit だけを持つ呼び出し元が送れる項目（9.5.2）。

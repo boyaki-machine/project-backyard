@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/boyaki-machine/project-backyard/server/internal/auth"
 	"github.com/boyaki-machine/project-backyard/server/internal/config"
 	"github.com/boyaki-machine/project-backyard/server/internal/mfa"
@@ -47,7 +49,7 @@ func challengeRow(expiresIn time.Duration) *gen.FindMfaLoginChallengeRow {
 		DisplayName: "田中",
 		IsActive:    true,
 		Email:       testEmail,
-		SystemRole:  auth.SystemRoleAdministrator,
+		SystemRole:  pgtype.Text{String: auth.SystemRoleAdministrator, Valid: true},
 		Locale:      "ja",
 		Timezone:    "Asia/Tokyo",
 		Theme:       "system",

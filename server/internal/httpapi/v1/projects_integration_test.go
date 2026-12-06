@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgtype"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -55,7 +56,7 @@ func TestProjectsIntegration(t *testing.T) {
 		auth.SystemRoleAdministrator)
 	operatorID := ulidgen.New()
 	seedUserWithRole(t, ctx, pool, q, operatorID, "proj-op-"+operatorID+"@example.com",
-		auth.SystemRoleOperator)
+		auth.SystemRoleNone)
 
 	adminSession := loginAs(t, r, "proj-admin-"+adminID+"@example.com")
 	operatorSession := loginAs(t, r, "proj-op-"+operatorID+"@example.com")
@@ -84,8 +85,8 @@ func TestProjectsIntegration(t *testing.T) {
 	if len(projectID) != 26 {
 		t.Fatalf("id = %v, want ULID", created["id"])
 	}
-	if created["my_role"] != project.CreatorRoleKey {
-		t.Errorf("my_role = %v, want %s", created["my_role"], project.CreatorRoleKey)
+	if roles, _ := created["my_roles"].([]any); len(roles) != 1 || roles[0] != project.CreatorRoleKey {
+		t.Errorf("my_roles = %v, want [%s]", created["my_roles"], project.CreatorRoleKey)
 	}
 	wf, ok := created["workflow"].(map[string]any)
 	if !ok {
@@ -155,8 +156,8 @@ func TestProjectsIntegration(t *testing.T) {
 	if got, _ := item["progress"].(float64); got != 0.75 {
 		t.Errorf("progress = %v, want 0.75", item["progress"])
 	}
-	if item["my_role"] != project.CreatorRoleKey {
-		t.Errorf("my_role = %v, want %s", item["my_role"], project.CreatorRoleKey)
+	if roles, _ := item["my_roles"].([]any); len(roles) != 1 || roles[0] != project.CreatorRoleKey {
+		t.Errorf("my_roles = %v, want [%s]", item["my_roles"], project.CreatorRoleKey)
 	}
 
 	// ⑤ 並び替えは5項目 × 2方向すべてが実際に実行できること
@@ -258,7 +259,7 @@ func seedUserWithRole(
 	})
 
 	if err := q.CreateAppUser(ctx, gen.CreateAppUserParams{
-		ActorID: actorID, Email: email, SystemRole: systemRole,
+		ActorID: actorID, Email: email, SystemRole: pgtype.Text{String: systemRole, Valid: systemRole != ""},
 	}); err != nil {
 		t.Fatalf("app_user を作れない: %v", err)
 	}

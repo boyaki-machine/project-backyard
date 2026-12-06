@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/oklog/ulid/v2"
 
@@ -171,6 +173,73 @@ func TestAuthenticatedRoutesRejectAnonymous(t *testing.T) {
 		}
 		if body.Error.RequestID == "" {
 			t.Errorf("%s: request_id が空。ミドルウェアの順序が崩れている", route.path)
+		}
+	}
+}
+
+// anonymousRoutes は資格情報なしで届いてよいルートの許可リスト。
+//
+// **公開の口を足すときは、ここへの追加が要る。** 足さずに認証グループの外へ
+// ルートを置くと TestEveryRouteRejectsAnonymous が落ちる——それが狙いである。
+var anonymousRoutes = map[string]bool{
+	"GET /healthcheck":                  true, // 死活監視（ApiDesign.md 2.11）
+	"POST /api/v1/auth/login":           true, // ApiDesign.md 3.1
+	"POST /api/v1/auth/login/mfa":       true, // ApiDesign.md 3.4
+	"POST /api/v1/auth/passkey/options": true, // ApiDesign.md 3.5
+	"POST /api/v1/auth/login/passkey":   true, // ApiDesign.md 3.6
+}
+
+// 全ルートを資格情報なしで叩き、401 にならないものが許可リストと一致することを見る。
+//
+// TestAuthenticatedRoutesRejectAnonymous は代表の2本しか見ない。こちらは chi.Walk で
+// **定義されたルートを漏れなく**数えるので、認証グループの外へ置き間違えたルートを拾う。
+//
+// 依存を空にしているので、認証を通らない口のハンドラは中で panic しうる
+// （passkey/options は挑戦を DB に置こうとする）。**ルートに届いたことだけが
+// 知りたい**ので、panic は「401 ではなかった」と数える。
+func TestEveryRouteRejectsAnonymous(t *testing.T) {
+	h := NewRouter(Deps{Queries: emptyQuerier{}})
+	routes, ok := h.(chi.Routes)
+	if !ok {
+		t.Fatalf("NewRouter が chi.Routes を返さない（%T）", h)
+	}
+	param := regexp.MustCompile(`\{[^}]+\}`)
+
+	reached := map[string]bool{}
+	total := 0
+	err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		total++
+		path := strings.ReplaceAll(param.ReplaceAllString(route, "x1"), "/*", "/x")
+		code := func() (code int) {
+			defer func() {
+				if recover() != nil {
+					code = -1
+				}
+			}()
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader("{}")))
+			return rec.Code
+		}()
+		if code != http.StatusUnauthorized {
+			reached[method+" "+route] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("chi.Walk: %v", err)
+	}
+	if total < 100 {
+		t.Fatalf("走査したルートが %d 本しかない。Walk が全体を辿れていない", total)
+	}
+
+	for key := range reached {
+		if !anonymousRoutes[key] {
+			t.Errorf("%s が資格情報なしで 401 にならない。認証グループの外に置いていないか（公開の口なら anonymousRoutes に足す）", key)
+		}
+	}
+	for key := range anonymousRoutes {
+		if !reached[key] {
+			t.Errorf("許可リストの %s が 401 を返した、または存在しない。リストを実装に合わせる", key)
 		}
 	}
 }

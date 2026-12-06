@@ -37,6 +37,7 @@ import { clientKindLabel } from '../lib/agents'
 import type { AgentClientKind, AgentScopes } from '../api/me'
 import { formatDate, formatDateTime } from '../lib/datetime'
 import { useAuthStore } from '../stores/auth'
+import { useUiStore } from '../stores/ui'
 
 /** 有効期限の選択肢（`GuiDesign.md` 5.8.1 と同じ3つ。値域は 1〜365） */
 const EXPIRY_CHOICES = [30, 90, 365] as const
@@ -80,6 +81,12 @@ const actionError = ref<ApiError | null>(null)
  * 無効化のまま置く選択が残る（`GuiDesign.md` 5.8.2）。
  */
 const showInactive = ref(false)
+
+/**
+ * モバイル表示（`GuiDesign.md` 2.7.5「エージェント連携」）。**接続の状態の確認と無効化（停止）だけを出す。**
+ * 登録・トークンの発行と失効・接続の手順・評価と実行監視は PC の画面で行う（設定ファイルの書き出しを伴うため）。
+ */
+const ui = useUiStore()
 
 const inactiveCount = computed(() => items.value.filter((a) => !a.is_active).length)
 
@@ -196,26 +203,41 @@ const issuing = ref(false)
 const issueError = ref<ApiError | null>(null)
 const newExpiresInDays = ref<number>(90)
 /**
- * 憲章の編集（`doc.edit`）を許すか（`ApiDesign.md` 4.5.3。手順26a）。
+ * 追加の権限の選択肢（`ApiDesign.md` 4.5.3 の許可リスト。手順26a・pb-288・pb-384）。
  *
  * **既定は外す。** `Design.md` 6.5 が「載せるかはそのエージェントが誰に
  * 付いているかで決まる」と定めており、押さなければ既定のまま（4.5.9）になる。
+ *
+ * **所有者がそのプロジェクトで持たない権限は出さない**（4.5.3。pb-384）。サーバも発行を
+ * 拒む——一般メンバー配下のエージェントに PM を支援する権限を割り当てさせない。
+ * `delegationOnly` は自律実行が無効なら出さない（`Delegation.md` 1.3。pb-353）。
  */
-const allowDocEdit = ref(false)
-const allowActualPointEdit = ref(false)
-const allowPlanEdit = ref(false)
-const canAllowPlanEdit = computed(() => agentScopes.value?.grantable.includes('ticket.plan.edit') ?? false)
-/** 自律実行の評価（`delegation.evaluate`。`Delegation.md` 15章 D5）。評価エージェントに指定するものだけが持つ */
-const allowEvaluate = ref(false)
-const canAllowEvaluate = computed(() => agentScopes.value?.grantable.includes('delegation.evaluate') ?? false)
+const grantSources: { key: string; label: string; hint?: string; delegationOnly?: boolean; extra?: string[] }[] = [
+  // 区分（内部・限定）の編集は、所有者が持つものだけを一緒に載せる（`Design.md` 6.4.8）
+  { key: 'doc.edit', label: 'プロジェクト文書の編集を許す', hint: '憲章を書き換えられるようになります。', extra: ['doc.internal.edit', 'doc.restricted.edit'] },
+  { key: 'ticket.actual_point.edit', label: '実績ポイントの記録を許す' },
+  { key: 'ticket.plan.edit', label: '依存・順序・段・日程の変更を許す', hint: '承認した計画を反映するエージェントや、PM を補佐するエージェントに追加します。' },
+  { key: 'tag.edit', label: 'タグの作成・変更を許す', hint: 'PM を補佐するエージェントに追加します。' },
+  { key: 'sprint.manage', label: 'スプリントの作成・変更・開始・終了を許す', hint: 'PM を補佐するエージェントに追加します。' },
+  { key: 'schedule_baseline.create', label: '当初計画の版の保存を許す', hint: 'PM を補佐するエージェントに追加します。' },
+  { key: 'delegation.evaluate', label: '自律実行の評価を許す', hint: '評価エージェントに指定するエージェントにだけ追加します。', delegationOnly: true },
+]
+/** 押した追加の権限（キー） */
+const selectedGrants = ref<string[]>([])
 
-/** 「追加の権限」を押せるか。既定が引けていて、足せるものに `doc.edit` があるとき */
-const canAllowDocEdit = computed(
-  () => agentScopes.value !== null && agentScopes.value.grantable.includes('doc.edit'),
-)
-const canAllowActualPointEdit = computed(
-  () => agentScopes.value !== null && agentScopes.value.grantable.includes('ticket.actual_point.edit'),
-)
+/** 既定が引けているか。引けていなければ、どの追加の権限も押せない（`GuiDesign.md` 5.8.2） */
+const scopesLoaded = computed(() => agentScopes.value !== null)
+
+/** 発行先のエージェントについて、出す選択肢（サーバが足せるもの ∩ 所有者が持つもの） */
+const visibleGrants = computed(() => {
+  const target = issueTarget.value
+  if (!target) return []
+  return grantSources.filter((o) => {
+    if (o.delegationOnly && !auth.delegationEnabled) return false
+    if (agentScopes.value && !agentScopes.value.grantable.includes(o.key)) return false
+    return auth.canInProject(target.project.key, o.key)
+  })
+})
 
 /** 1回だけ出す発行結果。閉じると二度と出せない（4.5.3） */
 const issued = ref<IssuedAgentToken | null>(null)
@@ -239,10 +261,7 @@ function openIssue(agent: MyAgent) {
   newExpiresInDays.value = 90
   // **毎回外す。** 前に発行したときの選択を引き継ぐと、憲章を編集できる
   // トークンが気づかないうちに配られる。
-  allowDocEdit.value = false
-  allowActualPointEdit.value = false
-  allowPlanEdit.value = false
-  allowEvaluate.value = false
+  selectedGrants.value = []
   issueError.value = null
 }
 
@@ -256,16 +275,14 @@ async function issueToken() {
     // 既定が入る。押されたときは、既定を `GET /agent-scopes`（4.5.9）から取って
     // `doc.edit` を足す——**写しを画面に持たない**。
     const scopes = agentScopes.value
+    const extras = grantSources
+      .filter((o) => selectedGrants.value.includes(o.key))
+      .flatMap((o) => o.extra ?? [])
+      .filter((k) => scopes?.grantable.includes(k) && auth.canInProject(target.project.key, k))
     const token = await meApi.issueAgentToken(target.id, {
       expires_in_days: newExpiresInDays.value,
-      ...((allowDocEdit.value || allowActualPointEdit.value || allowPlanEdit.value || allowEvaluate.value) && scopes ? {
-        scopes: [
-          ...scopes.default,
-          ...(allowDocEdit.value ? ['doc.edit'] : []),
-          ...(allowActualPointEdit.value ? ['ticket.actual_point.edit'] : []),
-          ...(allowPlanEdit.value ? ['ticket.plan.edit'] : []),
-          ...(allowEvaluate.value ? ['delegation.evaluate'] : []),
-        ],
+      ...(selectedGrants.value.length > 0 && scopes ? {
+        scopes: [...scopes.default, ...selectedGrants.value, ...extras],
       } : {}),
     })
     issueTarget.value = null
@@ -480,8 +497,9 @@ function subtitle(agent: MyAgent): string {
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader :title="$ui('自分の設定')" />
+  <div class="page" :class="{ mobile: ui.mobile }">
+    <!-- モバイル表示では上部バーが画面名を出す（2.7.3） -->
+    <PageHeader v-if="!ui.mobile" :title="$ui('自分の設定')" />
 
     <div class="page-body">
       <MeTabs current="agents" />
@@ -489,12 +507,13 @@ function subtitle(agent: MyAgent): string {
       <section class="block">
         <div class="block-head">
           <h2 class="block-title">{{ $ui('エージェント') }}</h2>
-          <button type="button" class="primary" :disabled="loading" @click="openCreate"> {{ $ui('+ 登録') }} </button>
+          <button v-if="!ui.mobile" type="button" class="primary" :disabled="loading" @click="openCreate"> {{ $ui('+ 登録') }} </button>
         </div>
 
         <!-- **画面に出す日本語は1行に収める**（GuiDesign.md 6.6）。
              HTML は改行を半角空白にするので、途中で折ると全角のあいだに空きが出る -->
-        <p class="hint"> {{ $ui('ⓘ 自分の端末で動くクライアント（Claude Code / Claude Desktop / VS Code など）を登録し、その資格情報を発行します。エージェントはあなたの権限の範囲で動きます。') }} </p>
+        <p v-if="!ui.mobile" class="hint"> {{ $ui('ⓘ 自分の端末で動くクライアント（Claude Code / Claude Desktop / VS Code など）を登録し、その資格情報を発行します。エージェントはあなたの権限の範囲で動きます。') }} </p>
+        <p v-else class="hint" data-testid="m-agents-pc-hint"> {{ $ui('ⓘ ここでは接続の状態の確認と無効化だけができます。登録・トークンの発行・接続の手順は PC の画面で行います。') }} </p>
 
         <!-- 結果は操作した場所に出す（6.4）。登録・発行・失効・無効化で共通 -->
         <p v-if="actionError" class="alert" role="alert">{{ actionError.message }}</p>
@@ -533,6 +552,7 @@ function subtitle(agent: MyAgent): string {
                 <!-- 状態を色だけで示さない（9.2） -->
                 <span v-if="!a.is_active" class="state-off">{{ $ui('無効') }}</span>
                 <UserActionsMenu
+                  v-if="!ui.mobile"
                   :items="menuItems(a)"
                   :label="$ui('{value0} の操作メニュー', { value0: a.display_name })"
                   compact
@@ -542,11 +562,11 @@ function subtitle(agent: MyAgent): string {
 
               <p class="agent-meta">{{ subtitle(a) }}</p>
               <p class="agent-meta">{{ $ui('登録') }} {{ formatDateTime(a.created_at) }}</p>
-              <details><summary>{{$ui('評価と実行監視')}}</summary><AgentControls :id="a.id" :trust-level="a.trust_level" :capabilities="a.capabilities" @updated="load" /></details>
+              <details v-if="!ui.mobile"><summary>{{$ui('評価と実行監視')}}</summary><AgentControls :id="a.id" :trust-level="a.trust_level" :capabilities="a.capabilities" @updated="load" /></details>
               <!-- **環境変数名を出す**（手順28a）。ここに出さないと、登録のときに
                    決めた名前を後から確かめる場所が無い。**`export` 行そのものと
                    接続設定は手順28b** -->
-              <p class="agent-meta"> {{ $ui('環境変数') }} <code class="env-name">{{ a.token_env_name }}</code>
+              <p v-if="!ui.mobile" class="agent-meta"> {{ $ui('環境変数') }} <code class="env-name">{{ a.token_env_name }}</code>
               </p>
 
               <div class="token-box">
@@ -562,9 +582,9 @@ function subtitle(agent: MyAgent): string {
                     </span>
                     <span v-else class="not-connected">{{ $ui('未接続') }}</span>
                   </div>
-                  <p class="token-meta"> {{ $ui('発行') }} {{ formatDateTime(a.token.issued_at) }}
+                  <p v-if="!ui.mobile" class="token-meta"> {{ $ui('発行') }} {{ formatDateTime(a.token.issued_at) }}
                   </p>
-                  <p class="token-meta"> {{ $ui('有効期限') }} {{ a.token.expires_at ? formatDate(a.token.expires_at) : $ui("無期限") }}
+                  <p v-if="!ui.mobile" class="token-meta"> {{ $ui('有効期限') }} {{ a.token.expires_at ? formatDate(a.token.expires_at) : $ui("無期限") }}
                   </p>
                 </template>
                 <div v-else class="token-head">
@@ -573,6 +593,7 @@ function subtitle(agent: MyAgent): string {
                   <!-- **未発行のときだけ主ボタンで出す**（5.8.2）。登録直後の行は
                        必ずここに来るので、次の一歩を `[⋯]` に隠さない -->
                   <button
+                    v-if="!ui.mobile"
                     type="button"
                     class="primary issue-button"
                     :disabled="!a.is_active"
@@ -584,13 +605,23 @@ function subtitle(agent: MyAgent): string {
               <!-- ── 接続パネル（5.8.2、手順28b）────────────────
                    **既定は畳む。** 開くのは 1〜4 の作業だけで、接続の結果は
                    上のトークンの箱に出る -->
-              <div class="panel-row">
+              <!-- モバイル表示の操作は無効化（停止）だけ（2.7.5）。確認を挟む（6.3）。有効化は PC で行う -->
+              <button
+                v-if="ui.mobile && a.is_active"
+                type="button"
+                class="danger m-deactivate"
+                :disabled="togglingActive"
+                :aria-label="$ui('{value0} を無効化', { value0: a.display_name })"
+                @click="deactivateTarget = a"
+              >{{ $ui('無効化') }}</button>
+
+              <div v-if="!ui.mobile" class="panel-row">
                 <button type="button" class="secondary panel-toggle" @click="togglePanel(a)">
                   {{ openPanel === a.id ? $ui("接続の手順を畳む ▴") : $ui("接続の手順を開く ▾") }}
                 </button>
               </div>
               <AgentConnectPanel
-                v-if="openPanel === a.id"
+                v-if="!ui.mobile && openPanel === a.id"
                 :agent-id="a.id"
                 :has-token="Boolean(a.token)"
                 :project-key="a.project.key"
@@ -649,34 +680,22 @@ function subtitle(agent: MyAgent): string {
           <span v-else class="hint">{{ newExpiryDate }} {{ $ui('まで有効です。') }}</span>
         </fieldset>
 
-        <!-- **追加の権限は `doc.edit`・`ticket.actual_point.edit`・`ticket.plan.edit`・`delegation.evaluate`**（4.5.3 の許可リスト。手順26a・pb-288）。
+        <!-- **追加の権限は 4.5.3 の許可リストのうち、所有者がこのプロジェクトで持つもの**（手順26a・pb-288・pb-384）。
              既定は外す——`Design.md` 6.5 が「載せるかはそのエージェントが誰に
              付いているかで決まる」と定めており、押さなければ既定のまま（4.5.9）になる。
              **既定が引けなかったら押せなくする**（`GuiDesign.md` 5.8.2）
              **権限キーを画面に出さない**（24b で決めた形。発行結果も日本語で出す） -->
         <fieldset class="field">
           <legend class="label">{{ $ui('追加の権限') }}</legend>
-          <label class="check">
-            <input v-model="allowDocEdit" type="checkbox" :disabled="issuing || !canAllowDocEdit" />
-            <span>{{ $ui('プロジェクト文書の編集を許す') }}</span>
+          <label v-for="o in visibleGrants" :key="o.key" class="check">
+            <input v-model="selectedGrants" :value="o.key" type="checkbox" :disabled="issuing || !scopesLoaded" />
+            <span>{{ $ui(o.label) }}</span>
           </label>
-          <label class="check">
-            <input v-model="allowActualPointEdit" type="checkbox" :disabled="issuing || !canAllowActualPointEdit" />
-            <span>{{ $ui('実績ポイントの記録を許す') }}</span>
-          </label>
-          <label class="check">
-            <input v-model="allowPlanEdit" type="checkbox" :disabled="issuing || !canAllowPlanEdit" />
-            <span>{{ $ui('依存・順序・日程の変更を許す') }}</span>
-          </label>
-          <!-- 自律実行が無効なら出さない（Delegation.md 1.3。pb-353） -->
-          <label v-if="auth.delegationEnabled" class="check">
-            <input v-model="allowEvaluate" type="checkbox" :disabled="issuing || !canAllowEvaluate" />
-            <span>{{ $ui('自律実行の評価を許す') }}</span>
-          </label>
-          <span v-if="allowPlanEdit" class="hint">{{ $ui('承認した計画を反映するエージェントに追加します。') }}</span>
-          <span v-if="allowEvaluate" class="hint">{{ $ui('評価エージェントに指定するエージェントにだけ追加します。') }}</span>
-          <span v-if="!canAllowDocEdit" class="detail">{{ $ui('既定の権限を読み込めなかったため、いまは選べません。画面を開き直してください。') }}</span>
-          <span v-else-if="allowDocEdit" class="hint">{{ $ui('憲章を書き換えられるようになります。') }}</span>
+          <template v-for="o in visibleGrants" :key="`hint-${o.key}`">
+            <span v-if="o.hint && selectedGrants.includes(o.key)" class="hint">{{ $ui(o.hint) }}</span>
+          </template>
+          <span v-if="!scopesLoaded" class="detail">{{ $ui('既定の権限を読み込めなかったため、いまは選べません。画面を開き直してください。') }}</span>
+          <span v-else-if="visibleGrants.length === 0" class="hint">{{ $ui('あなたがこのプロジェクトで持つ権限のうち、エージェントに追加できるものはありません。') }}</span>
         </fieldset>
 
         <!-- **再発行が既存を暗黙に失効させることを、押す前に出す**（4.5.3）。
@@ -1050,5 +1069,27 @@ fieldset.field {
   margin: 0;
   color: var(--pb-text-muted);
   font-size: 13px;
+}
+
+/* ── モバイル表示（`GuiDesign.md` 2.7.4・2.7.8）──────────────────
+   余白 16px・カードの角丸 14px・押せる大きさ 44px */
+.mobile .page-body {
+  padding: var(--pb-space-4);
+}
+
+.mobile .block,
+.mobile .card {
+  border-radius: 14px;
+}
+
+.mobile .show-inactive {
+  min-height: 44px;
+}
+
+.m-deactivate {
+  align-self: flex-start;
+  min-height: 44px;
+  margin-top: var(--pb-space-2);
+  padding: 0 var(--pb-space-4);
 }
 </style>

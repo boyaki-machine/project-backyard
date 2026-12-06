@@ -17,15 +17,15 @@ import (
 // detailFake は /projects/{key} 配下を通せるフェイクと実行口を返す。
 //
 // 認可（RequireProjectPermission）とハンドラの両方が同じフェイクを引く。
-// **プロジェクト層のロールは project_admin** とし、5.4〜5.6 が要求する
+// **プロジェクト層のロールは project_owner** とし、5.4〜5.6 が要求する
 // project.view / project.edit / project.archive を持たせる。
 func detailFake(t *testing.T) (*fakeQuerier, *fakeTxRunner) {
 	t.Helper()
 	q := projectFake(t)
-	q.permissions["project_admin"] = []string{
+	q.permissions["project_owner"] = []string{
 		"project.view", "project.edit", "project.archive", "ticket.view",
 	}
-	q.withProjectMember("my-app", "project_admin")
+	q.withProjectMember("my-app", "project_owner")
 	q.detailRow = gen.GetProjectByKeyRow{
 		ID:           testProjectID,
 		Key:          "my-app",
@@ -41,13 +41,13 @@ func detailFake(t *testing.T) (*fakeQuerier, *fakeTxRunner) {
 	}
 	q.memberRows = []gen.ListProjectMembersRow{{
 		ActorID: testActorID, Kind: auth.ActorKindUser, DisplayName: "田中",
-		Email:   txt("tanaka@example.com"),
-		RoleKey: "project_admin", JoinedAt: ts(time.Date(2026, 8, 15, 3, 4, 5, 0, time.UTC)),
+		Email: txt("tanaka@example.com"),
+		Roles: []string{"project_owner"}, JoinedAt: ts(time.Date(2026, 8, 15, 3, 4, 5, 0, time.UTC)),
 	}, {
 		// エージェントは app_user を持たないため email が NULL になる（5.4）。
 		ActorID: "01K2F8QW3H7YRJ4M5N6P7Q8AGT", Kind: auth.ActorKindAgent,
 		DisplayName: "claude-code",
-		RoleKey:     "project_member", JoinedAt: ts(time.Date(2026, 8, 16, 1, 2, 3, 0, time.UTC)),
+		Roles:       []string{"project_member"}, JoinedAt: ts(time.Date(2026, 8, 16, 1, 2, 3, 0, time.UTC)),
 	}}
 	q.updateRows = 1
 	q.statusRows = 1
@@ -98,8 +98,8 @@ func TestGetProjectReturnsDetail(t *testing.T) {
 	if got, _ := view["version"].(float64); got != 3 {
 		t.Errorf("version = %v, want 3", view["version"])
 	}
-	if view["my_role"] != "project_admin" {
-		t.Errorf("my_role = %v, want project_admin", view["my_role"])
+	if fmt.Sprint(view["my_roles"]) != "[project_owner]" {
+		t.Errorf("my_roles = %v, want [project_owner]", view["my_roles"])
 	}
 	// settings は jsonb をそのまま返す（5.4）。
 	settings, ok := view["settings"].(map[string]any)
@@ -134,7 +134,7 @@ func TestGetProjectHidesUnreachableProject(t *testing.T) {
 	q, tx := detailFake(t)
 	// プロジェクトは在るが、このアクターはメンバーではない。
 	q.withProjectMember("secret-app", "")
-	token := tokenAs(q, auth.SystemRoleOperator)
+	token := tokenAs(q, auth.SystemRoleNone)
 
 	rec := callProject(q, tx, http.MethodGet, "/api/v1/projects/secret-app", token, "", "")
 	if rec.Code != http.StatusNotFound {
@@ -316,7 +316,7 @@ func TestPatchProjectForbiddenWithoutEditPermission(t *testing.T) {
 	q, tx := detailFake(t)
 	q.permissions["project_viewer"] = []string{"project.view"}
 	q.withProjectMember("my-app", "project_viewer")
-	token := tokenAs(q, auth.SystemRoleOperator)
+	token := tokenAs(q, auth.SystemRoleNone)
 
 	rec := callProject(q, tx, http.MethodPatch, "/api/v1/projects/my-app", token, `"3"`,
 		`{"name":"新しい名前"}`)
@@ -408,7 +408,7 @@ func TestArchiveProjectForbiddenWithoutPermission(t *testing.T) {
 	q, tx := detailFake(t)
 	q.permissions["project_member"] = []string{"project.view", "project.edit"}
 	q.withProjectMember("my-app", "project_member")
-	token := tokenAs(q, auth.SystemRoleOperator)
+	token := tokenAs(q, auth.SystemRoleNone)
 
 	rec := callProject(q, tx, http.MethodPost, "/api/v1/projects/my-app/archive", token, "", "")
 	if rec.Code != http.StatusForbidden {

@@ -57,7 +57,7 @@ async function mockApi(page: Page, opts: { theme: 'light' | 'dark'; views?: Reco
   let items = baseItems()
   let etagN = 1
   const settings = { views: opts.views ?? { timeline: true }, timeline_snap_seconds: 60, timeline_epics: opts.epics ?? [301, 302, 303] }
-  const perms = opts.role === 'viewer' ? ['project.view', 'ticket.view'] : ['project.view', 'ticket.view', 'ticket.create', 'ticket.edit', 'project.edit']
+  const perms = opts.role === 'viewer' ? ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view'] : ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.create', 'ticket.edit', 'project.edit', 'project.planning.manage']
   const state = { rescheduled: 0, changeNext: false, created: [] as Record<string, unknown>[], linked: [] as { seq: number; body: Record<string, unknown> }[], aligned: [] as Record<string, unknown>[] }
   // 依存（5.15「依存線」。pb-332）。行またぎの SS と、反している FF
   const extraLinks = opts.deps
@@ -77,9 +77,9 @@ async function mockApi(page: Page, opts: { theme: 'light' | 'dark'; views?: Reco
     if (path === '/api/v1/me') {
       return reply({
         actor: { id: '01K00000000000000000000000', kind: 'user', display_name: '検証 太郎', email: 'e2e@example.com',
-          system_role: 'administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: opts.theme, hue: 'blue', must_change_password: false },
+          system_role: 'pb_administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: opts.theme, hue: 'blue', must_change_password: false },
         permissions: [],
-        projects: [{ key: 'fes', name: '文化祭', role: 'project_admin', permissions: perms }],
+        projects: [{ key: 'fes', name: '文化祭', roles: ['project_owner'], permissions: perms }],
         expires_at: 4070908800000,
       })
     }
@@ -338,11 +338,11 @@ test('行の見出しは番号だけ。番号を押すとエピックの詳細�
   await page.goto('/p/fes/timeline?zoom=hour')
   const gym = page.locator('.tl-row').first()
   // 件数（重複チェック付き・なし）は出さない。レーンの札は残す
-  await expect(gym.locator('.tl-rlabel .rm')).toHaveText('pb-301')
+  await expect(gym.locator('.tl-rlabel .rm')).toHaveText('fes-301')
   await expect(gym.locator('.lanetag')).toHaveText(['メイン', 'サブ×2'])
   for (const rm of await page.locator('.tl-rlabel .rm').allTextContents()) expect(rm).not.toMatch(/メイン|サブ|本番|裏/)
 
-  await gym.getByRole('button', { name: 'pb-301' }).click()
+  await gym.getByRole('button', { name: 'fes-301' }).click()
   await expect(page).toHaveURL(/\/p\/fes\/tickets\/301\?.*from=timeline/)
   await expect(page.locator('.tl-detail')).toBeVisible()
   await expect(page.locator('.tl-detail')).toContainText('体育館ステージ')
@@ -365,8 +365,8 @@ test('対象から外したエピック・消したエピックも、版を重�
   // 対象の行には印を付けない
   await expect(page.locator('.tl-row', { hasText: '体育館ステージ' }).locator('.tl-outside')).toHaveCount(0)
   // 見出しの番号：在るエピックは詳細を開ける。もう無いエピックは開く先が無いので文字だけ（pb-326）
-  await expect(yard.locator('.tl-rlabel button.tl-seq')).toHaveText('pb-302')
-  await expect(old.locator('.tl-rlabel .rm')).toContainText('pb-309')
+  await expect(yard.locator('.tl-rlabel button.tl-seq')).toHaveText('fes-302')
+  await expect(old.locator('.tl-rlabel .rm')).toContainText('fes-309')
   await expect(old.locator('.tl-rlabel button.tl-seq')).toHaveCount(0)
   if (shotDir) await page.screenshot({ path: `${shotDir}/timeline-mock-outside-overlay.png` })
 
@@ -505,7 +505,7 @@ test('メニュー：タイムライン対象エピックをダイアログで�
     patched = route.request().postDataJSON()
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       key: 'fes', name: '文化祭', description: null, status: 'active', timezone: 'Asia/Tokyo', version: 4, settings: patched!.settings, members: [],
-      my_permissions: ['project.view', 'ticket.view', 'ticket.edit', 'project.edit'], workflow: { key: 'simple', name: 'シンプル', statuses: [] } }) })
+      my_permissions: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.edit', 'project.edit', 'project.planning.manage'], workflow: { key: 'simple', name: 'シンプル', statuses: [] } }) })
   })
   // 版を重ねると版の行（中庭ステージ）も出るので、重ねずに開く
   await page.goto('/p/fes/timeline?baseline=none')
@@ -514,6 +514,9 @@ test('メニュー：タイムライン対象エピックをダイアログで�
   const dlg = page.getByRole('dialog', { name: 'タイムライン対象エピック' })
   await expect(dlg).toBeVisible()
   if (shotDir) await page.screenshot({ path: `${shotDir}/timeline-epic-dialog.png` })
+  // 番号はプロジェクトのキーで組む（キーは fes。pb- と書き込んでいた：pb-458）
+  await expect(dlg.locator('.tl-epic-id').first()).toHaveText(/^fes-\d+$/)
+  await expect(dlg.locator('.tl-epic-id', { hasText: /^pb-/ })).toHaveCount(0)
   await dlg.getByText('中庭ステージ').click()
   await dlg.getByRole('button', { name: '保存', exact: true }).click()
   await expect(dlg).toHaveCount(0)
@@ -655,7 +658,7 @@ test('バーの後半から別のバーの前半へ引くと FS を作り、そ�
   await page.mouse.down()
   await page.mouse.move(a.x + a.width * 0.8 + 20, a.y + a.height / 2 + 20, { steps: 3 })
   await page.mouse.move(b.x + b.width * 0.2, b.y + b.height / 2, { steps: 5 })
-  await expect(page.locator('.tl-deptag')).toHaveText('FS pb-414 → pb-421')
+  await expect(page.locator('.tl-deptag')).toHaveText('FS fes-414 → fes-421')
   if (shotDir) await page.screenshot({ path: `${shotDir}/timeline-link-drag.png` })
   await page.mouse.up()
   await expect.poll(() => state.linked.length).toBe(1)
@@ -664,7 +667,7 @@ test('バーの後半から別のバーの前半へ引くと FS を作り、そ�
   await expect.poll(() => state.aligned.length).toBe(1)
   expect(state.aligned[0]).toEqual({ op: 'move', on_block: 'reject', dry_run: true })
   const notice = page.locator('.tl-notice')
-  await expect(notice).toContainText('依存を作りました（FS pb-414 → pb-421）')
+  await expect(notice).toContainText('依存を作りました（FS fes-414 → fes-421）')
   await expect(notice).toContainText('依存に合わせて1件が動きます')
   await expect(page.locator('.ghost')).toHaveCount(1)
   // 詳細は開かない（引いた後の click は詳細を開く操作にしない）
@@ -741,6 +744,38 @@ async function scrollToEdge(page: Page, edge: 'start' | 'end') {
   // 描き直すと、見えている左端は描いた範囲の真ん中（3画面目）へ戻る
   await expect.poll(async () => Math.abs((await scrollState(page)).left - before.body * 3)).toBeLessThan(2)
 }
+
+test('中ボタンのドラッグで横へ送る。端で描き直しても途切れず、バーは動かさない（pb-380）', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await mockApi(page, { theme: 'light' })
+  const writes: string[] = []
+  page.on('request', (r) => {
+    if (r.method() !== 'GET') writes.push(`${r.method()} ${r.url()}`)
+  })
+  await page.goto('/p/fes/timeline?zoom=hour')
+  const bar = page.locator('.bar[data-seq="412"]')
+  await expect(bar).toBeVisible()
+  const st = await scrollState(page)
+  const scroller = page.locator('.tl-scroller')
+  const top0 = await scroller.evaluate((el) => el.scrollTop)
+  const b0 = (await bar.boundingBox())!
+  // バーの上で押し、右へ 2.5画面ぶんなぞる。見えている左端が最初の1画面に入るので、途中で描き直しが起きる
+  const dist = Math.round(st.body * 2.5)
+  const steps = Math.ceil(dist / 40)
+  const x0 = b0.x + 10
+  const y0 = b0.y + b0.height / 2
+  await page.mouse.move(x0, y0)
+  await page.mouse.down({ button: 'middle' })
+  for (let i = 1; i <= steps; i++) await page.mouse.move(x0 + (dist * i) / steps, y0 + (i % 2))
+  await page.mouse.up({ button: 'middle' })
+  // 途中で描き直した（描いた範囲が動き、スクロールの位置が戻った）ことを確かめる。描き直さなければ
+  // 左端は 0.5画面の位置に残る
+  await expect.poll(async () => (await scrollState(page)).left).toBeGreaterThan(st.body)
+  // バーは、なぞった分だけ画面の右へ動いて見える（中身ごと送った）。描き直しで送りが欠けていない
+  await expect.poll(async () => Math.abs((await bar.boundingBox())!.x - b0.x - dist)).toBeLessThan(2)
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBe(top0)
+  expect(writes).toEqual([])
+})
 
 for (const width of [1280, 1920]) {
   test(`初めて開いたときから、本体の幅の前後3画面ぶんを描く。空白を作らない（${width}px。pb-320）`, async ({ page }) => {

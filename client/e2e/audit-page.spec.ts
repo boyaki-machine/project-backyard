@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 const session = {
   actor: {
     id: '01K00000000000000000000000', kind: 'user', display_name: '監査担当',
-    email: 'audit@example.com', system_role: 'administrator', locale: 'ja',
+    email: 'audit@example.com', system_role: 'pb_administrator', locale: 'ja',
     timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false,
   },
   permissions: ['auditlog.view', 'user.manage'], projects: [], expires_at: 4070908800000,
@@ -106,4 +106,23 @@ test('監査ログの絞り込み・詳細・CSVと複数画面幅', async ({ pa
   await page.getByRole('button', { name: 'CSVエクスポート' }).click()
   expect(new URL((await csvRequest).url()).searchParams.get('result')).toBe('failure')
   expect((await download).suggestedFilename()).toBe('pb-audit.csv')
+})
+
+test('全体が0件なら「該当する監査ログはありません」を出し、表もページ送りも出さない（実サーバでは作れないのでモック）', async ({ page }) => {
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname === '/api/v1/me') return route.fulfill({ json: session })
+    if (url.pathname === '/api/v1/admin/settings/pending') return route.fulfill({ json: { pending_confirmation: null } })
+    if (url.pathname === '/api/v1/admin/audit') return route.fulfill({ json: { items: [], page: 1, per_page: Number(url.searchParams.get('per_page')), total: 0, total_pages: 0 } })
+    return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: '対象が見つかりません' } } })
+  })
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/admin/audit')
+    await expect(page.getByText('該当する監査ログはありません')).toBeVisible()
+    await expect(page.locator('.table-wrap, [data-testid="m-audit"]')).toHaveCount(0)
+    await expect(page.locator('.pager')).toHaveCount(0)
+    // 絞り込みの欄は出たまま（0件から条件を変えられる）
+    await expect(page.getByRole('button', { name: '絞り込む' })).toBeVisible()
+  }
 })

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { login } from './fixtures/session'
+import { api } from './fixtures/api'
 
 // pb-284：アーカイブ済みのプロジェクトを一覧に出し、開いて、設定から解除できる。
 // **アーカイブ済みのプロジェクトをこの試験で作り、最後に消す**（administrator で走らせる）。
@@ -11,13 +12,13 @@ test('チェックボックスでアーカイブ済みを一覧に出し、開�
   const csrf = (await page.context().cookies()).find((c) => c.name === 'pb_csrf')!.value
   const headers = { 'X-PB-CSRF': csrf }
   const target = { key: `arch-e2e-${Date.now().toString(36)}` }
-  const created = await page.request.post('/api/v1/projects', {
+  const created = await api(page).post('/api/v1/projects', {
     headers, data: { key: target.key, name: 'Archived listing regression', workflow_template: 'simple' },
   })
   expect(created.status(), await created.text()).toBe(201)
 
   try {
-    expect((await page.request.post(`/api/v1/projects/${target.key}/archive`, { headers })).ok()).toBe(true)
+    expect((await api(page).post(`/api/v1/projects/${target.key}/archive`, { headers })).ok()).toBe(true)
     await page.reload()
     const checkbox = page.getByRole('checkbox', { name: 'アーカイブプロジェクトも表示' })
     const row = page.locator('tbody tr', { hasText: target.key })
@@ -39,8 +40,8 @@ test('チェックボックスでアーカイブ済みを一覧に出し、開�
     await expect(page.getByRole('button', { name: 'アーカイブする' })).toBeVisible()
   } finally {
     // 削除はアーカイブ済みにしか効かない。解除のあとなので、アーカイブし直してから消す
-    await page.request.post(`/api/v1/projects/${target.key}/archive`, { headers })
-    const removed = await page.request.delete(`/api/v1/projects/${target.key}`, { headers, data: { confirm_key: target.key } })
+    await api(page).post(`/api/v1/projects/${target.key}/archive`, { headers })
+    const removed = await api(page).delete(`/api/v1/projects/${target.key}`, { headers, data: { confirm_key: target.key } })
     expect(removed.status()).toBe(204)
   }
 })

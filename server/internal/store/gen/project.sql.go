@@ -15,7 +15,7 @@ import (
 const addProjectMember = `-- name: AddProjectMember :exec
 INSERT INTO project_member (project_id, actor_id, role_key)
 VALUES ($1, $2, $3)
-ON CONFLICT (project_id, actor_id) DO NOTHING
+ON CONFLICT (project_id, actor_id, role_key) DO NOTHING
 `
 
 type AddProjectMemberParams struct {
@@ -225,6 +225,7 @@ const getProjectByKey = `-- name: GetProjectByKey :one
 
 SELECT
   p.id, p.key, p.name, p.description, p.status, p.settings, p.timezone,
+  p.default_doc_classification,
   p.version, p.created_at, p.updated_at,
   w.id   AS workflow_id,
   w.name AS workflow_name
@@ -234,18 +235,19 @@ WHERE p.key = $1
 `
 
 type GetProjectByKeyRow struct {
-	ID           string
-	Key          string
-	Name         string
-	Description  pgtype.Text
-	Status       string
-	Settings     []byte
-	Timezone     string
-	Version      int32
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	WorkflowID   pgtype.Text
-	WorkflowName pgtype.Text
+	ID                       string
+	Key                      string
+	Name                     string
+	Description              pgtype.Text
+	Status                   string
+	Settings                 []byte
+	Timezone                 string
+	DefaultDocClassification string
+	Version                  int32
+	CreatedAt                time.Time
+	UpdatedAt                time.Time
+	WorkflowID               pgtype.Text
+	WorkflowName             pgtype.Text
 }
 
 // ── 詳細（ApiDesign.md 5.4。POST /projects の応答も同じ形）───────
@@ -268,6 +270,7 @@ func (q *Queries) GetProjectByKey(ctx context.Context, key string) (GetProjectBy
 		&i.Status,
 		&i.Settings,
 		&i.Timezone,
+		&i.DefaultDocClassification,
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -275,6 +278,18 @@ func (q *Queries) GetProjectByKey(ctx context.Context, key string) (GetProjectBy
 		&i.WorkflowName,
 	)
 	return i, err
+}
+
+const getProjectDefaultDocClassification = `-- name: GetProjectDefaultDocClassification :one
+SELECT default_doc_classification FROM project WHERE id = $1
+`
+
+// GetProjectDefaultDocClassification は新しい文書に付く区分（Design.md 6.4.8）。
+func (q *Queries) GetProjectDefaultDocClassification(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, getProjectDefaultDocClassification, id)
+	var default_doc_classification string
+	err := row.Scan(&default_doc_classification)
+	return default_doc_classification, err
 }
 
 const getProjectTimezone = `-- name: GetProjectTimezone :one
@@ -299,6 +314,55 @@ func (q *Queries) IsProjectScopedRole(ctx context.Context, key string) (bool, er
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const listMemberCandidates = `-- name: ListMemberCandidates :many
+SELECT a.id, a.display_name, u.email::text AS email
+FROM actor a
+JOIN app_user u ON u.actor_id = a.id
+WHERE a.kind = 'user' AND a.is_active
+  AND (a.display_name ILIKE $1::text OR u.email::text ILIKE $1::text)
+  AND NOT EXISTS (
+    SELECT 1 FROM project_member pm WHERE pm.project_id = $2 AND pm.actor_id = a.id
+  )
+ORDER BY a.display_name COLLATE "ja-JP-x-icu", a.id
+LIMIT 20
+`
+
+type ListMemberCandidatesParams struct {
+	QPattern  string
+	ProjectID string
+}
+
+type ListMemberCandidatesRow struct {
+	ID          string
+	DisplayName string
+	Email       string
+}
+
+// ListMemberCandidates は GET /projects/:key/member-candidates（ApiDesign.md 6.8.1）。
+//
+// **有効な人間のユーザーで、まだこのプロジェクトに所属していない人**を、表示名・メールの
+// 部分一致で最大20件返す。@q_pattern は呼び出し側が % と _ をエスケープ済みの LIKE パターン。
+// **q を必須にして名簿を丸ごと引かせない**（判定は呼び出し側）。
+func (q *Queries) ListMemberCandidates(ctx context.Context, arg ListMemberCandidatesParams) ([]ListMemberCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listMemberCandidates, arg.QPattern, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMemberCandidatesRow{}
+	for rows.Next() {
+		var i ListMemberCandidatesRow
+		if err := rows.Scan(&i.ID, &i.DisplayName, &i.Email); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listProjectAgentActorIDs = `-- name: ListProjectAgentActorIDs :many
@@ -333,13 +397,15 @@ SELECT
   a.kind,
   a.display_name,
   u.email,
-  pm.role_key,
-  pm.joined_at
+  array_agg(pm.role_key ORDER BY r.sort_order, pm.role_key)::text[] AS roles,
+  min(pm.joined_at)::timestamptz AS joined_at
 FROM project_member pm
 JOIN actor a ON a.id = pm.actor_id
+JOIN role r ON r.key = pm.role_key
 LEFT JOIN app_user u ON u.actor_id = a.id
 WHERE pm.project_id = $1
-ORDER BY pm.joined_at, a.id
+GROUP BY a.id, a.kind, a.display_name, u.email
+ORDER BY min(pm.joined_at), a.id
 `
 
 type ListProjectMembersRow struct {
@@ -347,7 +413,7 @@ type ListProjectMembersRow struct {
 	Kind        string
 	DisplayName string
 	Email       pgtype.Text
-	RoleKey     string
+	Roles       []string
 	JoinedAt    time.Time
 }
 
@@ -359,6 +425,9 @@ type ListProjectMembersRow struct {
 // **app_user は LEFT JOIN にする。** エージェントとシステムアクターは
 // app_user の行を持たないため、INNER にするとメンバー一覧から消える。
 // email が NULL になるのはその2種別である（ApiDesign.md 5.4）。
+//
+// **1人1行に畳む**（DbDesign.md 6.36。ロールごとの行を roles 配列へ）。joined_at は
+// 最初に参加した日（最も古い行）。
 func (q *Queries) ListProjectMembers(ctx context.Context, projectID string) ([]ListProjectMembersRow, error) {
 	rows, err := q.db.Query(ctx, listProjectMembers, projectID)
 	if err != nil {
@@ -373,7 +442,7 @@ func (q *Queries) ListProjectMembers(ctx context.Context, projectID string) ([]L
 			&i.Kind,
 			&i.DisplayName,
 			&i.Email,
-			&i.RoleKey,
+			&i.Roles,
 			&i.JoinedAt,
 		); err != nil {
 			return nil, err
@@ -396,15 +465,21 @@ WITH visible AS (
     p.description,
     p.status,
     p.updated_at,
-    pm.role_key AS my_role,
+    COALESCE(mr.roles, '{}')::text[] AS my_roles,
     t.ticket_count,
     t.closed_count,
     (CASE WHEN t.ticket_count = 0 THEN 0
           ELSE t.closed_count::double precision / t.ticket_count::double precision
      END)::double precision AS progress
   FROM project p
-  LEFT JOIN project_member pm
-         ON pm.project_id = p.id AND pm.actor_id = $5
+  -- 1人が複数のロールを持てる（DbDesign.md 6.36）。行を増やさないよう、ロールは
+  -- 配列に畳んでから結ぶ。並びは role.sort_order（ApiDesign.md 5.1 の my_roles）。
+  LEFT JOIN LATERAL (
+    SELECT array_agg(pm.role_key ORDER BY r.sort_order, pm.role_key)::text[] AS roles
+    FROM project_member pm
+    JOIN role r ON r.key = pm.role_key
+    WHERE pm.project_id = p.id AND pm.actor_id = $5
+  ) mr ON true
   CROSS JOIN LATERAL (
     SELECT
       count(*)                                         AS ticket_count,
@@ -412,13 +487,13 @@ WITH visible AS (
     FROM ticket tk
     WHERE tk.project_id = p.id
   ) t
-  WHERE (pm.actor_id IS NOT NULL OR $6::boolean)
+  WHERE (mr.roles IS NOT NULL OR $6::boolean)
     AND ($7::text = 'all' OR p.status = $7::text)
     AND ($8::text IS NULL OR p.id = $8::text)
 )
 SELECT
   v.id, v.key, v.name, v.description, v.status, v.updated_at,
-  v.my_role, v.ticket_count, v.closed_count, v.progress
+  v.my_roles, v.ticket_count, v.closed_count, v.progress
 FROM visible v
 ORDER BY
   CASE WHEN $1::text = 'name'         AND $2::text = 'asc'  THEN v.name COLLATE "ja-JP-x-icu" END ASC,
@@ -436,14 +511,14 @@ LIMIT $4 OFFSET $3
 `
 
 type ListProjectsParams struct {
-	Sort            string
-	SortOrder       string
-	PageOffset      int32
-	PageLimit       int32
-	ActorID         string
-	IsAdministrator bool
-	StatusFilter    string
-	OnlyProjectID   pgtype.Text
+	Sort          string
+	SortOrder     string
+	PageOffset    int32
+	PageLimit     int32
+	ActorID       string
+	SeeAll        bool
+	StatusFilter  string
+	OnlyProjectID pgtype.Text
 }
 
 type ListProjectsRow struct {
@@ -453,7 +528,7 @@ type ListProjectsRow struct {
 	Description pgtype.Text
 	Status      string
 	UpdatedAt   time.Time
-	MyRole      pgtype.Text
+	MyRoles     []string
 	TicketCount int64
 	ClosedCount int64
 	Progress    float64
@@ -463,9 +538,9 @@ type ListProjectsRow struct {
 // ListProjects は GET /projects の1ページ分を返す。
 //
 // **可視範囲**：自分がメンバーであるプロジェクトのみ。ただし
-// アドミニストレータは全件（5.1）。判定は @is_administrator で受け取る。
-// 「project.view を持つか」では絞らない。オペレータもシステムロールとして
-// project.view を持つため、それでは全件が見えてしまう（手順6a の判断）。
+// システムロールの層で project.membership.manage を持つ人（pb_operator /
+// pb_administrator）は全件（5.1）。判定は呼び出し側が権限から求め、@see_all で受け取る。
+// 役割の名前では判定しない（Design.md 6.4.5）。
 //
 // **件数と進捗を一覧に含める**（5.1）。プロジェクトごとに問い合わせる N+1 を
 // 避けるためであり、LATERAL の集約1回で ticket_count / closed_count を得る。
@@ -490,7 +565,7 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]L
 		arg.PageOffset,
 		arg.PageLimit,
 		arg.ActorID,
-		arg.IsAdministrator,
+		arg.SeeAll,
 		arg.StatusFilter,
 		arg.OnlyProjectID,
 	)
@@ -508,7 +583,7 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]L
 			&i.Description,
 			&i.Status,
 			&i.UpdatedAt,
-			&i.MyRole,
+			&i.MyRoles,
 			&i.TicketCount,
 			&i.ClosedCount,
 			&i.Progress,
@@ -702,19 +777,18 @@ SELECT
   count(*)::bigint            AS total,
   COALESCE(max(p.updated_at), 'epoch'::timestamptz)::timestamptz AS last_updated_at
 FROM project p
-LEFT JOIN project_member pm
-       ON pm.project_id = p.id AND pm.actor_id = $1
-WHERE (pm.actor_id IS NOT NULL OR $2::boolean)
+WHERE (EXISTS (SELECT 1 FROM project_member pm WHERE pm.project_id = p.id AND pm.actor_id = $1)
+       OR $2::boolean)
   AND ($3::text = 'all' OR p.status = $3::text)
   -- トークンに紐づくプロジェクトだけに絞る（ApiDesign.md 5.1）
   AND ($4::text IS NULL OR p.id = $4::text)
 `
 
 type SummarizeProjectsParams struct {
-	ActorID         string
-	IsAdministrator bool
-	StatusFilter    string
-	OnlyProjectID   pgtype.Text
+	ActorID       string
+	SeeAll        bool
+	StatusFilter  string
+	OnlyProjectID pgtype.Text
 }
 
 type SummarizeProjectsRow struct {
@@ -732,7 +806,7 @@ type SummarizeProjectsRow struct {
 func (q *Queries) SummarizeProjects(ctx context.Context, arg SummarizeProjectsParams) (SummarizeProjectsRow, error) {
 	row := q.db.QueryRow(ctx, summarizeProjects,
 		arg.ActorID,
-		arg.IsAdministrator,
+		arg.SeeAll,
 		arg.StatusFilter,
 		arg.OnlyProjectID,
 	)
@@ -749,18 +823,20 @@ UPDATE project SET
                      ELSE description END,
   settings    = COALESCE($4, settings),
   timezone    = COALESCE($5, timezone),
+  default_doc_classification = COALESCE($6, default_doc_classification),
   version     = version + 1
-WHERE key = $6 AND version = $7
+WHERE key = $7 AND version = $8
 `
 
 type UpdateProjectParams struct {
-	Name           pgtype.Text
-	DescriptionSet bool
-	Description    pgtype.Text
-	Settings       []byte
-	Timezone       pgtype.Text
-	Key            string
-	Version        int32
+	Name                     pgtype.Text
+	DescriptionSet           bool
+	Description              pgtype.Text
+	Settings                 []byte
+	Timezone                 pgtype.Text
+	DefaultDocClassification pgtype.Text
+	Key                      string
+	Version                  int32
 }
 
 // ── 更新（ApiDesign.md 5.5 / 5.6）───────────────────────────
@@ -784,6 +860,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (i
 		arg.Description,
 		arg.Settings,
 		arg.Timezone,
+		arg.DefaultDocClassification,
 		arg.Key,
 		arg.Version,
 	)

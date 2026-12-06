@@ -42,7 +42,7 @@ test('switch, close and retry keep the draft after a failed save', async ({ page
   await page.getByRole('link', { name: '別のチケット', exact: true }).click()
   await expect(page).toHaveURL(/tickets\/1/)
   await expect(page.locator('.cm-content')).toHaveText('失敗しても残る下書き')
-  await expect(page.getByRole('alert').filter({ hasText: 'ほかの変更と競合しました' })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: '他の変更と競合しました' })).toBeVisible()
   await page.getByRole('button', { name: '再試行', exact: true }).click()
   await expect(page.locator('.cm-content')).toHaveCount(0)
   await page.getByRole('link', { name: '別のチケット', exact: true }).click()

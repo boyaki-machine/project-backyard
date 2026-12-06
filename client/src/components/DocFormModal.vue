@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { charLength, vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * 文書の新規作成と、移動・改名（`GuiDesign.md` 5.10）。
@@ -25,6 +26,7 @@ import {
   createDoc,
   updateDoc,
   type Doc,
+  type DocClassification,
   type DocTreeItem,
   type PatchDocRequest,
 } from '../api/docs'
@@ -45,8 +47,12 @@ const props = withDefaults(
     initialParentPath?: string | null
     /** 既定の本文。`[ 別名で保存 ]` は編集中の本文をここへ載せる */
     initialBody?: string
+    /** 区分の一覧（10.2）。新規作成のときだけ選ばせる（`Design.md` 6.4.8） */
+    classifications?: DocClassification[]
+    /** プロジェクトの既定の区分（新規作成の初期値） */
+    defaultClassification?: string
   }>(),
-  { doc: null, initialParentPath: null, initialBody: '' },
+  { doc: null, initialParentPath: null, initialBody: '', classifications: () => [], defaultClassification: 'general' },
 )
 
 const emit = defineEmits<{ close: []; created: [doc: Doc]; saved: [doc: Doc] }>()
@@ -75,6 +81,16 @@ const parentPath = ref<string>(
   (props.doc !== null ? currentParentPath.value : props.initialParentPath) ?? '',
 )
 const body = ref(props.initialBody)
+/** 新規作成の区分。既定の区分を編集できなければ、編集できる最初の区分にする */
+const classification = ref<string>(
+  props.classifications.find((c) => c.key === props.defaultClassification)?.editable === false
+    ? (props.classifications.find((c) => c.editable)?.key ?? props.defaultClassification)
+    : props.defaultClassification,
+)
+/** 選んだ区分を見られないロール（`GuiDesign.md` 5.10。止めずに知らせる） */
+const hiddenRoles = computed(() =>
+  (props.classifications.find((c) => c.key === classification.value)?.hidden_from ?? []).map((r) => uiText(r.display_name)),
+)
 
 const touched = ref(false)
 const busy = ref(false)
@@ -117,7 +133,7 @@ const titleError = computed(() => {
   if (serverDetails.value.title) return serverDetails.value.title
   const v = title.value.trim()
   if (v === '') return uiText("タイトルを入力してください")
-  if (v.length > MAX_TITLE) return uiText("{value0}文字以内で入力してください", { value0: MAX_TITLE })
+  if (charLength(v) > MAX_TITLE) return uiText("{value0}文字以内で入力してください", { value0: MAX_TITLE })
   return null
 })
 
@@ -175,6 +191,7 @@ async function submit(): Promise<void> {
         slug: slug.value.trim(),
         parent_path: parentPath.value === '' ? null : parentPath.value,
         body_md: body.value,
+        ...(props.classifications.length > 0 ? { classification: classification.value as Doc['classification'] } : {}),
       })
       emit('created', doc)
     } else {
@@ -216,7 +233,7 @@ async function submit(): Promise<void> {
         <input
           v-model="title"
           type="text"
-          :maxlength="MAX_TITLE"
+          v-max-chars="MAX_TITLE"
           :aria-invalid="touched && titleError !== null"
           @blur="touched = true"
         />
@@ -233,7 +250,7 @@ async function submit(): Promise<void> {
           autocapitalize="off"
           autocomplete="off"
           spellcheck="false"
-          maxlength="64"
+          v-max-chars="64"
           :aria-invalid="touched && slugError !== null"
           @blur="touched = true"
         />
@@ -258,6 +275,16 @@ async function submit(): Promise<void> {
              一緒に動く範囲が画面から見えない（削除の確認と同じ考え方。6.3） -->
         <span v-if="editing && doc && doc.children.length > 0" class="hint"> {{ $ui('配下の文書も一緒に移動し、それぞれの URL が変わります') }} </span>
         <span v-if="parentError" class="detail">✕ {{ parentError }}</span>
+      </label>
+
+      <label v-if="!editing && classifications.length > 0" class="field">
+        <span class="label">{{ $ui('区分') }}</span>
+        <select v-model="classification" data-testid="doc-form-classification">
+          <option v-for="c in classifications" :key="c.key" :value="c.key" :disabled="!c.editable">{{ $ui(c.label) }}</option>
+        </select>
+        <span v-if="hiddenRoles.length > 0" class="hint" data-testid="doc-form-class-warning">
+          {{ $ui('{value0}はこの文書を見られません。コンテキストパックに載せても、{value0}の人のエージェントには届きません', { value0: hiddenRoles.join($ui('・')) }) }}
+        </span>
       </label>
     </form>
 

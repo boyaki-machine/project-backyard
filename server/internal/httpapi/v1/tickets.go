@@ -59,12 +59,12 @@ const (
 	// どちらか一方を持っていれば通る。**狭いほうしか持たない呼び出し元に
 	// 対して、送れる項目を絞るのがハンドラの仕事である。**
 	//
-	// **これが「行を読んでから決まる判定」の3例目である**（9.6 の検証6、
-	// 9.8 の comment.edit_own に続く）。Design.md 付録A 論点①（権限の
-	// 全体像の再整理）は、ApiDesign.md 9.5.2 の改訂でここに置いた。
+	// **ハンドラに置く判定の一覧と、ハンドラに残す理由は Design.md 6.4.4 にある。**
 	permTicketEdit            = "ticket.edit"
 	permTicketSelfEdit        = "ticket.self_edit"
 	permTicketActualPointEdit = "ticket.actual_point.edit"
+	// permTicketExecutionEdit は実行モード・readiness・スコープ境界の変更（DbDesign.md 6.36）。
+	permTicketExecutionEdit = "ticket.execution.edit"
 )
 
 // selfEditDeniedFields は ticket.self_edit だけを持つ呼び出し元が送れない項目

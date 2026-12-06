@@ -52,7 +52,7 @@ paths:
       tags: [tickets]
       summary: エージェント実績の取得
       operationId: getAgentUsage
-      description: ticket.view が必要。期間とモデルの指定は ApiDesign.md 9.16。
+      description: analytics.view が必要（Design.md 6.4.6）。期間とモデルの指定は ApiDesign.md 9.16。
       parameters:
         - name: key
           in: path
@@ -87,7 +87,7 @@ paths:
       tags: [tickets]
       summary: エージェント実績の取得
       operationId: listAgentUsageRuns
-      description: ticket.view が必要。期間とモデルの指定は ApiDesign.md 9.16。
+      description: analytics.view が必要（Design.md 6.4.6）。期間とモデルの指定は ApiDesign.md 9.16。
       parameters:
         - name: key
           in: path
@@ -147,7 +147,7 @@ paths:
                     description: 開いている記録の開始元のチケット番号。
                   open_works:
                     type: array
-                    description: 自分の開いている記録すべて（開始の古い順）。委任のmainは木の中で複数開ける。
+                    description: 自分の開いている記録すべて（開始の古い順）。チケットごとに1件ずつ同時に開ける。
                     items:
                       type: object
                       required: [id, seq]
@@ -212,7 +212,7 @@ paths:
     post:
       tags: [tickets]
       summary: 共通作業タイマーを開始
-      description: agent.run と ticket.transition が必要。Agentは所有者担当・委任境界を守る。同じPJ/Actorの開いた作業は1つ。
+      description: agent.run と ticket.transition が必要。Agentは所有者担当・委任境界を守る。開いた作業はActorのチケットごとに1つ（配分先も含めて重ねない）。
       requestBody:
         required: true
         content:
@@ -804,6 +804,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PasskeyOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '409':
           description: |
             IP アドレスで開いている（`conflict`）。IP アドレスは RP ID になれない
@@ -1744,6 +1746,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentConnect'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
@@ -1820,10 +1824,12 @@ paths:
       summary: プロジェクト一覧
       operationId: listProjects
       description: |
-        自分がメンバーであるプロジェクトを返す。アドミニストレータは全件（ApiDesign.md 5.1）。
+        自分が所属するプロジェクトを返す。システムロールの層で `project.membership.manage` を
+        持つ人（オペレータ・アドミニストレータ）には全件を返す（ApiDesign.md 5.1）。
 
-        **必要権限は `project.view`。** ただしこの権限は「どのプロジェクトが見えるか」を
-        決めない（オペレータもシステムロールとして持つ）。可視範囲はメンバーシップで絞る。
+        **必要権限は無い（認証済みであればよい）。** システムロールを持たない一般の利用者は
+        システムロールの層に権限を持たないため、`project.view` を要求すると誰も一覧を見られない。
+        全件が見える人にも、所属しないプロジェクトの中身（チケット・文書）は見えない。
 
         `ticket_count` / `closed_count` / `progress` を含めるのは、プロジェクトごとに
         件数を問い合わせる N+1 を避けるためである（5.1）。
@@ -1893,7 +1899,7 @@ paths:
         （アドミニストレータのみ）。
 
         サーバ側は `project` 作成・`project_counter` 初期化・テンプレートからの
-        ワークフロー複製・**テンプレートからの文書複製**・作成者の `project_admin` 登録・
+        ワークフロー複製・**テンプレートからの文書複製**・作成者の `project_owner` 登録・
         `audit_log` への記録を**単一トランザクション**で行う。
 
         文書テンプレートは `template_key = 'default'` 固定で、入力フィールドを持たない
@@ -2109,7 +2115,7 @@ paths:
       operationId: deleteProject
       description: |
         プロジェクトと、それに属する行をすべて消す（ApiDesign.md 5.6.1）。**取り消せない。**
-        必要権限は `project.delete`（`administrator` だけが持つ）。
+        必要権限は `project.delete`（`pb_administrator` だけが持つ）。
 
         **アーカイブ済みのときだけ消せる**（そうでなければ 409）。本文の `confirm_key` が
         URL のプロジェクトキーと一致しなければ 422（`details[].field` が `confirm_key`）。
@@ -2150,6 +2156,222 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/projects/{key}/role-table:
+    parameters:
+      - $ref: '#/components/parameters/ProjectKey'
+    get:
+      tags: [projects]
+      summary: ロール × 情報の種類の表を返す
+      operationId: getRoleTable
+      description: |
+        プロジェクトごとのロールの調整（ApiDesign.md 5.9.1、Design.md 6.4.7）。**必要権限は
+        `role.manage`**（オーナーと PM）。列と段階の定義（`columns`）も返す——画面に写しを持たせない。
+      responses:
+        '200':
+          description: 表。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleTable'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: プロジェクトが存在しない、または届かない（`not_found`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/projects/{key}/role-table/{role_key}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectKey'
+      - name: role_key
+        in: path
+        required: true
+        description: 表の行のロール（`project_owner` / `project_manager` / `project_member` / `project_viewer`）。
+        schema:
+          type: string
+    put:
+      tags: [projects]
+      summary: 表の1行を置き換える
+      operationId: putRoleTableRow
+      description: |
+        ApiDesign.md 5.9.2。**必要権限は `role.manage`。** 送らない列は組み込みのまま。行を既定に
+        戻すには `{"cells":{}}` を送る。オーナーの行は `project.edit` を持つ人だけ（403）。
+        自分が持たない権限を増やす・減らす変更は 403（付与の上限）。チケットが「なし」なのに
+        起票・予定・計画・活動履歴・エージェントを上げると 422 `requires_ticket_view`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cells]
+              properties:
+                cells:
+                  type: object
+                  additionalProperties:
+                    type: string
+      responses:
+        '200':
+          description: 変更後の表の全体。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleTable'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: プロジェクトが届かない、または表にそのロールの行が無い（`not_found`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/projects/{key}/member-candidates:
+    parameters:
+      - $ref: '#/components/parameters/ProjectKey'
+    get:
+      tags: [projects]
+      summary: メンバーに加えられる人を探す
+      operationId: listMemberCandidates
+      description: |
+        有効な人間のユーザーで、まだこのプロジェクトに所属していない人を返す（ApiDesign.md 6.8.1）。
+        必要権限は `project.membership.manage`（プロジェクトの層）。**`q` は必須**——名簿を
+        丸ごと引けないようにするため。最大20件。
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: 表示名・メールの部分一致（1文字以上）。`%` と `_` は文字として扱う。
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: 候補。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberCandidateList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: プロジェクトが存在しない、または届かない（`not_found`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/projects/{key}/members/{actor_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectKey'
+      - name: actor_id
+        in: path
+        required: true
+        description: 人間のユーザーのアクター ID（ULID）。
+        schema:
+          type: string
+    put:
+      tags: [projects]
+      summary: メンバーのロールを付与・変更する
+      operationId: putProjectMember
+      description: |
+        プロジェクト側の所属の口（ApiDesign.md 6.8.1）。必要権限は `project.membership.manage`
+        （プロジェクトの層。オーナーと PM）。`roles` で持つロールを丸ごと置き換える。
+
+        **付与の上限を掛ける**（Design.md 6.4.3）。増えるロール・減るロールのそれぞれについて、
+        その権限が呼び出し元のこのプロジェクトでの実効権限に含まれなければ 403。
+        **`project_owner` を持つ呼び出し元は `project_evaluator` を付与・剥奪できる。**
+        監査は `role.change`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MembershipRequest'
+      responses:
+        '200':
+          description: 付与・変更後のメンバー（5.4 の `members[]` の1要素）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMember'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: |
+            権限不足・付与の上限（`forbidden`）または CSRF トークンの不一致（`csrf_failed`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: プロジェクトまたはユーザーが存在しない、届かない、人間ではない（`not_found`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [projects]
+      summary: メンバーをプロジェクトから外す
+      operationId: deleteProjectMember
+      description: |
+        持つロールをすべて外す（ApiDesign.md 6.8.1）。必要権限と付与の上限は PUT と同じ
+        （外すロールそれぞれに上限を掛ける）。**冪等**で、元から居なくても 204。
+      responses:
+        '204':
+          description: 外した（または元から居なかった）。本文は無い。
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: |
+            権限不足・付与の上限（`forbidden`）または CSRF トークンの不一致（`csrf_failed`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: プロジェクトまたはユーザーが存在しない、届かない（`not_found`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '429':
           $ref: '#/components/responses/RateLimited'
         '500':
@@ -2241,7 +2463,7 @@ paths:
       description: |
         リポジトリにコミットする配置ファイルを組み立てて返す
         （ApiDesign.md 5.7.1、Requirements.md 10.9.1 の系統A）。
-        **必要権限は `agent.register`**（`project.edit` ではない。GuiDesign.md 3.2）。
+        **必要権限は `agent.setup`**（`project.edit` ではない。GuiDesign.md 3.2）。
 
         **接続設定（`.mcp.json` / `.vscode/mcp.json` / `.codex/config.toml`）は
         含まない。** 10.8.1 が履歴管理の対象外と定めたので、リポジトリに置くものを
@@ -2276,6 +2498,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AgentSetup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -2344,6 +2568,8 @@ paths:
               schema:
                 type: string
                 format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -2377,7 +2603,7 @@ paths:
       summary: チケットの状態別推移
       operationId: getTicketTrends
       description: |
-        project.viewが必要。現在存在するstory/taskの各日終了時点の状態別件数。
+        analytics.viewが必要（Design.md 6.4.6）。現在存在するstory/taskの各日終了時点の状態別件数。
         当日は現在時点。過去は履歴から復元し判定不能はunknown。削除済みは除外。
         new_todoはtodoの内数で選択期間中に作成されたもの。着手中はレビューを含む。
         latestは最終日の値。日別件数を足さない。ApiDesign.md 9.13.3。
@@ -2435,7 +2661,7 @@ paths:
       operationId: getProjectStats
       description: |
         プロジェクトダッシュボードの4枚のカードと「要対応」ブロックのデータ源
-        （ApiDesign.md 9.13.1、GuiDesign.md 5.3）。**必要権限は `project.view`**
+        （ApiDesign.md 9.13.1、GuiDesign.md 5.3）。**必要権限は `analytics.view`**
         （メンバーでない場合はプロジェクトごと 404）。
 
         **`status` ではなく `status_category` で集計する。** ワークフローが
@@ -2481,7 +2707,7 @@ paths:
       summary: 業務履歴の一覧
       operationId: listProjectActivity
       description: |
-        チケットの変更履歴（ApiDesign.md 9.13.2）。**必要権限は `project.view`**。
+        チケットの変更履歴（ApiDesign.md 9.13.2）。**必要権限は `activity.view` と `ticket.view`**（Design.md 6.4.6）。
         消費者は2つとも「全件を時系列で読む」——ダッシュボードの「最近の動き」
         （GuiDesign.md 5.3）と、チケット詳細の「履歴」セクション（同 5.5）である。
 
@@ -2558,7 +2784,7 @@ paths:
       tags: [tickets]
       summary: 当初計画の版の一覧
       operationId: listScheduleBaselines
-      description: '`created_at` の新しい順（ApiDesign.md 9.17.3）。**必要権限は `ticket.view`**。ページネーションも ETag も持たない。'
+      description: '`created_at` の新しい順（ApiDesign.md 9.17.3）。**必要権限は `plan.view`**。ページネーションも ETag も持たない。'
       responses:
         '200':
           description: 版の一覧。
@@ -2581,7 +2807,7 @@ paths:
       summary: 当初計画を保存する
       operationId: createScheduleBaseline
       description: |
-        プロジェクトのタイムライン全体（`timeline_epics` で選んだエピックの配下）を1つの版として積む（ApiDesign.md 9.17.3）。**必要権限は `project.edit`**。
+        プロジェクトのタイムライン全体（`timeline_epics` で選んだエピックの配下）を1つの版として積む（ApiDesign.md 9.17.3）。**必要権限は `project.edit` か `schedule_baseline.create`**（pb-384）。
         `If-Match` は要求しない。写すチケットが 5,000件を超えれば 422 `too_many`。
       requestBody:
         required: false
@@ -2629,7 +2855,7 @@ paths:
       tags: [tickets]
       summary: 当初計画の1版
       operationId: getScheduleBaseline
-      description: 版の中身（ApiDesign.md 9.17.3）。**必要権限は `ticket.view`**。書き換わらないので `If-None-Match` で 304。
+      description: 版の中身（ApiDesign.md 9.17.3）。**必要権限は `plan.view`**。書き換わらないので `If-None-Match` で 304。
       responses:
         '200':
           description: 版と、写したチケット。
@@ -2724,9 +2950,9 @@ paths:
       summary: タグの作成
       operationId: createTag
       description: |
-        タグを1件作る（ApiDesign.md 9.11）。**必要権限は `project.edit`**——タグの定義は
+        タグを1件作る（ApiDesign.md 9.11）。**必要権限は `project.edit` か `tag.edit`**——タグの定義は
         「プロジェクトの分類軸を決める」行為であり、チケットへの付与（`ticket.edit`）とは
-        別の権限で扱う。
+        別の権限で扱う。`tag.edit` は PM を支援するエージェントに渡すための切り出し（pb-384）。
 
         `name` は前後の空白を取り除いてから検証する。**同一プロジェクト内で一意**で、
         重複は 409 `already_exists`。**大文字と小文字は区別する**（`uq_tag_project_name` が
@@ -2777,7 +3003,7 @@ paths:
       summary: タグの更新
       operationId: patchTag
       description: |
-        タグの `name` / `sort_order` を変える（ApiDesign.md 9.11）。必要権限は `project.edit`。
+        タグの `name` / `sort_order` を変える（ApiDesign.md 9.11）。必要権限は `project.edit` か `tag.edit`。
 
         **`If-Match` を要求しない。** 2.8 の楽観ロックの対象は `project` と `app_user` で、
         `tag` は `version` 列を持たない。
@@ -3152,7 +3378,7 @@ paths:
       summary: スプリントの作成
       operationId: createSprint
       description: |
-        スプリントを1件作る（ApiDesign.md 9.12）。**必要権限は `project.edit`**。
+        スプリントを1件作る（ApiDesign.md 9.12）。**必要権限は `project.edit` か `sprint.manage`**。
 
         **スプリントの定義を扱う。** 開始・終了は 9.12.1 / 9.12.2、バーンダウン・ベロシティは
         進捗分析（構想。GuiDesign.md 10章）が持つ。定義を作る口が要るのは、作る手段が無いと
@@ -3203,7 +3429,7 @@ paths:
       operationId: startSprint
       description: |
         スプリントを新しく作り、`active` にし、**オンステージに載っているものを対象に
-        入れる**（ApiDesign.md 9.12.1）。必要権限は `project.edit`。
+        入れる**（ApiDesign.md 9.12.1）。必要権限は `project.edit` か `sprint.manage`。
         3つを1つのトランザクションで行う。
 
         対象は **`staged_at IS NOT NULL` の行とその子孫**である。`staged_at` だけで
@@ -3266,7 +3492,7 @@ paths:
       summary: スプリントの終了
       operationId: finishSprint
       description: |
-        スプリントを終える（ApiDesign.md 9.12.2）。必要権限は `project.edit`。
+        スプリントを終える（ApiDesign.md 9.12.2）。必要権限は `project.edit` か `sprint.manage`。
         **本文を取らない。**
 
         `status` を `completed` にし、`end_at` が空なら終わった時点（終日は基準タイムゾーンの翌日の0時）を入れる。所属
@@ -3315,7 +3541,7 @@ paths:
       summary: スプリントの更新
       operationId: patchSprint
       description: |
-        スプリントの各項目を変える（ApiDesign.md 9.12）。必要権限は `project.edit`。
+        スプリントの各項目を変える（ApiDesign.md 9.12）。必要権限は `project.edit` か `sprint.manage`。
         タグと同じく **`If-Match` は要求しない**（`sprint` は `version` 列を持たない）。
 
         送られなかった項目は据え置く。**`goal` / `start_at` / `end_at` は `null` を
@@ -3383,7 +3609,8 @@ paths:
       operationId: listTickets
       description: |
         プロジェクトのチケットを返す（ApiDesign.md 9.2）。**必要権限は `ticket.view`**
-        （メンバーでない場合はプロジェクトごと 404）。
+        （メンバーでない場合はプロジェクトごと 404）。`view=gantt` / `view=timeline` は
+        **`plan.view` も要る**（Design.md 6.4.6）。
 
         バックログ画面（GuiDesign.md 5.4）とチケット検索（GuiDesign.md 5.13）のデータ源であり、
         未実装のカンバンも同じエンドポイントから描く。**ガント（GuiDesign.md 5.14）は
@@ -3812,7 +4039,8 @@ paths:
       description: |
         担当・実行者の実際の変更は、人または承認済みで確認待ちのない委任mainが木内で行う。
         部分更新（ApiDesign.md 9.5.2）。**必要権限は `ticket.edit` または
-        `ticket.self_edit`。`ticket.plan.edit` だけを持つ場合は start_at・due_at・all_day のみ変更できる。
+        `ticket.self_edit`。`ticket.plan.edit` だけを持つ場合は start_at・due_at・all_day・no_overlap・start_pinned・due_pinned のみ変更できる。
+        `ticket.self_edit` と `ticket.plan.edit` を両方持つなら no_overlap・start_pinned・due_pinned も変更できる（pb-384）。
         ただし `assignee_id` / `working_agent_id` を変える場合は
         `ticket.assign` も必要**——この追加分だけはリクエスト本文の内容で決まるため、
         ルート定義の宣言ではなくハンドラ内で見ている。
@@ -3863,10 +4091,12 @@ paths:
         | `use_sprint_endpoint` | `sprint_id` を送った（スプリントの開始・終了が動かす） |
 
         **`not_stageable` は 9.4.1 が `move` で弾いている条件と同じものである。**
-        `staged_at` が入っている行を `epic` にする、またはエピック以外の子にすると、
-        「段に置けるのは表示上のトップレベルだけ」という規則を `PATCH` から迂回できて
-        しまう。**自動で段から降ろす方式は採らない**——種別や親を変えただけのつもりの
-        利用者が、オンステージから消えたことに気づく手段がないためである。
+        `staged_at` が入っている行を `epic` にする、またはオンステージに居ないエピック
+        以外のチケットの子にすると、「段に置けるのは表示上のトップレベルだけ」という規則を
+        `PATCH` から迂回できてしまう。**その場合は自動で段から降ろす方式を採らない**——
+        種別や親を変えただけのつもりの利用者が、オンステージから消えたことに気づく手段が
+        ないためである。**新しい親がオンステージに居るなら受け付け、`staged_at` を
+        `NULL` にする**——子は段に出たまま親の下へ移るので、消えて見えることはない。
 
         **`activity` は変更した項目ごとに1行**（`field` / `old_value` / `new_value`）。
         **`body_md` だけは値を載せず `field` のみ記録する**——9.13.2 は `per_page=20` の
@@ -3931,17 +4161,20 @@ paths:
         物理削除（ApiDesign.md 9.5.3、DbDesign.md 4.6 の既定）。
         **必要権限は `ticket.delete`**。
 
-        **「持たない人」が実在する唯一のチケット権限である**——`operator`
-        （システムロール）は `ticket.delete` を持たず、持つのは `administrator` と
-        `project_admin` だけである（migration 0010）。
+        **「持たない人」が実在するチケット権限である**——持つのは `pb_administrator` と
+        `project_owner` と `project_manager` だけである（migration 0010 / 0073 / 0074）。
 
-        **子チケットは削除しない。** `ticket.parent_id` は `ON DELETE SET NULL` であり、
-        子は親を失って表示上のトップレベルへ上がる。**この挙動を確認ダイアログに明示する**
-        （GuiDesign.md 6.3。件数は 9.5.1 の `children` から数える）。
+        **部分木ごと削除する。** 指定したチケットと、その全子孫を1つのトランザクションで
+        物理削除する。確認は画面が受け持つ（GuiDesign.md 6.3。配下が1件以上なら
+        チケットの ID の入力を要求する）。配下の件数は 9.2.1 の `?parent=<seq>&retired=true`
+        の `total` から自分の1件を引いて数える。
+
+        `ticket.parent_id` の `ON DELETE SET NULL` は変えず、子孫は削除の前にアプリが引く。
 
         コメント・DoD・リンク・タグ付けは `ON DELETE CASCADE` で消える。
 
-        **`activity` は消さず、`action='delete'` を1行足す。** `entity_id` は多相参照で
+        **`activity` は消さず、消えたチケットごとに `action='delete'` を1行足す**
+        （部分木なら子孫の分も1件ずつ）。`entity_id` は多相参照で
         FK を持てず（DbDesign.md 6.8）、9.13.2 は「削除されたチケットの行は `entity_seq` /
         `entity_title` が `null` になる」と定めている——**残る前提の設計**であり、消すと
         「誰がどのチケットを消したか」が追えなくなる。
@@ -4270,6 +4503,10 @@ paths:
         - name: order
           in: query
           schema: { type: string, enum: [asc, desc], default: asc }
+        - name: kind
+          in: query
+          description: 種類で絞る。カンマ区切りで複数指定すると OR。discussion / decision / artifact / caveat / reference / progress 以外は 422（9.8）。
+          schema: { type: string }
       responses:
         '200':
           description: コメントの一覧。
@@ -4597,7 +4834,7 @@ paths:
       operationId: listTicketLinks
       description: |
         チケット間リンク（ApiDesign.md 9.10.1、DbDesign.md 6.6）。**必要権限は
-        `ticket.view`**。
+        `plan.view`**（Design.md 6.4.6）。
 
         **双方向を1本で返す**——当該チケットが `source` である行（`outgoing`）と
         `target` である行（`incoming`）の両方。GuiDesign.md 5.5 の「関連チケット」は
@@ -4837,7 +5074,7 @@ paths:
       operationId: createDelegation
       description: |
         自律実行（Delegated）の委任を1件始める（Delegation.md 4章・12.2、
-        pb-246）。**必要権限は `delegation.manage`**（`project_admin` が持つ）。
+        pb-246）。**必要権限は `delegation.manage`**（オーナーと PM が持つ）。
 
         **`{seq}` は委任の根となるチケットを指す**（終了していない委任は
         1チケットにつき1件。取り下げた根では作り直せる。pb-281）。**根になれるのは、親を持たないか、
@@ -5961,8 +6198,10 @@ paths:
         バックログのドラッグ&ドロップによる並べ替え（ApiDesign.md 9.4、GuiDesign.md 5.4）。
         **必要権限は `ticket.edit` または `ticket.plan.edit`**。
 
-        エージェントと計画専用権限だけの呼び出し元は、同じ親・段の中で順序だけを変える。
-        staged・parent_seq の指定は422。スプリントへの所属を変えない。
+        エージェントと計画専用権限だけの呼び出し元は、計画の経路を通る（pb-384）。
+        staged と parent_seq: null も指定できる。基準（after_seq / before_seq）は移動先の
+        親・段のチケットに限り、違えば 422。スプリントへの所属は staged を指定したときだけ
+        9.12.3 に従って変わる。エージェントは委任の範囲内のチケットの親を外せない（403。根を除く）。
 
         **`PATCH` で `sort_key` を直接書かせない。** LexoRank の桁生成規則をクライアントに
         持たせると、Web・MCP・将来の CLI がそれぞれ同じ規則を実装することになり、1つでも
@@ -6064,8 +6303,8 @@ paths:
       summary: 文書の作成
       operationId: createDoc
       description: |
-        文書を1件作る（ApiDesign.md 10.4）。**必要権限は `doc.edit`**——**`operator` と
-        `project_member` はこれを持たない**（DbDesign.md 8.1.4）。憲章は全参加者を縛るため、
+        文書を1件作る（ApiDesign.md 10.4）。**必要権限は `doc.edit`**——**`project_member` と
+        `project_viewer` はこれを持たない**（DbDesign.md 8.1.4）。憲章は全参加者を縛るため、
         更新できる人を絞る。
 
         `slug` は同じ親の下で一意で、重複は 409 `already_exists`。`parent_path` を省略・`null`
@@ -6416,7 +6655,7 @@ paths:
       operationId: listUsers
       description: |
         人間とエージェントを同じ一覧に返す（ApiDesign.md 6.1、DbDesign.md 6.2 の
-        `actor` 統合設計）。**必要権限は `user.manage`**（アドミニストレータのみ）。
+        `actor` 統合設計）。**必要権限は `user.manage`**（オペレータとアドミニストレータ）。
 
         `kind` によって意味を持たないフィールドは `null` を返し、フィールド自体を
         省略しない。**`agent` は `kind='agent'` の行にだけ入る**（人間の行では `null`）。
@@ -6444,7 +6683,7 @@ paths:
           description: |
             表示名・メールアドレス・**ロールの表示名**の部分一致。ロールは `role.display_name`
             （「アドミニストレータ」「オペレータ」）と比べる。**画面に出ないキー
-            （`administrator`）は対象にしない。** `%` と `_` はサーバ側でエスケープするため
+            （`pb_administrator`）は対象にしない。** `%` と `_` はサーバ側でエスケープするため
             ワイルドカードとしては働かない。**画面は検索欄を常時表示する**（GuiDesign.md 5.6）。
           schema:
             type: string
@@ -6511,6 +6750,7 @@ paths:
       operationId: createUser
       description: |
         ユーザーを作成する（ApiDesign.md 6.2）。必要権限は `user.manage`。
+        **`system_role` に `null` 以外を指定するには `user.role.assign` も要る**（無ければ 403）。
 
         サーバ側は `actor` → `app_user` → `user_identity`（`provider_key='local'`,
         `subject=email`）→ `local_credential` と `audit_log` への記録を
@@ -6608,8 +6848,11 @@ paths:
       summary: ユーザーの更新
       operationId: updateUser
       description: |
-        `display_name` / `email` / `system_role` / `is_active` を更新する
-        （ApiDesign.md 6.4）。必要権限は `user.manage`。
+        `display_name` / `email` / `is_active` を更新する
+        （ApiDesign.md 6.4）。**`system_role` は受け付けない**（送られたら 422）。
+        変更は `PUT /admin/users/{id}/system-role` で行う——必要権限が違うためである。必要権限は `user.manage`。
+        **対象が `pb_administrator` なら `user.role.assign` も要る**（ApiDesign.md 6章の前書き）。
+        無ければ 403。管理者を作り替えられると、その管理者としてログインできるため。
 
         **送られたフィールドだけを更新する**（部分更新）。
 
@@ -6622,11 +6865,10 @@ paths:
         追随する。** ログインは `subject = app_user.email` で突き合わせるため
         （Design.md 6.2.1 手順2〜3）、片方だけ変えると当人がログインできなくなる。
 
-        `system_role` を変えたときは当該アクターの権限キャッシュを無効化する
-        （Design.md 6.4.5）。監査には常に `user.update` を、ロールが変わったときは
-        加えて `role.change` を記録する。
+        監査には `user.update` を記録する。ロールの変更は `PUT /system-role` が
+        `role.change` として記録する。
 
-        **3つのガードは API 側にある**（6.4）。UIだけで防ぐと、直接APIを叩いた
+        **ガードは API 側にある**（6.4）。UIだけで防ぐと、直接APIを叩いた
         場合に誰もログインできないインスタンスが生まれうる。
       parameters:
         - name: If-Match
@@ -6674,8 +6916,8 @@ paths:
 
             - `conflict` — `If-Match` が現在の `version` と一致しない（2.8）
             - `already_exists` — `email` が既に使われている
-            - `self_modification_forbidden` — 自分自身のロール変更・無効化
-            - `last_administrator` — 最後の有効なアドミニストレータの降格・無効化
+            - `self_modification_forbidden` — 自分自身の無効化
+            - `last_administrator` — 最後の有効なアドミニストレータの無効化
           content:
             application/json:
               schema:
@@ -6692,6 +6934,8 @@ paths:
       operationId: deleteUser
       description: |
         物理削除する（ApiDesign.md 6.5、DbDesign.md 4.6）。必要権限は `user.manage`。
+        **対象が `pb_administrator` なら `user.role.assign` も要る**（ApiDesign.md 6章の前書き）。
+        無ければ 403。管理者を作り替えられると、その管理者としてログインできるため。
 
         `actor` の削除により `app_user` / `user_identity` / `local_credential` /
         `access_token` / `project_member` が CASCADE で消える。
@@ -6740,6 +6984,78 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/admin/users/{id}/system-role:
+    parameters:
+      - $ref: '#/components/parameters/UserID'
+    put:
+      tags: [admin]
+      summary: システムロールの変更
+      operationId: updateUserSystemRole
+      description: |
+        システムロールを付与・変更・解除する（ApiDesign.md 6.4.1）。**必要権限は `user.role.assign`**
+        （アドミニストレータだけが持つ）。`user.manage` から切り出したのは、オペレータが自分や
+        他人をアドミニストレータへ上げられないようにするためである（Design.md 6.4.3）。
+
+        `system_role` に `null` を送るとシステムロールを外す。**キーの省略は 422。**
+        値が変わらなければ何も書かずに 200 を返す。変わったときは `version` を +1 し、
+        当該アクターの権限キャッシュを無効化して（Design.md 6.4.5）、`role.change` を記録する。
+
+        **`If-Match` は必須**（2.8。6.4 と同じ `version`）。
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          description: 取得時の `version`。`"3"` のように引用符で囲む（RFC 9110 8.8.3）。
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserSystemRoleRequest'
+      responses:
+        '200':
+          description: 更新後のユーザー（6.3 と同形式）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: |
+            権限不足（`forbidden`）または CSRF トークンの不一致（`csrf_failed`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: ユーザーが存在しない、またはエージェント（`not_found`）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            次のいずれか（ApiDesign.md 6.4.1）。
+
+            - `conflict` — `If-Match` が現在の `version` と一致しない（2.8）
+            - `self_modification_forbidden` — 自分自身のロール変更
+            - `last_administrator` — 最後の有効なアドミニストレータの降格
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/admin/users/{id}/password-reset:
     parameters:
       - $ref: '#/components/parameters/UserID'
@@ -6750,6 +7066,8 @@ paths:
       description: |
         当該ユーザーの `local_credential` を差し替える（ApiDesign.md 6.6）。
         必要権限は `user.manage`。
+        **対象が `pb_administrator` なら `user.role.assign` も要る**（ApiDesign.md 6章の前書き）。
+        無ければ 403。管理者を作り替えられると、その管理者としてログインできるため。
 
         `failed_attempts` と `locked_until` をリセットし、**全セッションを失効**する。
         ロックされた利用者を救うのがこの操作の主な用途であり、パスワードだけ
@@ -6814,6 +7132,8 @@ paths:
       operationId: revokeUserSessions
       description: |
         当該アクターの全トークンを失効する（ApiDesign.md 6.7）。必要権限は `user.manage`。
+        **対象が `pb_administrator` なら `user.role.assign` も要る**（ApiDesign.md 6章の前書き）。
+        無ければ 403。管理者を作り替えられると、その管理者としてログインできるため。
 
         **`token_type` で絞らない。** 6.7 が「エージェントのトークンにも適用される」と
         定めており、セッションだけを消すとAPIトークンで入り続けられる。
@@ -6855,6 +7175,8 @@ paths:
       description: |
         対象ユーザーの認証器・リカバリコード・未消費の挑戦をすべて消す
         （ApiDesign.md 6.9）。必要権限は `user.manage`。
+        **対象が `pb_administrator` なら `user.role.assign` も要る**（ApiDesign.md 6章の前書き）。
+        無ければ 403。管理者を作り替えられると、その管理者としてログインできるため。
 
         **本人がリカバリコードまで失ったときの口である**（Design.md 6.7.5）。
         対象は次のログインからパスワードだけで入れるようになる。
@@ -6904,6 +7226,8 @@ paths:
       description: |
         対象ユーザーのパスキーと未消費の登録の挑戦をすべて消す（ApiDesign.md 6.10）。
         必要権限は `user.manage`。
+        **対象が `pb_administrator` なら `user.role.assign` も要る**（ApiDesign.md 6章の前書き）。
+        無ければ 403。管理者を作り替えられると、その管理者としてログインできるため。
 
         **乗っ取りの疑いがあるときの口である**（Design.md 6.8.6）。パスキーはパスワード無しで
         入れる鍵なので、乗っ取った人が登録した1本は、パスワードのリセットも第2要素の解除も消さない。
@@ -6944,19 +7268,18 @@ paths:
       summary: プロジェクトメンバーシップの付与・変更
       operationId: putUserMembership
       description: |
-        ユーザーにプロジェクトロールを与える（ApiDesign.md 6.8）。必要権限は `user.manage`。
+        ユーザーにプロジェクトロールを与える（ApiDesign.md 6.8）。必要権限は `project.membership.manage`。
         `GuiDesign.md` 5.6.2 の「プロジェクトごとの権限」ブロックに対応する。
 
-        **追加と変更を兼ねる（冪等）。** 既にメンバーならロールを上書きし、
-        `joined_at` は最初の1回のまま動かない。
+        **追加と変更を兼ねる（冪等）。** `roles` で持つロールを丸ごと置き換え、
+        残したロールの `joined_at` は動かさない。**付与の上限は掛けない**（pb_operator の保守の口）。
 
         ロールの妥当性はDB（`role.scope='project'`）に問い合わせる。
         メンバーシップは実効権限の第2層であるため、変更後に権限キャッシュを
         無効化する（Design.md 6.4.1 / 6.4.5）。監査は `role.change`
         （`target_type='project_member'`）。
 
-        **未実装の `POST /projects/:key/members` も同じ状態を変える。**
-        6.8 が定めるとおり、内部実装は共通の1関数に集約すること。
+        **プロジェクト側の口（6.8.1）も同じ状態を変える。** 内部実装は共通の1関数に集約する。
       requestBody:
         required: true
         content:
@@ -6998,7 +7321,7 @@ paths:
       summary: プロジェクトメンバーシップの剥奪
       operationId: deleteUserMembership
       description: |
-        ユーザーをプロジェクトから外す（ApiDesign.md 6.8）。必要権限は `user.manage`。
+        ユーザーをプロジェクトから外す（ApiDesign.md 6.8）。必要権限は `project.membership.manage`。
 
         **冪等である。** 元からメンバーでなくても 204 を返す。ただし監査
         （`role.change`）は実際に消えたときだけ書く——空振りを記録すると
@@ -7545,7 +7868,8 @@ paths:
       operationId: downloadBackup
       description: |
         PB 全体を1つの書庫に書き出して返す（ApiDesign.md 11.11、DbDesign.md 9.1.1）。
-        **必要権限は `system.settings`。**
+        **必要権限は `system.backup`**（オペレータとアドミニストレータ）。11章のほかの口と違い
+        `system.settings` ではない——書き出しは読むだけで、取り込み（11.12）だけを残す。
 
         **全表を `REPEATABLE READ` の1トランザクションで読む。** 表ごとに別の
         トランザクションにすると、**読んでいる途中の書き込みが表のあいだで食い違い**、
@@ -8532,7 +8856,7 @@ components:
         system_role:
           description: 同上。
           type: [string, 'null']
-          enum: [administrator, operator, null]
+          enum: [pb_administrator, pb_operator, null]
         locale:
           type: [string, 'null']
           enum: [ja, en, null]
@@ -8600,8 +8924,8 @@ components:
         system_role:
           description: |
             **変更できない。** 送られると 422（`details[].code` が `not_allowed`）。
-          type: string
-          enum: [administrator, operator]
+          type: [string, 'null']
+          enum: [pb_administrator, pb_operator, null]
 
     AgentClientKindList:
       description: ApiDesign.md 4.5.7。ページネーションも ETag も持たない。
@@ -8626,9 +8950,9 @@ components:
           example: [agent.run, comment.create, doc.view, project.view, ticket.assign, ticket.create, ticket.reference.edit, ticket.self_edit, ticket.transition, ticket.view]
         grantable:
           type: array
-          description: 既定に足せる権限。
+          description: 既定に足せる権限。所有者を問わない一覧で、4.5.3 は所有者がエージェントのプロジェクトで持つものだけを受ける。
           items: { type: string }
-          example: [doc.edit]
+          example: [doc.edit, ticket.actual_point.edit, delegation.evaluate, ticket.plan.edit, tag.edit, sprint.manage, schedule_baseline.create]
 
     AgentSetup:
       description: |
@@ -8970,7 +9294,7 @@ components:
             type: string
           description: |
             **このトークンが持つ権限キーの全部。** 要求で `scopes` を省けば
-            Design.md 6.5 の既定10件、送ればその並びがそのまま入る。
+            Design.md 6.5 の既定11件、送ればその並びがそのまま入る。
             `ticket.close` は許可リストの外なので
             決して含まれない。
 
@@ -9082,13 +9406,14 @@ components:
             type: string
           minItems: 1
           description: |
-            省略可。**省略すると Design.md 6.5 の既定10件**
+            省略可。**省略すると Design.md 6.5 の既定11件**
             （`agent.run` `comment.create` `doc.view` `project.view`
             `ticket.assign` `ticket.create` `ticket.reference.edit`
             `ticket.self_edit` `ticket.transition` `ticket.view`）。
 
-            渡すときは**許可リストの中だけ**——既定10件に `doc.edit` を加えた
-            11件である。それ以外のキーは 422。`ticket.close` は許可リストにも
+            渡すときは**許可リストの中だけ**——既定11件に追加の7件（`doc.edit`
+            `ticket.actual_point.edit` `delegation.evaluate` `ticket.plan.edit` `tag.edit`
+            `sprint.manage` `schedule_baseline.create`）を加えたものである。それ以外のキーは 422。`ticket.close` は許可リストにも
             入れない（Design.md 6.5 の禁止。ワークフローの
             `is_agent_reachable=false` でも担保される）。
 
@@ -9105,8 +9430,9 @@ components:
             「絞り込みなし」と定めており、同じ意味に取ると**既定より広い
             トークンが黙って出る**。語彙が同じで意味が逆になる欄は作らない。
 
-            **所有者の権限との積になる**ので、許可リストの中でも所有者が
-            持たない権限は付かない（`doc.edit` を持つのは `project_admin` だけ）。
+            **追加の権限は、所有者がエージェントのプロジェクトで持つものだけを受ける**（pb-384）。
+            持たないものを含めると 422（`details[].code = "not_owned"`）で、トークンは発行しない。
+            追加の7件はいずれも `pb_administrator`・`project_owner`・`project_manager` だけが持つ。
 
     MfaChallenge:
       description: |
@@ -9620,7 +9946,7 @@ components:
 
     SessionProject:
       type: object
-      required: [id, key, name, role, permissions]
+      required: [id, key, name, roles, permissions]
       properties:
         id:
           type: string
@@ -9629,12 +9955,16 @@ components:
           examples: ['my-app']
         name:
           type: string
-        role:
-          description: プロジェクトロールのキー（DbDesign.md 7.3）。
-          type: string
-          examples: ['project_admin']
+        roles:
+          description: |
+            当該プロジェクトで持つロールのキー（`role.sort_order` の順）。1人が複数を持てる
+            （Design.md 6.4.3）。
+          type: array
+          items:
+            type: string
+          examples: [['project_owner', 'project_evaluator']]
         permissions:
-          description: 当該プロジェクトでの実効権限。
+          description: 当該プロジェクトでの実効権限（持つロールすべての和集合）。
           type: array
           items:
             type: string
@@ -9658,7 +9988,7 @@ components:
         key:
           description: ロールのキー（DbDesign.md 7.3）。
           type: string
-          examples: ['project_admin']
+          examples: ['project_owner']
         scope:
           description: |
             権限の効く範囲（Design.md 6.4.1 の三層構造）。`system` はインスタンス全体、
@@ -9794,9 +10124,9 @@ components:
           type: string
           nullable: true
         system_role:
-          description: エージェントは `null`。
+          description: システムロールを持たない利用者とエージェントは `null`。
           type: string
-          enum: [operator, administrator]
+          enum: [pb_operator, pb_administrator]
           nullable: true
         agent:
           description: |
@@ -9871,10 +10201,12 @@ components:
           format: email
           maxLength: 254
         system_role:
-          description: 省略時は `operator`。
+          description: |
+            省略時は `null`（システムロールなし）。**`null` 以外を指定するには
+            `user.role.assign` が要る**（無ければ 403）。
           type: string
-          enum: [operator, administrator]
-          default: operator
+          enum: [pb_operator, pb_administrator]
+          nullable: true
         password_mode:
           description: 省略時は `generate`（GuiDesign.md 5.6.1 の初期選択）。
           type: string
@@ -9910,8 +10242,10 @@ components:
         email:
           type: string
         system_role:
+          description: システムロールを持たなければ `null`。
           type: string
-          enum: [operator, administrator]
+          enum: [pb_operator, pb_administrator]
+          nullable: true
         is_active:
           type: boolean
         generated_password:
@@ -9946,8 +10280,10 @@ components:
         email:
           type: string
         system_role:
+          description: システムロールを持たなければ `null`。
           type: string
-          enum: [operator, administrator]
+          enum: [pb_operator, pb_administrator]
+          nullable: true
         is_active:
           type: boolean
         last_login_at:
@@ -10039,7 +10375,7 @@ components:
         プロジェクトメンバーシップ1件（ApiDesign.md 6.3 の `project_memberships[]`）。
         6.8 の `PUT` もこの形を返す。
       type: object
-      required: [project_id, project_key, project_name, role, joined_at]
+      required: [project_id, project_key, project_name, roles, joined_at]
       properties:
         project_id:
           type: string
@@ -10047,13 +10383,15 @@ components:
           type: string
         project_name:
           type: string
-        role:
+        roles:
           description: |
-            プロジェクトロールのキー（`project_member.role_key`。
-            `project_admin` / `project_member` / `project_viewer`。DbDesign.md 7.3）。
-          type: string
+            当該プロジェクトで持つロールのキー（`role.sort_order` の順。DbDesign.md 6.36）。
+            1件以上。
+          type: array
+          items:
+            type: string
         joined_at:
-          description: '**ロールを変えても動かない。**'
+          description: '最初に参加した日。**ロールを変えても動かない。**'
           type: integer
           format: int64
 
@@ -10084,6 +10422,20 @@ components:
           format: int64
           nullable: true
 
+    UpdateUserSystemRoleRequest:
+      description: ApiDesign.md 6.4.1。
+      type: object
+      additionalProperties: false
+      required: [system_role]
+      properties:
+        system_role:
+          description: |
+            `null` でシステムロールを外す。自分自身の変更は `409 self_modification_forbidden`、
+            最後の有効なアドミニストレータの降格は `409 last_administrator`。
+          type: string
+          enum: [pb_operator, pb_administrator]
+          nullable: true
+
     UpdateUserRequest:
       description: |
         ユーザーの更新（ApiDesign.md 6.4）。**送られたフィールドだけを更新する。**
@@ -10102,13 +10454,6 @@ components:
           type: string
           format: email
           maxLength: 254
-        system_role:
-          description: |
-            変更すると権限キャッシュが無効化される（Design.md 6.4.5）。
-            自分自身の変更は `409 self_modification_forbidden`、最後の有効な
-            アドミニストレータの降格は `409 last_administrator`。
-          type: string
-          enum: [operator, administrator]
         is_active:
           description: |
             `false` にすると次のリクエストから認証を通れなくなる（`Authenticate` が
@@ -10144,17 +10489,98 @@ components:
           type: string
 
     MembershipRequest:
-      description: プロジェクトメンバーシップの付与・変更（ApiDesign.md 6.8）。
+      description: |
+        プロジェクトメンバーシップの付与・変更（ApiDesign.md 6.8 / 6.8.1）。
+        **`roles` はそのプロジェクトで持つロールの全体で、丸ごと置き換える。**
       type: object
-      required: [role]
+      additionalProperties: false
+      required: [roles]
       properties:
-        role:
+        roles:
           description: |
-            プロジェクトロールのキー。妥当性はDB（`role.scope='project'`）に
+            プロジェクトロールのキー（1件以上）。妥当性はDB（`role.scope='project'`）に
             問い合わせるため、ここでは列挙しない——`enum` に書き写すと
-            DbDesign.md 7.3 のシードと二重管理になる。
+            DbDesign.md 7.3 / 6.36 のシードと二重管理になる。空配列は 422（外すのは DELETE）。
+          type: array
+          minItems: 1
+          items:
+            type: string
+          examples: [['project_member']]
+
+    MemberCandidate:
+      description: メンバーに加えられる人（ApiDesign.md 6.8.1）。
+      type: object
+      required: [id, display_name, email]
+      properties:
+        id:
           type: string
-          examples: ['project_admin']
+        display_name:
+          type: string
+        email:
+          type: string
+
+    RoleTable:
+      type: object
+      description: ロール × 情報の種類の表（ApiDesign.md 5.9.1）。
+      required: [columns, rows]
+      properties:
+        columns:
+          type: array
+          items:
+            type: object
+            required: [key, label, levels, requires_ticket_view]
+            properties:
+              key: { type: string }
+              label: { type: string }
+              requires_ticket_view:
+                type: boolean
+                description: チケットが「見る」以上でないと最低の段階より上にできない列か（Design.md 6.4.7）。
+              capped_by:
+                type: string
+                description: 段階がこの列の段階を超えられない列のキー。文書（内部）・文書（限定）は `doc`（Design.md 6.4.7）。
+              pack_documents:
+                type: integer
+                description: 文書の列だけに付く。その区分でコンテキストパックに載る文書の件数（警告に使う。Design.md 6.4.8）。
+              levels:
+                type: array
+                description: 低い順。
+                items:
+                  type: object
+                  required: [key, label, permissions]
+                  properties:
+                    key: { type: string }
+                    label: { type: string }
+                    permissions:
+                      type: array
+                      items: { type: string }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [role_key, display_name, editable, cells, defaults]
+            properties:
+              role_key: { type: string }
+              display_name: { type: string }
+              editable:
+                type: boolean
+                description: 呼び出し元がこの行を変えられるか。
+              cells:
+                type: object
+                description: このプロジェクトでの段階（列キー → 段階キー）。
+                additionalProperties: { type: string }
+              defaults:
+                type: object
+                description: 組み込みロールのままの段階。
+                additionalProperties: { type: string }
+    MemberCandidateList:
+      description: 最大20件。ページネーションも ETag も持たない（ApiDesign.md 6.8.1）。
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberCandidate'
 
     ProjectList:
       description: 一覧の共通エンベロープ（ApiDesign.md 2.6）。
@@ -10179,7 +10605,7 @@ components:
       type: object
       required:
         [id, key, name, description, status, ticket_count, closed_count, progress,
-         my_role, updated_at]
+         my_roles, updated_at]
       properties:
         id:
           type: string
@@ -10204,12 +10630,14 @@ components:
             `ticket_count = 0` のときは `0`（null にしない。ApiDesign.md 5.1）。
           type: number
           examples: [0.75]
-        my_role:
+        my_roles:
           description: |
-            当該プロジェクトでのプロジェクトロール。
-            **メンバーでないアドミニストレータでは null**（5.1 の「管理者は全件」で返る行）。
-          type: [string, 'null']
-          examples: ['project_admin']
+            当該プロジェクトで持つロール（`role.sort_order` の順）。
+            **所属しない行では空配列**（5.1 の「全件が見える人」で返る行）。
+          type: array
+          items:
+            type: string
+          examples: [['project_owner']]
         updated_at:
           type: integer
           format: int64
@@ -10282,6 +10710,10 @@ components:
             **変えても既存の日時は動かさない**（ApiDesign.md 5.5）。
           type: string
           maxLength: 64
+        default_doc_classification:
+          description: 新しい文書に付く区分（Design.md 6.4.8）。**変えても既存の文書の区分は動かさない。**
+          type: string
+          enum: [general, internal, restricted]
 
     ProjectDetail:
       description: |
@@ -10290,7 +10722,7 @@ components:
         GETで配置手順の版を確認したときだけworkflow_versionとwarningを追加する。
       type: object
       required:
-        [id, key, name, description, status, timezone, workflow, members, my_role,
+        [id, key, name, description, status, timezone, default_doc_classification, workflow, members, my_roles,
          my_permissions, settings, version, created_at, updated_at]
       properties:
         id:
@@ -10307,6 +10739,10 @@ components:
         timezone:
           description: プロジェクトの基準タイムゾーン（IANA 名。DbDesign.md 6.23）。
           type: string
+        default_doc_classification:
+          description: 新しい文書に付く区分（Design.md 6.4.8）。
+          type: string
+          enum: [general, internal, restricted]
         workflow:
           description: '`project.workflow_id` が NULL のときは null。'
           oneOf:
@@ -10316,11 +10752,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProjectMember'
-        my_role:
+        my_roles:
           description: |
-            メンバーでないアドミニストレータでは null。
+            メンバーでないアドミニストレータでは空配列。
             **エージェントのトークンでは所有者のロールが出る**（委譲。Design.md 6.5）。
-          type: [string, 'null']
+          type: array
+          items:
+            type: string
         my_permissions:
           description: |
             当該プロジェクトでの実効権限
@@ -10519,7 +10957,7 @@ components:
 
     ProjectMember:
       type: object
-      required: [actor_id, kind, display_name, email, role, joined_at]
+      required: [actor_id, kind, display_name, email, roles, joined_at]
       properties:
         actor_id:
           type: string
@@ -10535,10 +10973,15 @@ components:
             `app_user` の行を持たないため null**。キーは常に返す。
           type: [string, 'null']
           examples: ['tanaka@example.com']
-        role:
-          type: string
-          examples: ['project_admin']
+        roles:
+          description: |
+            持つロールすべて（`role.sort_order` の順）。**評価者も出す**（ApiDesign.md 5.4）。
+          type: array
+          items:
+            type: string
+          examples: [['project_owner', 'project_evaluator']]
         joined_at:
+          description: 最初に参加した日。
           type: integer
           format: int64
 
@@ -12457,7 +12900,7 @@ components:
       type: object
       required:
         [id, seq, type, title, status, priority, assignee, reporter, working_agent,
-         parent_seq, has_children, sort_key, staged_at, tags, sprint, estimate_point,
+         parent_seq, has_children, sort_key, staged_at, on_stage, tags, sprint, estimate_point,
          estimate_hours, actual_hours, actual_point, actual_point_version, start_at, due_at, all_day,
          no_overlap, start_pinned, due_pinned, closed_at, version,
          created_at, updated_at]
@@ -12558,6 +13001,14 @@ components:
             バックログ画面はこの1項目で上下二段に振り分ける（GuiDesign.md 5.4）。
             **進捗（`status`）とは独立した軸**で、「未着手だがオンステージ」を表せる。
             **段の出し入れは `POST /tickets/:seq/move`** で行う（9.4.1）。
+        on_stage:
+          type: boolean
+          description: |
+            **オンステージ段に出るか**（9.2.2）。`staged_at` を持つ行とその全子孫
+            （エピックを除く）で `true` になる——9.2.1 の `staged=true` と同じ定義である。
+            **段を決めるのは親で、子は `staged_at` が `null` のまま親と一緒に運ばれる**ので、
+            親がフィルタや上限で一覧から欠けると、`staged_at` だけでは子の段を決められない。
+            バックログ画面はこの項目で二段に振り分ける（GuiDesign.md 5.4）。
         tags:
           type: array
           items:
@@ -12977,7 +13428,7 @@ components:
                   description: 開いている記録の開始元のチケット番号。
                 open_works:
                   type: array
-                  description: 自分の開いている記録すべて（開始の古い順）。委任のmainは木の中で複数開ける。
+                  description: 自分の開いている記録すべて（開始の古い順）。チケットごとに1件ずつ同時に開ける。
                   items:
                     type: object
                     required: [id, seq]
@@ -13015,6 +13466,7 @@ components:
               description: |
                 関連チケット（ApiDesign.md 9.10.1）。
                 **双方向**（`outgoing` → `incoming`）で、`ticket` に入るのは相手である。
+                **`plan.view` が無ければ空の配列**（Design.md 6.4.6）。
             references:
               type: array
               items:
@@ -13892,7 +14344,8 @@ components:
           description: |
             親チケットの `seq`（同一プロジェクト内）。`null` で親を外す。
             **自分自身または自分の子孫を指定すると 422**（`parent_cycle`）。
-            **オンステージのチケットをエピック以外の子にすると 422**（`not_stageable`）。
+            **オンステージのチケットを、オンステージに居ないエピック以外のチケットの子にすると 422**（`not_stageable`）。
+            **新しい親がオンステージに居るなら受け付け、`staged_at` を `NULL` にする**（親と一緒に運ばれる）。
         tag_ids:
           type: array
           nullable: true
@@ -14205,8 +14658,37 @@ components:
         文書の目次（ApiDesign.md 10.2）。**ページャを持たない**——目次は木であり、
         途中で切ると子が親から外れる。
       type: object
-      required: [items]
+      required: [classifications, default_classification, items]
       properties:
+        classifications:
+          description: |
+            区分の一覧（Design.md 6.4.8）。`hidden_from` はこのプロジェクトでその区分を
+            見られないロール（表の行。表を反映した後）。画面が区分の選択肢と、憲章を隠すときの
+            警告に使う。
+          type: array
+          items:
+            type: object
+            required: [key, label, hidden_from, editable]
+            properties:
+              editable:
+                type: boolean
+                description: 呼び出し元がこの区分の文書を編集できるか（画面が選べない区分を無効にする。表示だけ）。
+              key:
+                type: string
+                enum: [general, internal, restricted]
+              label: { type: string }
+              hidden_from:
+                type: array
+                items:
+                  type: object
+                  required: [role_key, display_name]
+                  properties:
+                    role_key: { type: string }
+                    display_name: { type: string }
+        default_classification:
+          description: 新しい文書に付く区分（ApiDesign.md 5.5）。
+          type: string
+          enum: [general, internal, restricted]
         items:
           type: array
           items:
@@ -14217,7 +14699,7 @@ components:
         目次の1件（ApiDesign.md 10.2）。**`body_md` を持たない。**
         `children` は各階層で `sort_order` 昇順、同値は `slug` 昇順。
       type: object
-      required: [id, path, slug, title, sort_order, pack_mode, version, updated_at, children]
+      required: [id, path, slug, title, sort_order, pack_mode, classification, version, updated_at, children]
       properties:
         id:
           type: string
@@ -14238,6 +14720,10 @@ components:
         pack_mode:
           type: string
           enum: [full, outline, none]
+        classification:
+          description: 区分（Design.md 6.4.8）。
+          type: string
+          enum: [general, internal, restricted]
         version:
           description: |
             楽観ロックの現在値（2.8）。**木のドラッグ&ドロップが `If-Match` に使う**
@@ -14290,7 +14776,7 @@ components:
         **憲章に「エージェントが最後に更新した」と出ることは正常である。**
       type: object
       required:
-        [id, path, slug, parent_path, title, body_md, outline, sort_order, pack_mode, version,
+        [id, path, slug, parent_path, title, body_md, outline, sort_order, pack_mode, classification, version,
          created_by, updated_by, created_at, updated_at]
       properties:
         id:
@@ -14322,6 +14808,10 @@ components:
         pack_mode:
           type: string
           enum: [full, outline, none]
+        classification:
+          description: 区分（Design.md 6.4.8）。
+          type: string
+          enum: [general, internal, restricted]
         version:
           type: integer
           example: 3
@@ -14400,6 +14890,12 @@ components:
           description: 省略時は outline（目次だけ）。
           type: string
           enum: [full, outline, none]
+        classification:
+          description: |
+            区分。省略するとプロジェクトの既定（`default_doc_classification`）。付ける区分の
+            編集権限が無ければ 403（Design.md 6.4.8）。
+          type: string
+          enum: [general, internal, restricted]
 
     PatchDocRequest:
       description: |
@@ -14426,6 +14922,12 @@ components:
         pack_mode:
           type: string
           enum: [full, outline, none]
+        classification:
+          description: |
+            区分。元と先の両方の区分の編集権限が要る（無ければ 403）。変わったときだけ
+            監査ログ `doc.classification.update` に残す（Design.md 6.4.8）。
+          type: string
+          enum: [general, internal, restricted]
         change_reason:
           description: |
             200文字以内。`document_revision.change_reason` に入る。**リビジョンを作らない

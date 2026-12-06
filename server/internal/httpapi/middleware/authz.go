@@ -148,6 +148,31 @@ func RequireAnyProjectPermission(q gen.Querier, permissions ...string) func(http
 	return requireProjectPermissions(q, "RequireAnyProjectPermission", permissions...)
 }
 
+// RequireProjectPermissionWhenQuery は、クエリ param が values のいずれかのときだけ
+// permission を**足して**要求する（Design.md 6.4.6）。
+//
+//	r.With(middleware.RequireProjectPermission(q, "ticket.view"),
+//	     middleware.RequireProjectPermissionWhenQuery(q, "plan.view", "view", "gantt", "timeline")).
+//	  Get("/projects/{key}/tickets", h.listTickets)
+//
+// **同じパスでクエリにより返すデータの種類が変わる**ルートのためのもの
+// （チケットの一覧に view=gantt を付けると、予定・計画の種類である依存が同梱される）。
+// 入口の権限は別に RequireProjectPermission で宣言し、これは AND で重ねる。
+// RequirePermissionUnlessQuery（システムロール層、素通しの部分集合）と向きが逆である。
+func RequireProjectPermissionWhenQuery(q gen.Querier, permission, param string, values ...string) func(http.Handler) http.Handler {
+	guard := RequireProjectPermission(q, permission)
+	return func(next http.Handler) http.Handler {
+		guarded := guard(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if slices.Contains(values, r.URL.Query().Get(param)) {
+				guarded.ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // requireProjectPermissions は上2つの共通部分。permissions のいずれか1つを
 // 満たせば通す（1つだけ渡せば RequireProjectPermission と同じ意味になる）。
 //
@@ -205,15 +230,30 @@ func requireProjectPermissions(q gen.Querier, name string, permissions ...string
 				return
 			}
 
-			if !a.Reachable {
-				denyNotFound(w, r, q, label, a.ProjectID, key,
-					"プロジェクトのメンバーではなく、アドミニストレータでもない")
-				return
-			}
-
 			granted := slices.ContainsFunc(permissions, func(perm string) bool {
 				return auth.HasPermission(a.Permissions, perm)
 			})
+
+			// **非メンバーが届くのは、要求する権限をシステムロールの層で持つときだけ**
+			// （Design.md 6.4.5）。非メンバーの a.Permissions はシステムロール由来の
+			// 権限（スコープとの積）だけなので、granted がそのまま「システムロールで持つか」になる。
+			// pb_administrator は全権限を持つので全ルートに届き、pb_operator は
+			// project.archive のルートにだけ届く。チケット・文書は 403 ではなく 404 にする。
+			if !a.Reachable && !granted {
+				denyNotFound(w, r, q, label, a.ProjectID, key,
+					"プロジェクトのメンバーではなく、要求する権限をシステムロールでも持たない")
+				return
+			}
+
+			// **エージェントのトークンは、プロジェクトのすべての口で agent.run を要る**
+			// （Design.md 6.5）。MCP の入口だけで見ると、トークンを持つ人が REST を直接叩いて、
+			// エージェントを使えないはずのロール（閲覧者の既定など。6.4.7 の表）のまま読める。
+			// ルートごとに宣言せずここで見るのは、口を足すたびに書き忘れる余地を残さないため。
+			if p.IsAgent() && !auth.HasPermission(a.Permissions, AgentRunPermission) {
+				denyForbidden(w, r, q, AgentRunPermission, a.ProjectID, key)
+				return
+			}
+
 			if !granted {
 				denyForbidden(w, r, q, label, a.ProjectID, key)
 				return
@@ -223,6 +263,9 @@ func requireProjectPermissions(q gen.Querier, name string, permissions ...string
 		})
 	}
 }
+
+// AgentRunPermission はエージェントがプロジェクトに届くのに要る権限（Design.md 6.5）。
+const AgentRunPermission = "agent.run"
 
 // projectAuthz は key が指すプロジェクトの認可結果を組み立てる。
 // プロジェクトが存在しなければ nil を返す（エラーではない）。
@@ -245,10 +288,13 @@ func projectAuthz(ctx context.Context, q gen.Querier, p *auth.Principal, key str
 		ProjectID: rows[0].ProjectID,
 		Key:       rows[0].ProjectKey,
 		Status:    rows[0].ProjectStatus,
-		RoleKey:   rows[0].RoleKey.String,
 	}
 	projectPermissions := make([]string, 0, len(rows))
 	for _, row := range rows {
+		// 1人が複数のロールを持てる（DbDesign.md 6.36）。ロールごとの行が来る。
+		if row.RoleKey.Valid && !slices.Contains(a.Roles, row.RoleKey.String) {
+			a.Roles = append(a.Roles, row.RoleKey.String)
+		}
 		if row.PermissionKey.Valid {
 			projectPermissions = append(projectPermissions, row.PermissionKey.String)
 		}
@@ -263,9 +309,10 @@ func projectAuthz(ctx context.Context, q gen.Querier, p *auth.Principal, key str
 		return nil, ctx, err
 	}
 
-	// 到達可否は「当人が見てよいか」と「このトークンで触れてよいか」の積。
+	// メンバーとしての到達可否は「所属しているか」と「このトークンで触れてよいか」の積。
 	// 後者は access_token.project_id による限定である（Principal.CanReachProject）。
-	a.Reachable = (a.RoleKey != "" || p.IsAdministrator()) && p.CanReachProject(a.ProjectID)
+	// 非メンバーの到達はルートの要求する権限で決まるので、ミドルウェアの側で判定する。
+	a.Reachable = len(a.Roles) > 0 && p.CanReachProject(a.ProjectID)
 	a.Permissions = auth.EffectivePermissions(systemPerms, projectPermissions, p.Scopes)
 	return a, auth.NewProjectAuthzContext(ctx, a), nil
 }

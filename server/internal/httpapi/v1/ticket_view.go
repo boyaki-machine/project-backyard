@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/boyaki-machine/project-backyard/server/internal/auth"
 	"github.com/boyaki-machine/project-backyard/server/internal/store/gen"
 )
 
@@ -84,9 +85,13 @@ type ticketListItem struct {
 	// StagedAt は「オンステージ」（9.2.2、DbDesign.md 6.6）。null がバックログ、
 	// 値が入っているものがオンステージで、値は「いつ上げたか」である。
 	// **進捗（status）とは独立した軸**で、「未着手だがオンステージ」を表せる。
-	StagedAt *Time          `json:"staged_at"`
-	Tags     []ticketTagRef `json:"tags"`
-	Sprint   *sprintRef     `json:"sprint"`
+	StagedAt *Time `json:"staged_at"`
+	// OnStage は「オンステージ段に出るか」（9.2.2）。staged_at を持つ行とその部分木
+	// （エピックを除く）で真になる。**親が一覧から欠けても段を決められる**ように、
+	// サーバが親子をたどった結果を載せる（pb-369）。
+	OnStage bool           `json:"on_stage"`
+	Tags    []ticketTagRef `json:"tags"`
+	Sprint  *sprintRef     `json:"sprint"`
 	// Delegation は自律実行の印（Delegation.md 8.2。pb-276）。終わっていない委任の木の
 	// 中なら値が入り、外なら null。**一覧（9.2）だけが埋める**——印は人が一覧で気づく
 	// ための口であり、検索・ビューなど他の経路は今は null を返す。
@@ -210,6 +215,7 @@ func buildTicketListItem(row gen.ListTicketsRow, tags []ticketTagRef) ticketList
 		HasChildren:        row.HasChildren,
 		SortKey:            textPtr(row.SortKey),
 		StagedAt:           apiTime(row.StagedAt),
+		OnStage:            row.OnStage,
 		Tags:               tags,
 		Sprint:             sprintRefOf(row.SprintID, row.SprintName),
 		EstimatePoint:      float8Ptr(row.EstimatePoint),
@@ -275,6 +281,18 @@ func buildTicketDetail(
 	if err != nil {
 		return ticketDetailView{}, err
 	}
+	// **依存は予定・計画の種類である**（Design.md 6.4.6）。plan.view が無ければ空で返す。
+	// 詳細は取得・作成・遷移・更新の応答で共有されるので、ここで1回だけ絞る。
+	// 認可の結果が文脈に無いときも空にする（見せる側に倒さない）。
+	if a := auth.ProjectAuthzByID(ctx, projectID); a == nil || !auth.HasPermission(a.Permissions, "plan.view") {
+		links = []linkView{}
+	}
+
+	// 9.5.1 の on_stage（pb-369）。一覧と同じ定義を1件ぶん引く
+	onStage, err := q.IsTicketOnStage(ctx, row.ID)
+	if err != nil {
+		return ticketDetailView{}, fmt.Errorf("段を読めない: %w", err)
+	}
 
 	view := ticketDetailView{
 		ticketListItem: ticketListItem{
@@ -291,6 +309,7 @@ func buildTicketDetail(
 			HasChildren:        row.HasChildren,
 			SortKey:            textPtr(row.SortKey),
 			StagedAt:           apiTime(row.StagedAt),
+			OnStage:            onStage,
 			Tags:               tagsOrEmpty(tags[row.ID]),
 			Sprint:             sprintRefOf(row.SprintID, row.SprintName),
 			EstimatePoint:      float8Ptr(row.EstimatePoint),

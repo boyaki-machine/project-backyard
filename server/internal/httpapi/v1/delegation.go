@@ -9,7 +9,7 @@
 //
 // **MCP ツールにしない**（Design.md 8.1 の「エージェントから見える面は MCP の
 // み」の例外）。Delegation.md 15章（D7）が新設する5つの MCP ツールに委任の
-// 作成は含まれておらず、`delegation.manage` は `project_admin` だけが持つ
+// 作成は含まれておらず、`delegation.manage` はオーナーと PM が持つ
 // （5章・DbDesign.md 6.24）——これは人（PM）が画面・APIから直接行う操作である。
 package v1
 

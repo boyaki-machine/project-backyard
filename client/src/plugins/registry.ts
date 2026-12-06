@@ -28,6 +28,11 @@ export interface ViewPlugin {
     permission: string
     /** ページ（遅延読み込み） */
     page: () => Promise<Component | { default: Component }>
+    /**
+     * モバイル表示のページ（`GuiDesign.md` 2.7）。無ければモバイル表示でも `page` を出す。
+     * URL・権限・API は `page` と同じで、出し方だけを変える
+     */
+    mobilePage?: () => Promise<Component | { default: Component }>
     /** **`TicketViewsPage` に載せる**——詳細を開いてもページを再マウントさせない */
     inTicketViews: true
     /** 詳細を浮かせて開くときの `from` の値 */
@@ -77,8 +82,10 @@ const viewPluginSources: readonly ViewPlugin[] = [
     version: '1.0.0',
     route: {
       segment: 'timeline',
-      permission: 'ticket.view',
+      // 予定・計画の種類（Design.md 6.4.6）。チケットの ticket.view は API が別に見る
+      permission: 'plan.view',
       page: () => import('./event_view/TimelinePage.vue'),
+      mobilePage: () => import('./event_view/MobileTimelinePage.vue'),
       inTicketViews: true,
       from: 'timeline',
     },

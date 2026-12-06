@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -21,7 +22,7 @@ import (
 
 // エージェント連携セットアップ（ApiDesign.md 5.7）の単体テスト。
 //
-// 認可（agent.register）はミドルウェアの責務なのでここでは通さない
+// 認可（agent.setup）はミドルウェアの責務なのでここでは通さない
 // （routes_test.go が宣言を見ている）。ここで確かめるのは、`client` の検証・
 // 応答の形・base_url の組み立て・zip の中身である。
 //
@@ -116,6 +117,26 @@ func TestGetAgentSetupReturnsCommittedFiles(t *testing.T) {
 	}
 	if got := byPath[".gitignore"].ClientKind; got != "" {
 		t.Errorf(".gitignore の client_kind: got %q, want 空（共通）", got)
+	}
+	// **構造体へ読むと null も "" に見える**ので、生の JSON で空文字であることを確かめる（5.7.1）
+	var raw struct {
+		Files []map[string]json.RawMessage `json:"files"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("応答を読めない: %v", err)
+	}
+	seen := false
+	for _, f := range raw.Files {
+		if string(f["path"]) != `".gitignore"` {
+			continue
+		}
+		seen = true
+		if string(f["client_kind"]) != `""` {
+			t.Errorf(".gitignore の client_kind: got %s, want \"\"（ApiDesign.md 5.7.1）", f["client_kind"])
+		}
+	}
+	if !seen {
+		t.Error(".gitignore が応答に無い")
 	}
 }
 
@@ -245,5 +266,62 @@ func TestGetAgentSetupUnknownProject(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status: got %d, want 404 (%s)", rec.Code, rec.Body.String())
+	}
+}
+
+// TestValidHost は publicBaseURL が受け入れる Host の形を確かめる（ApiDesign.md 5.7.1）。
+// 組んだ URL はシェルコマンドに入るので、シェル・TOML・JSON で意味を持つ記号を通さない。
+func TestValidHost(t *testing.T) {
+	for _, tc := range []struct {
+		host string
+		want bool
+	}{
+		{"localhost", true},
+		{"localhost:8081", true},
+		{"127.0.0.1:8080", true},
+		{"pb.example.com", true},
+		{"pb-dev_01.example.com:443", true},
+		{"[::1]", true},
+		{"[::1]:8080", true},
+		{"[fe80::1]:65535", true},
+		{"", false},
+		{":8080", false},
+		{"localhost:", false},
+		{"localhost:abc", false},
+		{"localhost:123456", false},
+		{"[::1]:", false},
+		{"[::1]x", false},
+		{"[::1", false},
+		{"[]:80", false},
+		{"[::g]", false},
+		{"evil;reboot", false},
+		{"evil&&id", false},
+		{"$(id).example.com", false},
+		{"a'b", false},
+		{`a"b`, false},
+		{"a b", false},
+		{"a`id`", false},
+		{"a|b", false},
+		{"a\nb", false},
+	} {
+		if got := validHost(tc.host); got != tc.want {
+			t.Errorf("validHost(%q) = %v, want %v", tc.host, got, tc.want)
+		}
+	}
+}
+
+// TestGetAgentSetupRejectsBadHost は、記号を含む Host で配置ファイルを組まずに 400 を返すことを見る。
+func TestGetAgentSetupRejectsBadHost(t *testing.T) {
+	h := &handler{q: setupFake(), settings: config.LiveWith()}
+	req := setupReq("/api/v1/projects/demo/agent-setup?client=claude_code")
+	req.Host = "evil;reboot"
+	rec := httptest.NewRecorder()
+	h.getAgentSetup(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status: got %d, want 400 (%s)", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "reboot") {
+		t.Errorf("応答に Host の値が出ている: %s", rec.Body.String())
 	}
 }

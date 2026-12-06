@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/boyaki-machine/project-backyard/server/internal/auth"
 	"github.com/boyaki-machine/project-backyard/server/internal/httpapi/apierr"
 	"github.com/boyaki-machine/project-backyard/server/internal/store/gen"
@@ -120,9 +122,10 @@ func SaveSystemPermissionCache(
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), permissionCacheWriteTimeout)
 	defer cancel()
 
+	// 列は NULL 可（ロールなし）だが、呼び出し側はロールを持つアクターだけを渡す
 	if err := q.SaveTokenPermissionCache(saveCtx, gen.SaveTokenPermissionCacheParams{
 		ID:                tokenID,
-		SystemRole:        systemRole,
+		SystemRole:        pgtype.Text{String: systemRole, Valid: systemRole != ""},
 		CachedPermissions: raw,
 	}); err != nil {
 		warnPermissionCache(ctx, tokenID, err)

@@ -43,25 +43,28 @@ func TestAuthorizationIntegration(t *testing.T) {
 	t.Cleanup(pool.Close)
 
 	q := gen.New(pool)
-	operatorPerms, err := q.ListRolePermissions(ctx, auth.SystemRoleOperator)
+	// **pb_operator はプロジェクトの中身の権限を持たない**（Design.md 6.4.1、DbDesign.md 6.35）。
+	// 持つと、所属しないプロジェクトの中身に届く（非メンバーの到達はシステムロールの権限で決まる）。
+	opsPerms, err := q.ListRolePermissions(ctx, auth.SystemRoleOperator)
 	if err != nil {
-		t.Fatalf("operator の権限を読めない: %v", err)
+		t.Fatalf("pb_operator の権限を読めない: %v", err)
 	}
-	allowedOperatorPerms := map[string]bool{
-		"project.view": true, "ticket.view": true, "knowledge.view": true,
-		"doc.view": true, "export.excel": true, "agent.run": true,
+	wantOpsPerms := map[string]bool{
+		"user.manage": true, "project.create": true, "project.archive": true,
+		"project.membership.manage": true, "auditlog.view": true, "system.backup": true,
 	}
-	for _, perm := range operatorPerms {
-		if !allowedOperatorPerms[perm] {
-			t.Errorf("operator に書き込み権限 %s が残っている", perm)
+	for _, perm := range opsPerms {
+		if !wantOpsPerms[perm] {
+			t.Errorf("pb_operator に余計な権限 %s がある", perm)
 		}
-		delete(allowedOperatorPerms, perm)
+		delete(wantOpsPerms, perm)
 	}
-	for perm := range allowedOperatorPerms {
-		t.Errorf("operator の閲覧権限 %s が無い", perm)
+	for perm := range wantOpsPerms {
+		t.Errorf("pb_operator に権限 %s が無い", perm)
 	}
 
-	operatorID := ulidgen.New()
+	operatorID := ulidgen.New() // システムロールを持たない一般の利用者
+	opsID := ulidgen.New()      // pb_operator
 	adminID := ulidgen.New()
 	projectID := ulidgen.New()
 	projectKey := "authz-" + strings.ToLower(projectID[len(projectID)-6:])
@@ -72,7 +75,7 @@ func TestAuthorizationIntegration(t *testing.T) {
 		// 行は残る。検証で書いた permission.denied を先に消す。
 		if _, err := pool.Exec(bg,
 			`DELETE FROM audit_log WHERE actor_id = ANY($1)`,
-			[]string{operatorID, adminID}); err != nil {
+			[]string{operatorID, opsID, adminID}); err != nil {
 			t.Errorf("audit_log の後始末に失敗した: %v", err)
 		}
 		// project を消せば project_member も CASCADE で落ちる。
@@ -80,14 +83,15 @@ func TestAuthorizationIntegration(t *testing.T) {
 			t.Errorf("project の後始末に失敗した: %v", err)
 		}
 		if _, err := pool.Exec(bg, `DELETE FROM actor WHERE id = ANY($1)`,
-			[]string{operatorID, adminID}); err != nil {
+			[]string{operatorID, opsID, adminID}); err != nil {
 			t.Errorf("actor の後始末に失敗した: %v", err)
 		}
 	})
 
-	// アクター2人。app_user の system_role だけが違う。
+	// アクター3人。app_user の system_role だけが違う。
 	for _, u := range []struct{ id, name, role string }{
-		{operatorID, "認可テスト（オペレータ）", auth.SystemRoleOperator},
+		{operatorID, "認可テスト（一般）", auth.SystemRoleNone},
+		{opsID, "認可テスト（オペレータ）", auth.SystemRoleOperator},
 		{adminID, "認可テスト（アドミニストレータ）", auth.SystemRoleAdministrator},
 	} {
 		if err := q.CreateUserActor(ctx, gen.CreateUserActorParams{
@@ -96,7 +100,7 @@ func TestAuthorizationIntegration(t *testing.T) {
 			t.Fatalf("actor を作れない: %v", err)
 		}
 		if _, err := pool.Exec(ctx,
-			`INSERT INTO app_user (actor_id, email, system_role) VALUES ($1, $2, $3)`,
+			`INSERT INTO app_user (actor_id, email, system_role) VALUES ($1, $2, NULLIF($3, ''))`,
 			u.id, "authz-"+u.id+"@example.com", u.role); err != nil {
 			t.Fatalf("app_user を作れない: %v", err)
 		}
@@ -151,6 +155,14 @@ func TestAuthorizationIntegration(t *testing.T) {
 		Post("/projects/{key}/tickets/close", func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 		})
+	r.With(middleware.RequireProjectPermission(q, "ticket.view")).
+		Get("/projects/{key}/tickets", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		})
+	r.With(middleware.RequireProjectPermission(q, "project.archive")).
+		Post("/projects/{key}/archive", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		})
 
 	call := func(p *auth.Principal, method, target string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, nil)
@@ -161,14 +173,35 @@ func TestAuthorizationIntegration(t *testing.T) {
 	}
 
 	operator := principalFor(operatorID)
+	ops := principalFor(opsID)
 	admin := principalFor(adminID)
 
-	if operator.SystemRole != auth.SystemRoleOperator || admin.SystemRole != auth.SystemRoleAdministrator {
-		t.Fatalf("system_role が読み戻せていない: operator=%q admin=%q",
-			operator.SystemRole, admin.SystemRole)
+	if operator.SystemRole != auth.SystemRoleNone || ops.SystemRole != auth.SystemRoleOperator ||
+		admin.SystemRole != auth.SystemRoleAdministrator {
+		t.Fatalf("system_role が読み戻せていない: 一般=%q ops=%q admin=%q",
+			operator.SystemRole, ops.SystemRole, admin.SystemRole)
 	}
 
-	t.Run("オペレータは user.manage を持たない", func(t *testing.T) {
+	t.Run("pb_operator はユーザー管理に届き、所属しないプロジェクトはアーカイブだけに届く", func(t *testing.T) {
+		if w := call(ops, http.MethodGet, "/admin/users"); w.Code != http.StatusNoContent {
+			t.Errorf("/admin/users status = %d, want 204（body=%s）", w.Code, w.Body.String())
+		}
+		if w := call(ops, http.MethodPost, "/projects/"+projectKey+"/archive"); w.Code != http.StatusNoContent {
+			t.Errorf("archive status = %d, want 204（body=%s）", w.Code, w.Body.String())
+		}
+		// 中身（プロジェクトの詳細・チケット）は 403 ではなく 404（存在を隠す。Design.md 6.4.5）。
+		for _, c := range []struct{ method, path string }{
+			{http.MethodGet, "/projects/" + projectKey},
+			{http.MethodGet, "/projects/" + projectKey + "/tickets"},
+			{http.MethodPost, "/projects/" + projectKey + "/tickets"},
+		} {
+			if w := call(ops, c.method, c.path); w.Code != http.StatusNotFound {
+				t.Errorf("%s %s status = %d, want 404（body=%s）", c.method, c.path, w.Code, w.Body.String())
+			}
+		}
+	})
+
+	t.Run("一般の利用者は user.manage を持たない", func(t *testing.T) {
 		w := call(operator, http.MethodGet, "/admin/users")
 		if w.Code != http.StatusForbidden {
 			t.Fatalf("status = %d, want 403（body=%s）", w.Code, w.Body.String())
@@ -182,12 +215,14 @@ func TestAuthorizationIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("非メンバーのオペレータにはプロジェクトが見えない", func(t *testing.T) {
-		// オペレータはシステムロールとして project.view を持つ（DbDesign.md 7.3）。
-		// それでも 404 になることが「到達可否で切る」判定の要点。
-		w := call(operator, http.MethodGet, "/projects/"+projectKey)
-		if w.Code != http.StatusNotFound {
-			t.Fatalf("status = %d, want 404（body=%s）", w.Code, w.Body.String())
+	t.Run("非メンバーの一般の利用者にはプロジェクトが見えない", func(t *testing.T) {
+		for _, c := range []struct{ method, path string }{
+			{http.MethodGet, "/projects/" + projectKey},
+			{http.MethodPost, "/projects/" + projectKey + "/archive"},
+		} {
+			if w := call(operator, c.method, c.path); w.Code != http.StatusNotFound {
+				t.Errorf("%s %s status = %d, want 404（body=%s）", c.method, c.path, w.Code, w.Body.String())
+			}
 		}
 	})
 
@@ -214,7 +249,7 @@ func TestAuthorizationIntegration(t *testing.T) {
 		if w := call(operator, http.MethodGet, "/projects/"+projectKey); w.Code != http.StatusNoContent {
 			t.Errorf("GET status = %d, want 204（body=%s）", w.Code, w.Body.String())
 		}
-		// project_viewer もオペレータも project.edit を持たない。
+		// project_viewer は project.edit を持たない（システムロールは無い）。
 		// 到達はできるので 404 ではなく 403。
 		if w := call(operator, http.MethodPatch, "/projects/"+projectKey); w.Code != http.StatusForbidden {
 			t.Errorf("PATCH status = %d, want 403（body=%s）", w.Code, w.Body.String())

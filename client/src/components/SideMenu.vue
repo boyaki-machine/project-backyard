@@ -26,8 +26,8 @@ import { useUiStore } from '../stores/ui'
  * 出し分けは 4.3 の表に従う。**オペレータには「管理」セクションの見出しごと
  * 表示しない**（押せないメニューによる混乱を避ける）。
  *
- * 未実装・構想の項目（カンバン・進捗分析・承認キュー・認証プロバイダ）は
- * まだ表示しない（4.1）。**アプリケーション設定は実装済みなので出す。**
+ * 未実装の項目（カンバン）は表示しない。構想の画面（承認キュー・認証プロバイダなど）はルートも無い（10章）。
+ * （4.1）。**アプリケーション設定は実装済みなので出す。**
  * **チケットを見る視点は5つあるが（4.1.1）、実装済みなのはバックログ・
  * ガント（5.14）・チケット検索（5.13）**である。
  *
@@ -82,9 +82,12 @@ const pluginItems = computed(() =>
     .map((p) => ({ id: p.id, segment: p.route.segment, permission: p.route.permission, icon: p.menu.icon, label: uiText(p.menu.label) })),
 )
 
-/** 管理セクション：user.manage / auditlog.view のいずれかを持つ場合に見出しごと（4.3） */
+/** アプリケーション設定：system.settings か、書き出しだけの system.backup（4.3、5.12） */
+const showAppSettings = computed(() => auth.can('system.settings') || auth.can('system.backup'))
+
+/** 管理セクション：管理の項目のいずれかを出す場合に見出しごと（4.3） */
 const showAdmin = computed(
-  () => auth.can('user.manage') || auth.can('auditlog.view') || auth.can('system.settings'),
+  () => auth.can('user.manage') || auth.can('auditlog.view') || showAppSettings.value,
 )
 </script>
 
@@ -155,9 +158,9 @@ const showAdmin = computed(
           <span v-if="ui.narrow || !ui.menuCollapsed" class="label">{{ t('menu.main.backlog') }}</span>
         </RouterLink>
         <!-- ガント（4.1 / 5.14）。**バックログの次に置く**——4.1 の図は間にカンバンを
-             挟むが、まだ出していない。必要権限は同じ `ticket.view`（4.3） -->
+             挟むが、まだ出していない。必要権限は `ticket.view` と `plan.view`（4.3、Design.md 6.4.6） -->
         <RouterLink
-          v-if="showGantt && auth.canInProject(projectKey, 'ticket.view')"
+          v-if="showGantt && auth.canInProject(projectKey, 'ticket.view') && auth.canInProject(projectKey, 'plan.view')"
           class="item"
           :to="`/p/${projectKey}/gantt`"
           :title="t('menu.main.gantt')"
@@ -170,7 +173,7 @@ const showAdmin = computed(
              出すかはプロジェクトの `settings.views` で決まる（4.3） -->
         <template v-for="p in pluginItems" :key="p.id">
           <RouterLink
-            v-if="auth.canInProject(projectKey, p.permission)"
+            v-if="auth.canInProject(projectKey, 'ticket.view') && auth.canInProject(projectKey, p.permission)"
             class="item"
             :to="`/p/${projectKey}/${p.segment}`"
             :title="p.label"
@@ -194,7 +197,9 @@ const showAdmin = computed(
           <span class="icon" aria-hidden="true"><MainMenuIcon name="search" /></span>
           <span v-if="ui.narrow || !ui.menuCollapsed" class="label">{{ t('menu.main.search') }}</span>
         </RouterLink>
+        <!-- 進捗分析（4.3）。集計だけを読む画面なので `analytics.view`（Design.md 6.4.6） -->
         <RouterLink
+          v-if="auth.canInProject(projectKey, 'analytics.view')"
           class="item"
           :to="`/p/${projectKey}/insights`"
           :title="t('menu.main.insights')"
@@ -216,7 +221,7 @@ const showAdmin = computed(
           <span v-if="ui.narrow || !ui.menuCollapsed" class="label">{{ t('menu.main.docs') }}</span>
         </RouterLink>
         <RouterLink
-          v-if="auth.canInProject(projectKey, 'project.edit')"
+          v-if="['project.edit', 'project.planning.manage', 'project.membership.manage', 'role.manage'].some((p) => auth.canInProject(projectKey!, p))"
           class="item"
           :to="`/p/${projectKey}/settings`"
           :title="t('menu.main.projectSettings')"
@@ -252,7 +257,7 @@ const showAdmin = computed(
           <span v-if="ui.narrow || !ui.menuCollapsed" class="label">{{ t('menu.main.auditLog') }}</span>
         </RouterLink>
         <RouterLink
-          v-if="auth.can('system.settings')"
+          v-if="showAppSettings"
           class="item"
           to="/admin/settings"
           :title="t('menu.main.appSettings')"

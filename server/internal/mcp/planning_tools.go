@@ -12,13 +12,10 @@ func planningTools() []tool {
 	seq := property{Type: "integer", Description: "プロジェクト内のチケット番号", Minimum: intPtr(1)}
 	lag := property{Type: "integer", Description: "依存の日数のずらし。負数も可", Minimum: intPtr(-365), Maximum: intPtr(365)}
 	lagSeconds := property{Type: "integer", Description: "1日未満の秒のずらし（例: 転換10分は600）。負数も可。実効のずらしは lag_days の暦日を足してから lag_seconds を足したもの", Minimum: intPtr(-86399), Maximum: intPtr(86399)}
-	readProps := map[string]property{}
-	for _, k := range []string{"parent", "tag", "status", "status_category", "priority", "assignee", "staged", "open", "sprint", "planned_from", "planned_to", "q"} {
-		readProps[k] = property{Type: "string", Description: "ガント一覧と同じ絞り込み。parentは親番号。staged/openは真偽値"}
-	}
-	readProps["staged"] = property{Type: "boolean", Description: "オンステージに絞る"}
-	readProps["open"] = property{Type: "boolean", Description: "trueで未完了、falseで完了に絞る"}
-	tools := []tool{{Name: "pb_get_planning_data", Description: "計画用にチケットの状態・順序・見積り・日程とFS/SS/FF/SF/blocksの依存を読む。本文を省く。最大5000件、totalとtruncatedで取りこぼしを示す。ticket.view が必要。", InputSchema: schema{Type: "object", Properties: readProps}, call: callPlanningData}}
+	// 絞り込みは 9.2.1 の view 以外すべて（ticket_filters.go。pb-375）。ページは持たない——
+	// view=gantt は上限5000件を1回で返し、ページで区切ると取得の途中の変更で行が抜ける（ApiDesign.md 9.2.6）。
+	readProps := ticketFilterProps()
+	tools := []tool{{Name: "pb_get_planning_data", Description: "計画用にチケットの状態・順序・見積り・日程とFS/SS/FF/SF/blocksの依存を読む。本文を省く。最大5000件、totalとtruncatedで取りこぼしを示す。絞り込みは pb_list_tasks と同じで、日時は時差を含む ISO8601 で渡す。ticket.view が必要。", InputSchema: schema{Type: "object", Properties: readProps}, call: callPlanningData}}
 	for _, op := range []struct {
 		name, method, description string
 		props                     map[string]property
@@ -27,7 +24,7 @@ func planningTools() []tool {
 		{"pb_add_link", http.MethodPost, "依存・関連を1件追加する。向きはseqからtarget_seq。FS/SS/FF/SFは時間の制約であり実行順とは限らない。ticket.plan.editが必要。", map[string]property{"seq": seq, "target_seq": seq, "link_type": {Type: "string", Description: "関連の種類", Enum: []string{"FS", "SS", "FF", "SF", "blocks", "relates", "duplicates"}}, "lag_days": lag, "lag_seconds": lagSeconds}, []string{"seq", "target_seq", "link_type"}},
 		{"pb_update_link", http.MethodPatch, "既存の依存のずらし（lag_days・lag_seconds）だけを変更する。渡したものだけを変え、渡さなかった方は今のまま。ticket.plan.editが必要。", map[string]property{"seq": seq, "id": {Type: "string", Description: "リンクのID"}, "lag_days": lag, "lag_seconds": lagSeconds}, []string{"seq", "id"}},
 		{"pb_delete_link", http.MethodDelete, "既存の依存・関連を1件削除する。ticket.plan.editが必要。", map[string]property{"seq": seq, "id": {Type: "string", Description: "リンクのID"}}, []string{"seq", "id"}},
-		{"pb_move_task", http.MethodPost, "同じ親・段の中で順序だけを変える。after_seq/before_seqかposition(first/last)を指定する。担当・状態・日程は変わらない。ticket.plan.editが必要。", map[string]property{"seq": seq, "after_seq": seq, "before_seq": seq, "position": {Type: "string", Description: "同じ親・段での位置", Enum: []string{"first", "last"}}}, []string{"seq"}},
+		{"pb_move_task", http.MethodPost, "順序を変える。after_seq/before_seqかposition(first/last)を指定する。基準は移動先と同じ親・段のチケット。staged で段（オンステージ／バックログ）を、unparent で親を外してルートにすることを同時に指定できる。オンステージへ上げると進行中のスプリントに入る。委任の範囲内のチケットは親を外せない（根を除く）。担当・状態・日程は変わらない。ticket.plan.editが必要。", map[string]property{"seq": seq, "after_seq": seq, "before_seq": seq, "position": {Type: "string", Description: "移動先の親・段での位置", Enum: []string{"first", "last"}}, "staged": {Type: "boolean", Description: "true でオンステージへ上げ、false でバックログへ戻す。省くと段は変わらない。置けるのは親を持たないか、親がエピックのチケットだけ"}, "unparent": {Type: "boolean", Description: "true で親を外してルートにする。別の親の下へ移すには pb_update_ticket の parent_seq を使う"}}, []string{"seq"}},
 	} {
 		name, method := op.name, op.method
 		tools = append(tools, tool{Name: name, Description: op.description, InputSchema: schema{Type: "object", Properties: op.props, Required: op.required}, call: func(h *Handler, r *http.Request, key string, args json.RawMessage) (toolResult, *rpcError) {
@@ -189,7 +186,18 @@ func callPlanningWrite(h *Handler, r *http.Request, key string, args json.RawMes
 	allowed := []string{"target_seq", "link_type", "lag_days", "lag_seconds"}
 	if name == "pb_move_task" {
 		path += "/move"
-		allowed = []string{"after_seq", "before_seq", "position"}
+		allowed = []string{"after_seq", "before_seq", "position", "staged"}
+		// unparent は REST の parent_seq: null（ApiDesign.md 9.4.2）。null だけを受ける欄を
+		// 同じ名前で置くと、pb_update_ticket の parent_seq（整数）と取り違える（pb-384）。
+		if raw, ok := in["unparent"]; ok {
+			var unparent bool
+			if err := json.Unmarshal(raw, &unparent); err != nil {
+				return toolResult{}, newError(codeInvalidParams, "unparent は true か false で渡すこと")
+			}
+			if unparent {
+				body["parent_seq"] = json.RawMessage("null")
+			}
+		}
 	} else {
 		path += "/links"
 		if method != http.MethodPost {
@@ -205,11 +213,9 @@ func callPlanningWrite(h *Handler, r *http.Request, key string, args json.RawMes
 			}
 		}
 	}
-	// 制限された引数を黙って捨てると、呼び手が変更済みと誤認する。
-	for _, k := range []string{"staged", "parent_seq"} {
-		if _, ok := in[k]; ok {
-			return toolResult{}, newError(codeInvalidParams, "並べ替えでは段と親を変更できません")
-		}
+	// 受けない引数を黙って捨てると、呼び手が変更済みと誤認する。
+	if _, ok := in["parent_seq"]; ok && name == "pb_move_task" {
+		return toolResult{}, newError(codeInvalidParams, "親を外すには unparent: true を、別の親へ移すには pb_update_ticket の parent_seq を使うこと")
 	}
 	for _, k := range allowed {
 		if v, ok := in[k]; ok {
@@ -231,24 +237,12 @@ func callPlanningData(h *Handler, r *http.Request, key string, args json.RawMess
 	if in["page"] != nil || in["per_page"] != nil {
 		return toolResult{}, newError(codeInvalidParams, "計画の取得ではページを指定せず、対象を絞ってください")
 	}
-	q := url.Values{"view": {"gantt"}}
-	for _, k := range []string{"parent", "tag", "status", "status_category", "priority", "assignee", "staged", "open", "sprint", "planned_from", "planned_to", "q"} {
-		if raw, ok := in[k]; ok {
-			var v string
-			if k == "staged" || k == "open" {
-				var b bool
-				if err := json.Unmarshal(raw, &b); err != nil {
-					return toolResult{}, newError(codeInvalidParams, k+"は真偽値で指定してください")
-				}
-				v = string(raw)
-			} else if err := json.Unmarshal(raw, &v); err != nil {
-				return toolResult{}, newError(codeInvalidParams, k+"は文字列で指定してください")
-			}
-			if v != "" {
-				q.Set(k, v)
-			}
-		}
+	// 絞り込みは pb_list_tasks と共有する（ticket_filters.go。pb-375）。view だけはここで決める。
+	q, rpcErr := ticketFilterQuery(r, in)
+	if rpcErr != nil {
+		return toolResult{}, rpcErr
 	}
+	q.Set("view", "gantt")
 	res, err := h.getREST(r, "/projects/"+url.PathEscape(key)+"/tickets", q)
 	if err != nil || !res.ok() {
 		return passThrough(r, res, err)

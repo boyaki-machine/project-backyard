@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
+import { installListScroll } from '../composables/useListScrollRestore'
 import { authGuard } from './guards'
 import { routes } from './routes'
 
@@ -17,3 +18,5 @@ export const router = createRouter({
 })
 
 router.beforeEach(authGuard)
+// 戻る／進むで一覧へ戻ったときのスクロール位置（GuiDesign.md 3.3）。`scrollBehavior` はページ全体の位置しか持たない
+installListScroll(router)

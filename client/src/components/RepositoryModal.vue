@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { charLength, vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * リポジトリの追加・編集（`GuiDesign.md` 5.9.1）。
@@ -40,7 +41,7 @@ const touched = ref(false)
 const urlError = computed(() => {
   const v = url.value.trim()
   if (v === '') return uiText("URLを入力してください")
-  if (v.length > MAX_URL) return uiText("{value0}文字以内で入力してください", { value0: MAX_URL })
+  if (charLength(v) > MAX_URL) return uiText("{value0}文字以内で入力してください", { value0: MAX_URL })
   return null
 })
 
@@ -70,7 +71,7 @@ function submit() {
           autocapitalize="off"
           autocomplete="off"
           spellcheck="false"
-          :maxlength="MAX_URL"
+          v-max-chars="MAX_URL"
           :aria-invalid="touched && urlError !== null"
           @blur="touched = true"
         />
@@ -80,12 +81,12 @@ function submit() {
 
       <label class="field">
         <span class="label">{{ $ui('表示名') }}</span>
-        <input v-model="name" type="text" :maxlength="MAX_NAME" />
+        <input v-model="name" type="text" v-max-chars="MAX_NAME" />
       </label>
 
       <label class="field">
         <span class="label">{{ $ui('説明') }}</span>
-        <input v-model="description" type="text" :maxlength="MAX_DESCRIPTION" />
+        <input v-model="description" type="text" v-max-chars="MAX_DESCRIPTION" />
       </label>
     </form>
 

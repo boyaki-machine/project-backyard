@@ -27,7 +27,7 @@ function ticket(seq: number, o: Partial<Record<string, unknown>> = {}) {
 
 async function mockApi(page: Page) {
   const created: Record<string, unknown>[] = []
-  const perms = ['project.view', 'ticket.view', 'ticket.create', 'ticket.edit']
+  const perms = ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.create', 'ticket.edit']
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request()
     const path = new URL(req.url()).pathname
@@ -35,9 +35,9 @@ async function mockApi(page: Page) {
     if (path === '/api/v1/me') {
       return reply({
         actor: { id: '01K00000000000000000000000', kind: 'user', display_name: '検証 太郎', email: 'e2e@example.com',
-          system_role: 'administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
+          system_role: 'pb_administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
         permissions: [],
-        projects: [{ key: 'fes', name: '文化祭', role: 'project_admin', permissions: perms }],
+        projects: [{ key: 'fes', name: '文化祭', roles: ['project_owner'], permissions: perms }],
         expires_at: 4070908800000,
       })
     }

@@ -151,6 +151,91 @@
   「掴めるか」だけを先に測っておくと、後で目印が出なかったときに線を1本外せる。
   **あわせて「起きないはずの側」を同じ道具で1回測る**と、検知そのものが効いている証拠になる
 
+### 6.1 モバイル表示（スマホ・タブレット）
+
+モバイル表示（`GuiDesign.md` 2.7）は、**Playwright の端末のプロジェクトで同じ spec を6つの端末に流す。**
+
+| プロジェクト | 端末の定義 | ブラウザ | 拾う spec |
+|---|---|---|---|
+| `desktop` | Desktop Chrome | 手元の Chrome | `e2e/*.spec.ts`（`e2e/mobile/` を除く） |
+| `iphone` / `iphone-landscape` | iPhone 17 | WebKit | `e2e/mobile/*.spec.ts` |
+| `pixel` / `pixel-landscape` | Pixel 10 | 手元の Chrome | 同上 |
+| `ipad` / `ipad-landscape` | iPad Pro 11 | WebKit | 同上 |
+
+- **WebKit は1回だけ入れる**：`cd client && npx playwright install webkit`（repo には入らない）
+- **置き場は `e2e/mobile/<画面>.spec.ts`。** 画面の子チケットはここへ足す。モックと端末ごとの期待値は
+  `e2e/mobile/fixtures.ts`（`mockSession`・`layoutOf`・`hasTabbar`・`rotate`）。**spec の中で端末の名前で分岐しない**——
+  期待値は画面の大きさから求める（2.7.1 の判定と同じ規則）。画面の口は `mockSession` の後で `page.route` を足して上書きする
+- **走らせ方**（API はモックなので、`make dev-client` の :5173 に向けてよい）：
+  `PB_E2E_BASE_URL=http://localhost:5173 npx playwright test e2e/mobile`。1端末だけなら `--project=iphone`
+- **PC 側の表示モード**（タッチでない端末で `モバイル` を選ぶ・途中でタッチになっても替えない）は `e2e/view-mode.spec.ts`（`desktop`）
+
+#### 複数の画面幅で撮って見る
+
+自動の検証が全部通っても、画面は崩れうる（学びと知見「画面を変更した」）。**画面を変えたら、6端末の絵を1回ずつ見る。**
+
+1. 確かめたい場面で `await shot(page, testInfo, '<名前>')` を呼ぶ（`e2e/mobile/fixtures.ts`。普段は何もしない）
+2. `PB_E2E_SHOTS=1 PB_E2E_BASE_URL=http://localhost:5173 npx playwright test e2e/mobile/<画面>.spec.ts`
+3. `client/test-results/shots/<端末>/<名前>.png` を端末ごとに開いて見る（HTML レポートにも添付される）。
+   **縦と横、ライトとダーク**で、はみ出し・二重の見出し・下部タブに隠れた末尾・押せる大きさ（44px）を見る
+
+#### WebKit で近づけたものと、実機で人が確かめるもの
+
+**WebKit は Safari の実機ではない。** 端末の定義は画面の大きさ・タッチ・`pointer: coarse`・端末の拡大率を
+与えるが、ブラウザの外側（アドレスバー・ホームバー・ノッチ）は無い。
+
+| 自動（6端末）で確かめる | 実機で人が確かめる |
+|---|---|
+| 端末の判定とシェルの構成（下部タブ／レール） | **セーフエリア**（ノッチ・ホームバー・横持ちのカメラ）に要素が隠れない |
+| 向きの変化で判定し直す（`setViewportSize` で幅と高さを入れ替える） | **ホーム画面に追加して全画面で開く**（2.7.2）。iOS は Safari とログインの状態が別 |
+| 戻る（画面の `‹`・ブラウザの履歴） | **Android の端末の「戻る」**（ジェスチャ・ボタン）で1画面ずつ戻る |
+| 権限による出し分け・表示モードの保存 | **入力欄に触れても画面が拡大しない**（iOS は 16px 未満で拡大する） |
+| タップ（`click`）で動く操作 | **スクロールと指の動きの取り合い**（行のスワイプ・編集モードのドラッグ・ピンチ） |
+| | **半透明とぼかし**（`backdrop-filter`）・アドレスバーが出入りしたときの高さ |
+| | **パスキーでログイン**（端末の生体認証） |
+
+**実機の確認は、チケットの完了レポートに「人の確認が要る項目」として書く。** 対象は iPhone・iPad・Pixel の直近2世代（2.7.1）。
+
+### 6.2 画面の単体テストと、部品の試験用の頁
+
+- **画面の単体テストは `node --test` で走らせる**（依存を足さない。`Design.md` 3.1）。対象は DOM に触れない
+  純粋な関数（例：`src/lib/gesture.ts` の判定の境界）。置き場は `client/tests/unit/<名前>.test.ts`、
+  走らせ方は `cd client && npm run test:unit`。`make test` も最後に走らせる。
+  **型を消して走らせるので、`enum` など型だけでない TS の書き方を対象の関数に使わない**
+- **`.vue` の部品は、部品だけを載せた試験用の頁で確かめる**：`client/mobile-parts.html`（中身は `client/harness/`）。
+  **Vite の開発サーバだけが配り、製品のビルドには入らない**（入口は `index.html` だけ）。spec は `e2e/mobile/parts.spec.ts`。
+  :8080 に向けた全件の実行では、理由を出して飛ばされる。**部品を変えたら :5173 に向けて走らせる**
+- **指の動き（スワイプ・縦のスクロール・掴みしろ）は Chromium（`pixel` / `pixel-landscape`）でだけ確かめる。**
+  本物のタッチは CDP の `Input.dispatchTouchEvent` で送る。WebKit にはこの口が無く、合成した PointerEvent では
+  ブラウザが縦のスクロールを始めて `pointercancel` を送る経路を通らない
+- **出てくる動きのある部品（シート）は、動きが止まってから位置を測る。** 途中で測ると、止まった後は別の場所を押すことになる
+- **指は画面の中に置く。** 横持ちのスマホは高さが 308px しか無く、縦持ちの座標のまま動かすと画面の外を押す。
+  一覧の中を、端から 12px 内側でなぞる。**慣性のスクロールは、止まるまで待ってから位置を戻す**
+
+### 6.3 e2e の観点と、画面×観点の現状表
+
+e2e は機能を足すたびにその分だけ書かれてきたので、画面ごとに見ると抜けが散らばる。
+**画面の e2e が足りているかは、下の10観点で測る。** 画面ごとの現状（どの spec が埋めているか）は
+[E2eCoverage.md](E2eCoverage.md) にある。**spec を足したら、同じ変更でその表のセルを直す。**
+
+| 観点 | 例 | 向け先 |
+|---|---|---|
+| 正常系 | 主要な業務の流れを最後まで通す | **実サーバを1本は置く。** 再読み込みしても残ることまで見る。枝分かれはモックでよい |
+| 準正常系 | 入力誤り・必須の欠け・重複・権限なし・409 競合・空状態（0件） | 画面の出し方はモックで。**409 と 422 の発生条件はサーバが決めるので、代表を1本は実サーバで受ける** |
+| 異常系 | 500・通信断・タイムアウト・セッション切れ（401） | **モック。** 実サーバでは起こせない（`failNext` で1回だけ失敗させ、再試行で通す）。どの模擬応答にも被せられる層は `e2e/fixtures/faults.ts`（失敗・遅い応答・**送った数**）。二度押しは送った数で判定する |
+| 境界値・限界値 | 文字数・数値・日付の上下限と ±1、件数の上限（ページの切れ目） | **上限は実サーバで受ける。** 画面の上限とサーバの上限が食い違う不具合は、モックでは出ない。大量の件数の描画はモック（API から流し込むとレート制限で止まる） |
+| 特殊文字・多言語 | HTML の特殊文字、絵文字（サロゲート・結合文字）、改行・タブ、全角空白、長い1語 | 保存して読み戻す往復は実サーバ。表示の崩れと無害化はモックでよい |
+| UI 操作 | クリック・キーボード・D&D・二重押し・未保存で離れる | モック。**ブラウザの機構を通す**（6章の冒頭） |
+| 画面遷移 | 深いリンク・戻る/進む・再読み込み・リダイレクト・ガード | モックでよい。**ログインを挟む遷移だけは実サーバ**（Cookie と `/me` の往復が要る） |
+| 権限による出し分け | 実効権限ごとに、出る・出ない・押せない・直 URL で 403 | 出し分けはモック。**API が拒むことは実サーバ**で、そのロールのアカウントで見る |
+| 状態の保持 | 再読み込み・頁の往復で絞り込み・並び・開閉が残る | URL と端末に残すものはモック。サーバに残すもの（並び・設定）は実サーバ |
+| アクセシビリティ | フォーカス順・Esc・Enter・フォーカスの戻り先・IME の変換中の Enter | モック。実キーイベントで送る。IME の変換中は CDP の `Input.imeSetComposition` で変換を始め、仮想キー 229 の Enter を送る（`e2e/dialog-keys.spec.ts` の `imeEnter`） |
+
+- **1つの spec が複数の観点を埋めてよい。** 表では観点ごとに名前を書く
+- **画面に無い観点は「対象外」とし、理由を書く**（例：自由文を表示しない画面の特殊文字）
+- **拾った不具合は、その spec では直さずに起票する。** 落ちる形は `test.fail` で残し、外したときに狙いの行で落ちることを見る
+- **`test.fail` で残す試験は、時間切れで落とさない。** Playwright は時間切れを「期待どおりの失敗」と数えない。無いはずの要素は短い timeout の `expect` で落とす
+
 ## 7. 状態を変える検証とあとしまつ
 
 - **検査より先に「戻し方」を関数にして、冒頭で呼ぶ。**
@@ -210,9 +295,11 @@
 
 ```bash
 curl -s --cacert <証明書> -H "Authorization: Bearer $PB_TOKEN_<接尾>" -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call",
        "params":{"name":"pb_get_context","arguments":{"seq":<番号>}}}' \
   https://<ホスト名>:8081/mcp/<key> \
+| sed -n 's/^data: //p' \
 | python3 -c '
 import sys,json,re
 t=json.load(sys.stdin)["result"]["content"][0]["text"]
@@ -230,6 +317,9 @@ print("全文掲載の合計:", sum(n for p, n in size.items() if p not in outli
 ```
 
 **`charter_versions` を渡さずに叩く。** 渡すと版が一致した文書の本文が省かれ、字数が測れない（`Design.md` 8.5.5）。
+
+**応答は SSE（`text/event-stream`）で、JSON は `data: ` の行に載る**（`Development.md` 12.3）。
+`sed` で取り出さずに `json.load` へ渡すと `JSONDecodeError` で落ちる。
 
 **TLS で動いているインスタンスは**、`https` と `--cacert` で叩く（証明書の渡し方は `Development.md` 14.2）。
 `http://` で叩くと 400 が返り、JSON を読めずに落ちる。
@@ -293,11 +383,15 @@ print("全文掲載の合計:", sum(n for p, n in size.items() if p not in outli
 Makefile が `-C` でツールのモジュールと解析対象のモジュールを分けているのはこのためである。
 
 **標準ライブラリの脆弱性は「ビルドに使う Go」で決まる。** その版は `go.mod` の
-`toolchain` 行が固定しており（`server/go.mod` と `server/tools/go.mod`）、
-**`GOTOOLCHAIN=auto`（既定）の go コマンドが、手元の Go より新しければ自動で取ってくる**。
+`toolchain` 行が決める（`server/go.mod` と `server/tools/go.mod`）。**この行は下限である**——
+`GOTOOLCHAIN=auto`（既定）の go コマンドは、手元の Go が古ければ `toolchain` の版を自動で取ってくるが、
+新しければ手元の Go をそのまま使う。**配布物に入る版は、`make build` と native の `make release` が
+`GOTOOLCHAIN` で `toolchain` の版に固定している**（`Design.md` 4.5）。
 
 - **端末の Go を上げる必要はない。** `brew` の Go が古いままでも、`toolchain` が指す版で
   ビルドも試験も走る（初回だけダウンロード、以降はキャッシュ）
+- **端末の Go が `toolchain` より新しいと、`make test` と `make vuln-check` は手元の Go で走る。**
+  `make vuln-check` が照合する標準ライブラリは手元の版のものになる
 - **`deploy/Dockerfile` の `golang:` と揃えること。** ずれると、手元と Docker で
   違う版のバイナリができる
 - **標準ライブラリの脆弱性が出たら、Goモジュールの `toolchain` 行とDockerのビルド用イメージを揃えて更新する**（依存ライブラリなら `go get`）

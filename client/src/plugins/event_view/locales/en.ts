@@ -158,4 +158,11 @@ export const messages: Record<string, string> = {
   "12時間": "12 hours",
   "1日": "1 day",
   "指定しない": "None",
+
+  // モバイル表示（GuiDesign.md 2.7.7）
+  "状態の色": "Status colors",
+  "5,000件を超えています。行を絞り込むと残りを表示できます": "More than 5,000 tickets. Narrow the rows to show the rest",
+  "PC の画面のメニュー「タイムライン対象エピック…」で選べます": "Choose them from \"Timeline epics…\" in the menu on the desktop screen",
+  "サブ×{value0}": "Sub ×{value0}",
+  "{value0} の詳細を開く": "Open details of {value0}",
 }

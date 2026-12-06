@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
+import { switchedProjectPath } from '../lib/projectSwitch'
 import { useAuthStore } from '../stores/auth'
 
 /**
@@ -55,10 +56,7 @@ function switchTo(key: string) {
   close()
   if (key === props.currentKey) return
 
-  const suffix = router.currentRoute.value.path.replace(`/p/${props.currentKey}`, '')
-  const permission = router.currentRoute.value.meta.permission
-  const keepable = suffix !== '' && (permission === undefined || auth.canInProject(key, permission))
-  void router.push(`/p/${key}${keepable ? suffix : ''}`)
+  void router.push(switchedProjectPath(router.currentRoute.value, props.currentKey, key, auth.canInProject))
 }
 </script>
 
@@ -186,6 +184,8 @@ function switchTo(key: string) {
   align-items: center;
   gap: var(--pb-space-2);
   width: 100%;
+  /* 名前は省略せず折り返す。空白の無い長い1語も箱の中で折る（GuiDesign.md 4.4） */
+  overflow-wrap: anywhere;
   padding: var(--pb-space-1) var(--pb-space-2);
   border: 0;
   border-radius: var(--pb-radius);

@@ -20,8 +20,8 @@ import (
 //
 // **ここでしか確かめられないことが2つある。**
 //
-//   - **必要権限が agent.register であること。** 0010 が配っているのは
-//     project_admin だけなので、**project_member は 403 になる**。ハンドラ単体では
+//   - **必要権限が agent.setup であること。** 0010 が配っているのは
+//     project_owner だけなので、**project_member は 403 になる**。ハンドラ単体では
 //     ミドルウェアを通さないため見えない
 //   - **0023 が has_setup_template を正しく立てたこと。** フェイクは自分で並べた
 //     値を返すので、**マイグレーションが実際に流れたかは実DBでしか分からない**
@@ -45,21 +45,21 @@ func TestAgentSetupIntegration(t *testing.T) {
 	uniq := strings.ToLower(ulidgen.New())
 	suffix := strings.ToLower(uniq[len(uniq)-6:])
 
-	// 管理者（project_admin）・一般メンバー（project_member）・非メンバーの3人。
+	// 管理者（project_owner）・一般メンバー（project_member）・非メンバーの3人。
 	//
 	// **どちらも operator にしてある。** システムロールで差を付けると、
 	// 403 の原因がプロジェクトロールなのかシステムロールなのか切り分けられない。
 	adminID := ulidgen.New()
 	adminEmail := "setup-admin-" + uniq + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, adminID, adminEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, adminID, adminEmail, auth.SystemRoleNone)
 
 	memberID := ulidgen.New()
 	memberEmail := "setup-member-" + uniq + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, memberID, memberEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, memberID, memberEmail, auth.SystemRoleNone)
 
 	outsiderID := ulidgen.New()
 	outsiderEmail := "setup-out-" + uniq + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, outsiderID, outsiderEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, outsiderID, outsiderEmail, auth.SystemRoleNone)
 
 	projectID := ulidgen.New()
 	projectKey := "setup-" + suffix
@@ -77,7 +77,7 @@ func TestAgentSetupIntegration(t *testing.T) {
 	for _, m := range []struct {
 		actorID string
 		role    string
-	}{{adminID, "project_admin"}, {memberID, "project_member"}} {
+	}{{adminID, "project_owner"}, {memberID, "project_member"}} {
 		if err := q.AddProjectMember(ctx, gen.AddProjectMemberParams{
 			ProjectID: projectID, ActorID: m.actorID, RoleKey: m.role,
 		}); err != nil {
@@ -91,7 +91,7 @@ func TestAgentSetupIntegration(t *testing.T) {
 
 	base := "/api/v1/projects/" + projectKey + "/agent-setup"
 
-	t.Run("project_admin は 200 で配置ファイルを受け取れる", func(t *testing.T) {
+	t.Run("project_owner は 200 で配置ファイルを受け取れる", func(t *testing.T) {
 		rec := getWithCookie(r, base+"?client=claude_code&client=codex", adminSession)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200（body=%s）", rec.Code, rec.Body.String())
@@ -170,7 +170,7 @@ func TestAgentSetupIntegration(t *testing.T) {
 		}
 	})
 
-	// **必要権限が agent.register であることの証拠。** project_member は
+	// **必要権限が agent.setup であることの証拠。** project_member は
 	// project.view を持つのでプロジェクトには到達できるが、この口は 403 になる。
 	t.Run("project_member は 403", func(t *testing.T) {
 		rec := getWithCookie(r, base+"?client=claude_code", memberSession)

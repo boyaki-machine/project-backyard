@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { charLength, vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * ユーザー詳細・編集（`GuiDesign.md` 5.6.2）。必要権限は `user.manage`。
@@ -24,6 +25,8 @@ import DeleteUserDialog from '../components/DeleteUserDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
 import GeneratedPasswordDialog from '../components/GeneratedPasswordDialog.vue'
 import MembershipModal from '../components/MembershipModal.vue'
+import Modal from '../components/Modal.vue'
+import RoleChecklist from '../components/RoleChecklist.vue'
 import type { ProjectChoice } from '../components/MembershipModal.vue'
 import PageHeader from '../components/PageHeader.vue'
 import UserActionsMenu from '../components/UserActionsMenu.vue'
@@ -35,6 +38,7 @@ import type { UserDetail } from '../api/users'
 import { formatDate, formatDateTime } from '../lib/datetime'
 import { useRolesStore } from '../stores/roles'
 import { useAuthStore } from '../stores/auth'
+import { useUiStore } from '../stores/ui'
 
 /** 入力の上限（`ApiDesign.md` 6.2 の検証表と同じ。正本はサーバ側） */
 const MAX_DISPLAY_NAME = 60
@@ -49,6 +53,8 @@ const MAX_EMAIL = 254
 const PROJECT_CANDIDATES_PER_PAGE = 200
 
 const auth = useAuthStore()
+/** モバイル表示（`GuiDesign.md` 2.7.5）。中身は PC のまま、押せる大きさと入力欄を整える */
+const ui = useUiStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -63,6 +69,22 @@ const loadError = ref<ApiError | null>(null)
 
 /** 自分自身か。ロール変更・無効化・削除はここで押せなくする（5.6.2） */
 const isSelf = computed(() => user.value !== null && auth.actor?.id === user.value.id)
+
+/**
+ * システムロールの付与と、アドミニストレータの保守ができるか（`user.role.assign`。
+ * `Design.md` 6.4.3）。オペレータは持たない。
+ */
+const canAssignRole = computed(() => auth.can('user.role.assign'))
+
+/**
+ * **対象を変える操作を出してよいか**（`GuiDesign.md` 5.6.2）。対象がアドミニストレータで、
+ * 見ている人が `user.role.assign` を持たない（オペレータ）なら出さない——押しても
+ * サーバが 403 で拒む（`ApiDesign.md` 6章の前書き）。押せない理由が状態ではなく
+ * 権限なので、`disabled` ではなく消す（設計原則4）。
+ */
+const canMaintain = computed(
+  () => user.value !== null && (canAssignRole.value || user.value.system_role !== 'pb_administrator'),
+)
 
 /** 想定外の例外も 2.5 の形に揃える。画面は `ApiError` だけを扱えばよくなる */
 function toApiError(e: unknown): ApiError {
@@ -109,7 +131,6 @@ async function load(): Promise<void> {
  */
 const rolesStore = useRolesStore()
 const systemRoles = computed(() => rolesStore.systemRoles)
-const projectRoles = computed(() => rolesStore.projectRoles)
 
 onMounted(() => {
   void load()
@@ -177,14 +198,14 @@ function cancelEdit(): void {
 const nameError = computed(() => {
   const v = displayName.value.trim()
   if (v === '') return uiText("表示名を入力してください")
-  if (v.length > MAX_DISPLAY_NAME) return uiText("{value0}文字以内で入力してください", { value0: MAX_DISPLAY_NAME })
+  if (charLength(v) > MAX_DISPLAY_NAME) return uiText("{value0}文字以内で入力してください", { value0: MAX_DISPLAY_NAME })
   return null
 })
 
 const emailError = computed(() => {
   const v = email.value.trim()
   if (v === '') return uiText("メールアドレスを入力してください")
-  if (v.length > MAX_EMAIL) return uiText("{value0}文字以内で入力してください", { value0: MAX_EMAIL })
+  if (charLength(v) > MAX_EMAIL) return uiText("{value0}文字以内で入力してください", { value0: MAX_EMAIL })
   // 形式の正本はサーバ側。ここは押す前に気づかせるための最小の確認にとどめる
   if (!v.includes('@')) return uiText("メールアドレスの形式で入力してください")
   return null
@@ -255,7 +276,7 @@ async function saveBasic(): Promise<void> {
 }
 
 // ── システムロール（5.6.2）──────────────────────────────────
-const roleDraft = ref<'operator' | 'administrator'>('operator')
+const roleDraft = ref<usersApi.SystemRoleKey>(null)
 const savingRole = ref(false)
 const roleError = ref<ApiError | null>(null)
 const roleSaved = ref(false)
@@ -270,13 +291,14 @@ watch(roleDraft, () => {
 
 async function saveRole(): Promise<void> {
   const u = user.value
-  if (u === null || !roleChanged.value || savingRole.value || isSelf.value) return
+  if (u === null || !roleChanged.value || savingRole.value || isSelf.value || !canAssignRole.value) return
 
   savingRole.value = true
   roleError.value = null
   roleSaved.value = false
   try {
-    const res = await usersApi.updateUser(u.id, u.version, { system_role: roleDraft.value })
+    // 6.4.1 の専用の口。PATCH（6.4）は system_role を受け付けない
+    const res = await usersApi.updateUserSystemRole(u.id, u.version, roleDraft.value)
     apply(res)
     roleSaved.value = true
   } catch (e: unknown) {
@@ -328,14 +350,14 @@ async function openAdd(): Promise<void> {
   }
 }
 
-async function addMembership(value: { projectKey: string; role: string }): Promise<void> {
+async function addMembership(value: { projectKey: string; roles: string[] }): Promise<void> {
   const u = user.value
   if (u === null || addBusy.value) return
 
   addBusy.value = true
   addError.value = null
   try {
-    await usersApi.putMembership(u.id, value.projectKey, value.role)
+    await usersApi.putMembership(u.id, value.projectKey, value.roles)
     addOpen.value = false
     membershipError.value = null
     membershipNotice.value = uiText("{value0} の権限を追加しました", { value0: value.projectKey })
@@ -348,16 +370,28 @@ async function addMembership(value: { projectKey: string; role: string }): Promi
   }
 }
 
-async function changeMembershipRole(projectKey: string, role: string): Promise<void> {
+/**
+ * ロールの変更（5.6.2）。**1人が複数を持てる**ので、チェックボックスのモーダルで丸ごと選ぶ。
+ * **この口（管理者側。`ApiDesign.md` 6.8）には付与の上限が無い**ので、5つとも押せる。
+ */
+const editingMembership = ref<{ projectKey: string } | null>(null)
+const editingRoles = ref<string[]>([])
+function openEditMembership(projectKey: string, roles: string[]): void {
+  editingRoles.value = [...roles]
+  editingMembership.value = { projectKey }
+}
+
+async function changeMembershipRole(projectKey: string, roles: string[]): Promise<void> {
   const u = user.value
   if (u === null) return
+  editingMembership.value = null
 
   membershipBusy.value = projectKey
   membershipError.value = null
   membershipNotice.value = null
   try {
-    await usersApi.putMembership(u.id, projectKey, role)
-    membershipNotice.value = uiText("{value0} のロールを {value1} に変更しました", { value0: projectKey, value1: rolesStore.roleLabel(role) })
+    await usersApi.putMembership(u.id, projectKey, roles)
+    membershipNotice.value = uiText("{value0} のロールを {value1} に変更しました", { value0: projectKey, value1: roles.map((r) => rolesStore.roleLabel(r)).join('・') })
     await reloadDetail()
   } catch (e: unknown) {
     membershipError.value = toApiError(e)
@@ -641,12 +675,13 @@ function onMenuSelect(key: string): void {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page" :class="{ mobile: ui.mobile }">
     <PageHeader :title="user?.display_name ?? $ui('ユーザー詳細')">
       <template #lead>
         <!-- 戻り先は一覧で固定する。`router.back()` は直リンクで開いたとき
              どこへ戻るか分からない -->
-        <RouterLink class="back" to="/admin/users" :aria-label="$ui('アカウント / 権限へ戻る')">
+        <!-- モバイル表示では上部バーの `‹ 戻る` が同じ役を持つ（2.7.2）ので出さない -->
+        <RouterLink v-if="!ui.mobile" class="back" to="/admin/users" :aria-label="$ui('アカウント / 権限へ戻る')">
           <span aria-hidden="true">←</span>
         </RouterLink>
         <Avatar v-if="user" class="header-avatar" :name="user.display_name" kind="user" :id="user.id" :size="28" aria-hidden="true" />
@@ -654,7 +689,7 @@ function onMenuSelect(key: string): void {
 
       <template v-if="user" #subtitle>{{ user.email }}</template>
 
-      <template v-if="user" #actions>
+      <template v-if="user && canMaintain" #actions>
         <UserActionsMenu
           :items="menuItems"
           :label="$ui('{value0} の操作メニュー', { value0: user.display_name })"
@@ -685,12 +720,17 @@ function onMenuSelect(key: string): void {
       </div>
 
       <div v-else-if="user" class="blocks">
+        <!-- 管理者を変える操作を出さない理由（5.6.2）。消した操作の代わりに1行だけ出す -->
+        <p v-if="!canMaintain" class="hint maintain-note" role="note">
+          {{ $ui('アドミニストレータの保守はアドミニストレータが行います') }}
+        </p>
+
         <!-- ── 基本情報 ─────────────────────────────────────── -->
         <section class="block">
           <div class="block-head">
             <h2 class="block-title">{{ $ui('基本情報') }}</h2>
             <button
-              v-if="!editing"
+              v-if="!editing && canMaintain"
               type="button"
               class="secondary small"
               @click="startEdit"
@@ -727,7 +767,7 @@ function onMenuSelect(key: string): void {
                 v-model="displayName"
                 type="text"
                 name="display_name"
-                :maxlength="MAX_DISPLAY_NAME"
+                v-max-chars="MAX_DISPLAY_NAME"
                 :aria-invalid="nameDetail !== undefined || nameError !== null"
                 :disabled="savingBasic"
               />
@@ -744,7 +784,7 @@ function onMenuSelect(key: string): void {
                 autocapitalize="off"
                 autocomplete="off"
                 spellcheck="false"
-                :maxlength="MAX_EMAIL"
+                v-max-chars="MAX_EMAIL"
                 :aria-invalid="emailDetail !== undefined || emailError !== null"
                 :disabled="savingBasic"
               />
@@ -781,7 +821,35 @@ function onMenuSelect(key: string): void {
         <section class="block">
           <h2 class="block-title">{{ $ui('システムロール') }}</h2>
 
-          <div class="choices" role="radiogroup" :aria-label="$ui('システムロール')">
+          <!-- 付与できない人（オペレータ）には、いまのロールを読み取りで出すだけ（5.6.2） -->
+          <p v-if="!canAssignRole" class="role-readonly">
+            {{ rolesStore.userRoleLabel('user', user.system_role) }}
+          </p>
+
+          <!-- モバイル表示は端末の標準ピッカー（2.7.4「役割などの短い選択肢」）。説明は選んだものだけ下に出す -->
+          <label v-if="canAssignRole && ui.mobile" class="m-role">
+            <span class="visually-hidden">{{ $ui('システムロール') }}</span>
+            <select v-model="roleDraft" name="system_role" :disabled="savingRole || isSelf" data-testid="m-system-role">
+              <option :value="null">{{ $ui('なし') }}</option>
+              <option v-for="r in systemRoles" :key="r.key" :value="r.key">{{ rolesStore.roleLabel(r.key) }}</option>
+            </select>
+            <span class="choice-description">{{ roleDraft === null ? $ui('所属するプロジェクトだけを使います') : rolesStore.roleDescription(roleDraft) }}</span>
+          </label>
+
+          <div v-if="canAssignRole && !ui.mobile" class="choices" role="radiogroup" :aria-label="$ui('システムロール')">
+            <label class="choice">
+              <input
+                v-model="roleDraft"
+                type="radio"
+                name="system_role"
+                :value="null"
+                :disabled="savingRole || isSelf"
+              />
+              <span class="choice-body">
+                <span class="choice-label">{{ $ui('なし') }}</span>
+                <span class="choice-description">{{ $ui('所属するプロジェクトだけを使います') }}</span>
+              </span>
+            </label>
             <label v-for="r in systemRoles" :key="r.key" class="choice">
               <input
                 v-model="roleDraft"
@@ -797,7 +865,7 @@ function onMenuSelect(key: string): void {
             </label>
           </div>
 
-          <div class="actions-row">
+          <div v-if="canAssignRole" class="actions-row">
             <!-- 押せない理由を添える（5.6.2）。項目そのものは消さない -->
             <span v-if="isSelf" class="hint">{{ $ui('自分自身のロールは変更できません') }}</span>
             <button
@@ -848,22 +916,14 @@ function onMenuSelect(key: string): void {
                   <span class="project-name">{{ m.project_name }}</span>
                 </td>
                 <td class="role-col">
-                  <!-- 選んだ時点で送る（6.8 は冪等） -->
-                  <select
-                    :value="m.role"
+                  <span class="role-names">{{ m.roles.map((r) => rolesStore.roleLabel(r)).join('・') }}</span>
+                  <button
+                    type="button"
+                    class="secondary small"
                     :disabled="membershipBusy !== null"
                     :aria-label="$ui('{value0} のロール', { value0: m.project_key })"
-                    @change="
-                      changeMembershipRole(
-                        m.project_key,
-                        ($event.target as HTMLSelectElement).value,
-                      )
-                    "
-                  >
-                    <option v-for="r in projectRoles" :key="r.key" :value="r.key">
-                      {{ rolesStore.roleLabel(r.key) }}
-                    </option>
-                  </select>
+                    @click="openEditMembership(m.project_key, m.roles)"
+                  > {{ $ui('変更') }} </button>
                 </td>
                 <td class="joined">{{ formatDate(m.joined_at) }}</td>
                 <td class="row-actions">
@@ -900,6 +960,7 @@ function onMenuSelect(key: string): void {
                 </td>
                 <td class="row-actions">
                   <button
+                    v-if="canMaintain"
                     type="button"
                     class="secondary small"
                     :disabled="resetting"
@@ -924,6 +985,7 @@ function onMenuSelect(key: string): void {
                 <td class="row-actions">
                   <!-- **黙って消さず、押せない理由を添える**（5.6.2 の作法） -->
                   <button
+                    v-if="canMaintain"
                     type="button"
                     class="secondary small"
                     :disabled="mfaCount === 0 || mfaResetting"
@@ -942,6 +1004,7 @@ function onMenuSelect(key: string): void {
                 </td>
                 <td class="row-actions">
                   <button
+                    v-if="canMaintain"
                     type="button"
                     class="secondary small"
                     :disabled="passkeyCount === 0 || passkeyResetting"
@@ -978,7 +1041,7 @@ function onMenuSelect(key: string): void {
             </tbody>
           </table>
 
-          <div class="actions-row">
+          <div v-if="canMaintain" class="actions-row">
             <button
               type="button"
               class="secondary"
@@ -1058,6 +1121,23 @@ function onMenuSelect(key: string): void {
       @confirm="runDelete"
       @cancel="closeDelete"
     />
+
+    <Modal
+      v-if="editingMembership"
+      :title="$ui('{value0} のロール', { value0: editingMembership.projectKey })"
+      @close="editingMembership = null"
+    >
+      <RoleChecklist v-model="editingRoles" />
+      <template #footer>
+        <button type="button" class="secondary" @click="editingMembership = null">{{ $ui('キャンセル') }}</button>
+        <button
+          type="button"
+          class="primary"
+          :disabled="editingRoles.length === 0"
+          @click="changeMembershipRole(editingMembership.projectKey, editingRoles)"
+        >{{ $ui('保存') }}</button>
+      </template>
+    </Modal>
 
     <MembershipModal
       v-if="addOpen"
@@ -1241,6 +1321,19 @@ select:disabled {
   line-height: 1.7;
 }
 
+/* 対象がアドミニストレータで、保守できない人に出す1行（5.6.2） */
+.maintain-note {
+  padding: 8px 12px;
+  border: 1px solid var(--pb-border);
+  border-radius: 6px;
+}
+
+/* 付与できない人に出す、いまのロール（読み取りのみ） */
+.role-readonly {
+  margin: 0;
+  font-size: 14px;
+}
+
 /* ── ロールの選択（追加モーダルと同じ形）─────────────────── */
 .choices {
   display: flex;
@@ -1386,5 +1479,34 @@ tr:last-child td {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* ── モバイル表示（`GuiDesign.md` 2.7.4・2.7.8）──────────────────
+   余白 16px・カードの角丸 14px・押せる大きさ 44px・入力欄 16px。表はカードの中だけで横に送る */
+.mobile .page-body {
+  padding: var(--pb-space-4);
+}
+
+.mobile .block {
+  overflow-x: auto;
+  border-radius: 14px;
+}
+
+.mobile input[type='text'],
+.mobile input[type='email'],
+.mobile input[type='password'],
+.mobile select {
+  height: 44px;
+  font-size: 16px;
+}
+
+.mobile button {
+  min-height: 44px;
+}
+
+.m-role {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pb-space-2);
 }
 </style>

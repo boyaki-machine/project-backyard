@@ -2,6 +2,7 @@ package v1
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -57,7 +58,7 @@ func createFake(t *testing.T) (*fakeQuerier, *fakeTxRunner) {
 	q.memberRows = []gen.ListProjectMembersRow{
 		{
 			ActorID: testActorID, Kind: auth.ActorKindUser, DisplayName: "田中",
-			RoleKey: project.CreatorRoleKey, JoinedAt: ts(time.Date(2026, 8, 15, 3, 4, 5, 0, time.UTC)),
+			Roles: []string{project.CreatorRoleKey}, JoinedAt: ts(time.Date(2026, 8, 15, 3, 4, 5, 0, time.UTC)),
 		},
 	}
 	return q, &fakeTxRunner{q: q}
@@ -148,7 +149,7 @@ func TestCreateProjectRunsFullSequenceInOneTransaction(t *testing.T) {
 		t.Errorf("project.workflow_id が複製したワークフローを指していない")
 	}
 
-	// 作成者は project_admin として登録される（5.3）。
+	// 作成者は project_owner として登録される（5.3）。
 	if len(q.addedMembers) != 1 {
 		t.Fatalf("登録されたメンバー = %d件, want 1", len(q.addedMembers))
 	}
@@ -321,11 +322,11 @@ func TestCreateProjectReturnsDetailView(t *testing.T) {
 	if len(members) != 1 {
 		t.Fatalf("members = %v, want 1件", view["members"])
 	}
-	if m, _ := members[0].(map[string]any); m["role"] != project.CreatorRoleKey {
-		t.Errorf("members[0].role = %v, want %s", m["role"], project.CreatorRoleKey)
+	if m, _ := members[0].(map[string]any); fmt.Sprint(m["roles"]) != "["+project.CreatorRoleKey+"]" {
+		t.Errorf("members[0].roles = %v, want [%s]", m["roles"], project.CreatorRoleKey)
 	}
-	if view["my_role"] != project.CreatorRoleKey {
-		t.Errorf("my_role = %v, want %s", view["my_role"], project.CreatorRoleKey)
+	if roles, _ := view["my_roles"].([]any); len(roles) != 1 || roles[0] != project.CreatorRoleKey {
+		t.Errorf("my_roles = %v, want [%s]", view["my_roles"], project.CreatorRoleKey)
 	}
 
 	// my_permissions = システムロール ∪ プロジェクトロール（Design.md 6.4.1）。
@@ -483,8 +484,8 @@ func TestCreateProjectRollsBackWhenAuditFails(t *testing.T) {
 // project.create を持たなければ 403（Design.md 6.4.4）。
 func TestCreateProjectRequiresPermission(t *testing.T) {
 	q, tx := createFake(t)
-	q.permissions[auth.SystemRoleOperator] = []string{"project.view"}
-	token := tokenAs(q, auth.SystemRoleOperator)
+	q.permissions[auth.SystemRoleNone] = []string{"project.view"}
+	token := tokenAs(q, auth.SystemRoleNone)
 
 	rec := postProject(q, tx, token, validCreateBody)
 	if rec.Code != http.StatusForbidden {

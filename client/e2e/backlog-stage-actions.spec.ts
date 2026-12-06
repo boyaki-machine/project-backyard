@@ -37,7 +37,7 @@ async function setup(page: Page, options: { failSeq?: number; readOnly?: boolean
     await route.fulfill({ json: { seq, staged_at: item.staged_at, version: item.version, sort_key: item.sort_key, rebalanced: moves.length === 1 } })
   })
   if (options.readOnly) await page.route('**/api/v1/me', async route => {
-    await route.fulfill({ json: { actor: { ...editingTicket.reporter, locale: 'ja' }, permissions: [], projects: [{ key: 'demo', name: 'Demo', role: 'viewer', permissions: ['project.view', 'ticket.view'] }], expires_at: 4070908800000 } })
+    await route.fulfill({ json: { actor: { ...editingTicket.reporter, locale: 'ja' }, permissions: [], projects: [{ key: 'demo', name: 'Demo', role: 'viewer', permissions: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view'] }], expires_at: 4070908800000 } })
   })
   await page.goto('/p/demo/backlog')
   await expect(page.getByRole('link', { name: '配置確認', exact: true })).toBeVisible()

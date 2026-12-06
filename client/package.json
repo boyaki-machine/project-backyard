@@ -8,6 +8,7 @@
     "build": "vue-tsc --noEmit && vite build",
     "check:i18n": "node scripts/check-i18n.mjs",
     "typecheck": "vue-tsc --noEmit",
+    "test:unit": "node --test 'tests/unit/**/*.test.ts'",
     "test:e2e": "playwright test",
     "gen:api": "openapi-typescript ../docs/design/openapi.yaml -o src/api/schema.d.ts",
     "preview": "vite preview"
@@ -15,12 +16,12 @@
   "dependencies": {
     "@codemirror/lang-markdown": "^6.5.2",
     "codemirror": "^6.0.2",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "markdown-it": "^14.3.3",
     "pinia": "^4.0.3",
     "qrcode": "^1.5.4",
     "vue": "^3.5.42",
-    "vue-i18n": "^11.4.12",
+    "vue-i18n": "^11.4.25",
     "vue-router": "^5.2.0"
   },
   "devDependencies": {

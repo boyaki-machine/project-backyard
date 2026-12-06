@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * 認証アプリの登録ダイアログ（`GuiDesign.md` 5.8「登録ダイアログ」）。
@@ -131,7 +132,7 @@ function asApiError(e: unknown): ApiError {
           v-model="name"
           type="text"
           name="name"
-          :maxlength="MAX_NAME"
+          v-max-chars="MAX_NAME"
           placeholder="iPhone"
           :aria-invalid="detail('name') !== undefined"
           :disabled="started !== null || starting"
@@ -182,7 +183,7 @@ function asApiError(e: unknown): ApiError {
             name="code"
             inputmode="numeric"
             autocomplete="one-time-code"
-            maxlength="8"
+            v-max-chars="8"
             :aria-invalid="detail('code') !== undefined"
             :disabled="confirming"
           />

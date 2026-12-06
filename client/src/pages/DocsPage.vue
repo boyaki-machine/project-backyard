@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * Docs（`GuiDesign.md` 5.10）。必要権限は `doc.view`、編集は `doc.edit`。手順22b。
@@ -41,8 +42,9 @@ import SplitPane from '../components/SplitPane.vue'
 import UserActionsMenu, { type ActionItem } from '../components/UserActionsMenu.vue'
 import { ApiError } from '../api/client'
 import * as docsApi from '../api/docs'
-import type { Doc, DocTreeItem } from '../api/docs'
+import type { Doc, DocClassification, DocTreeItem } from '../api/docs'
 import { formatDateTime } from '../lib/datetime'
+import { useLeaveGuard } from '../composables/useLeaveGuard'
 import { renderMarkdown } from '../lib/markdown'
 import { useAuthStore } from '../stores/auth'
 
@@ -66,6 +68,9 @@ const canEdit = computed(() => auth.canInProject(props.projectKey, 'doc.edit'))
 // ── 目次（10.2）────────────────────────────────────────────
 
 const tree = ref<DocTreeItem[]>([])
+/** 区分の一覧と、それを見られないロール（10.2。`Design.md` 6.4.8）。画面に写しを持たない */
+const classifications = ref<DocClassification[]>([])
+const defaultClassification = ref<string>('general')
 const treeLoading = ref(true)
 const treeError = ref<string | null>(null)
 
@@ -75,7 +80,10 @@ async function loadTree(): Promise<void> {
   try {
     // **`?outline=1` を付けない**（10.2）。見出し一覧はエージェントが「どの章を
     // 読むか」を決めるための情報で、この画面は使わない
-    tree.value = (await docsApi.listDocs(props.projectKey)).items
+    const list = await docsApi.listDocs(props.projectKey)
+    tree.value = list.items
+    classifications.value = list.classifications
+    defaultClassification.value = list.default_classification
   } catch (e) {
     treeError.value = e instanceof ApiError ? e.message : uiText("文書の一覧を取得できませんでした")
   } finally {
@@ -244,6 +252,62 @@ const savedVersion = ref<number | null>(null)
 const packModeSaving = ref(false)
 const packModeError = ref('')
 
+// ── 区分（`Design.md` 6.4.8）────────────────────────────────
+
+/** 区分のキー → 表示名。木の札にも使う */
+const classLabels = computed(() => Object.fromEntries(classifications.value.map((c) => [c.key, c.label])))
+const classOf = (key: string): DocClassification | undefined => classifications.value.find((c) => c.key === key)
+/** いまの文書の区分を変えられるか。元の区分を編集できなければ選択そのものを出さない */
+const canChangeClass = computed(() => canEdit.value && doc.value !== null && classOf(doc.value.classification)?.editable === true)
+
+const classSaving = ref(false)
+const classError = ref('')
+/** 憲章を隠す確認（`GuiDesign.md` 5.10）。保存を待っている区分と、見られなくなるロール */
+const pendingClass = ref<{ key: string; roles: string[] } | null>(null)
+
+/** `from` から `to` へ移すと、新たに見られなくなるロールの表示名 */
+function newlyHidden(from: string, to: string): string[] {
+  const before = new Set((classOf(from)?.hidden_from ?? []).map((r) => r.role_key))
+  return (classOf(to)?.hidden_from ?? []).filter((r) => !before.has(r.role_key)).map((r) => uiText(r.display_name))
+}
+
+const hideMessage = computed(() => {
+  const p = pendingClass.value
+  if (p === null) return ''
+  const roles = p.roles.join(uiText('・'))
+  return uiText('{value0}は、この文書を見られなくなります。{value0}の人のエージェントのコンテキストパックからも外れ、その規約を知らずに動きます。', { value0: roles })
+})
+
+function changeClassification(event: Event): void {
+  const select = event.target as HTMLSelectElement
+  if (!doc.value || !canChangeClass.value || classSaving.value) return
+  const value = select.value
+  if (value === doc.value.classification) return
+  // **憲章（パックに載る文書）を誰かから隠すときだけ確かめる。** 止めはしない
+  const roles = doc.value.pack_mode === 'none' ? [] : newlyHidden(doc.value.classification, value)
+  select.value = doc.value.classification
+  if (roles.length > 0) {
+    pendingClass.value = { key: value, roles }
+    return
+  }
+  void saveClassification(value)
+}
+
+async function saveClassification(value: string): Promise<void> {
+  if (!doc.value) return
+  classSaving.value = true
+  classError.value = ''
+  try {
+    doc.value = await docsApi.updateDoc(props.projectKey, doc.value.path, doc.value.version, { classification: value as Doc['classification'] })
+    await loadTree()
+  } catch (e) {
+    classError.value = e instanceof ApiError ? e.message : uiText('区分を変更できませんでした')
+  } finally {
+    classSaving.value = false
+    pendingClass.value = null
+  }
+}
+
 async function changePackMode(event: Event): Promise<void> {
   if (!doc.value || !canEdit.value || packModeSaving.value) return
   const value = (event.target as HTMLSelectElement).value as Doc['pack_mode']
@@ -294,8 +358,19 @@ function cancelEdit(): void {
   saveError.value = null
 }
 
-async function save(): Promise<void> {
-  if (doc.value === null || saving.value) return
+/** 送っている保存。離れる前の判定は、これが終わるのを待ってから行う（5.10「書きかけのまま離れるとき」） */
+let inFlight: Promise<void> | null = null
+
+function save(): Promise<void> {
+  if (doc.value === null || saving.value) return inFlight ?? Promise.resolve()
+  inFlight = send().finally(() => {
+    inFlight = null
+  })
+  return inFlight
+}
+
+async function send(): Promise<void> {
+  if (doc.value === null) return
   saving.value = true
   saveError.value = null
   try {
@@ -339,6 +414,23 @@ async function reloadLatest(): Promise<void> {
     docLoading.value = false
   }
 }
+
+// ── 書きかけのまま離れるとき（5.10）────────────────────────────
+
+/**
+ * 書きかけか。**編集を開いていて、本文か更新理由が開いたときの値と違う**。
+ * `409` を出している間も、`[ 最新を読み込む ]` を押すまでは書きかけとして扱う
+ */
+const dirty = computed(
+  () => editing.value && doc.value !== null && (draft.value !== doc.value.body_md || changeReason.value !== '' || conflict.value),
+)
+
+const leave = useLeaveGuard({
+  dirty: () => dirty.value,
+  settle: () => inFlight ?? Promise.resolve(),
+  // 同じ文書の URL（見出しの `#` だけが変わるなど）では確かめず、編集も閉じない
+  stays: (to, from) => to.path === from.path,
+})
 
 // ── 追加・削除（10.4）──────────────────────────────────────
 
@@ -622,7 +714,10 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
       <nav class="docs-tree-pane" :aria-label="$ui('文書ツリー')">
         <div class="docs-tree-scroll">
           <p v-if="treeLoading" class="docs-tree-note">{{ $ui('読み込み中…') }}</p>
-          <p v-else-if="treeError" class="docs-tree-note docs-tree-error">✕ {{ treeError }}</p>
+          <p v-else-if="treeError" class="docs-tree-note docs-tree-error" role="alert">
+            ✕ {{ treeError }}
+            <button type="button" class="secondary docs-retry" @click="loadTree">{{ $ui('再試行') }}</button>
+          </p>
           <DocTree
             v-else-if="tree.length > 0"
             :items="tree"
@@ -630,6 +725,7 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
             :collapsed="collapsed"
             :project-key="projectKey"
             :can-edit="canEdit"
+            :class-labels="classLabels"
             :actions="docActions"
             :dragging-path="draggingItem?.path ?? null"
             :drop-hint="dropHint"
@@ -714,7 +810,7 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
               <input
                 v-model="changeReason"
                 type="text"
-                maxlength="200"
+                v-max-chars="200"
                 :placeholder="$ui('ブランチ命名にチケット番号を入れる')"
               />
             </label>
@@ -724,12 +820,17 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
         <template #primary>
           <section class="docs-preview" :aria-label="$ui('本文')">
             <p v-if="docLoading" class="docs-note">{{ $ui('読み込み中…') }}</p>
-            <p v-else-if="docError" class="docs-note docs-tree-error">✕ {{ docError }}</p>
+            <p v-else-if="docError" class="docs-note docs-tree-error" role="alert">
+              ✕ {{ docError }}
+              <!-- 取り直すのは本文の読み込みの失敗だけ。削除・最新の取り直しの失敗では本文が残っている（6.2） -->
+              <button v-if="doc === null" type="button" class="secondary docs-retry" @click="loadDoc(currentPath)">{{ $ui('再試行') }}</button>
+            </p>
 
+            <!-- 目次が取れていない間は「無い」と言い切らない（6.2。エラーは目次のペインに出ている） -->
             <!-- 文書が1件も無いとき（5.10「空状態」）。**`doc.edit` を持たない人には
                  一言だけを出し、ボタンを置かない**（設計原則4） -->
             <EmptyState
-              v-else-if="tree.length === 0 && !treeLoading"
+              v-else-if="tree.length === 0 && !treeLoading && !treeError"
               :title="$ui('文書がありません')"
               :description="
                 canEdit
@@ -743,7 +844,8 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
             </EmptyState>
 
             <!-- どの文書も選んでいない（5.10）。木全体を目次として出す -->
-            <div v-else-if="doc === null" class="docs-outline">
+            <!-- 目次が取れていない間は案内も出さない（v-else の本文は doc の非 null に頼るので、分岐ではなく v-show で隠す） -->
+            <div v-else-if="doc === null" v-show="!treeError" class="docs-outline">
               <p class="docs-outline-lead"> {{ $ui('左の文書ツリーから選ぶか、下の一覧から開いてください。') }} </p>
               <ul class="docs-outline-list">
                 <li v-for="f in flatDocs" :key="f.item.id" class="docs-outline-item">
@@ -770,6 +872,18 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
                 </select>
               </label>
               <p v-if="packModeError" class="docs-save-error" role="alert">{{ packModeError }}</p>
+              <label class="docs-pack-mode">
+                <span>{{ $ui('区分') }}</span>
+                <select
+                  :value="doc.classification"
+                  :disabled="!canChangeClass || classSaving || editing"
+                  data-testid="doc-classification"
+                  @change="changeClassification"
+                >
+                  <option v-for="c in classifications" :key="c.key" :value="c.key" :disabled="!c.editable">{{ $ui(c.label) }}</option>
+                </select>
+              </label>
+              <p v-if="classError" class="docs-save-error" role="alert">{{ classError }}</p>
               <p class="docs-meta">
                 <span class="docs-meta-label">{{ $ui('更新') }}</span>
                 <span>{{ formatDateTime(doc.updated_at) }}</span>
@@ -818,6 +932,8 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
     v-if="showCreate"
     :project-key="projectKey"
     :tree="tree"
+    :classifications="classifications"
+    :default-classification="defaultClassification"
     :initial-parent-path="createParent"
     :initial-body="createBody"
     @close="showCreate = false"
@@ -843,6 +959,28 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
     :can-edit="canEdit"
     @close="historyTargetId = null"
     @reverted="onReverted"
+  />
+
+  <ConfirmDialog
+    v-if="pendingClass"
+    :title="$ui('憲章を隠します')"
+    :message="hideMessage"
+    :confirm-label="$ui('区分を変える')"
+    :busy="classSaving"
+    @cancel="pendingClass = null"
+    @confirm="pendingClass && saveClassification(pendingClass.key)"
+  />
+
+  <ConfirmDialog
+    v-if="leave.asking.value"
+    :title="$ui('保存していない変更があります')"
+    :message="$ui('保存していない変更があります。破棄して移りますか')"
+    :confirm-label="$ui('破棄して移る')"
+    :cancel-label="$ui('編集を続ける')"
+    danger
+    focus-cancel
+    @cancel="leave.answer(false)"
+    @confirm="leave.answer(true)"
   />
 
   <ConfirmDialog
@@ -887,8 +1025,15 @@ watch(currentPath, (path) => void loadDoc(path), { immediate: true })
   font-size: 13px;
 }
 
-.docs-tree-error {
+/* 本文のペインでは .docs-note（後に書いてある淡色）と並ぶので、詳細度で勝たせる */
+.docs-tree-error,
+.docs-note.docs-tree-error {
   color: var(--pb-danger-text);
+}
+
+.docs-retry {
+  display: block;
+  margin-top: var(--pb-space-2);
 }
 
 .docs-tree-foot {

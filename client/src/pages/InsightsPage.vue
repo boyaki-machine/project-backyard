@@ -1,45 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
-import { getAgentUsage, listAgentRuns } from '../api/agentUsage'
-import type { AgentUsage, AgentUsageRunList } from '../api/agentUsage'
-import { useAuthStore } from '../stores/auth'
-import { uiNumber, uiText, uiLocaleTag } from '../locales/ui'
+import { measured, resultLabel, useAgentUsage, value } from '../composables/useAgentUsage'
+import { uiNumber, uiLocaleTag } from '../locales/ui'
 
 const route = useRoute()
-const auth = useAuthStore()
 const key = computed(() => String(route.params.key))
-const canRead = computed(() => auth.canInProject(key.value, 'ticket.view'))
-const from = ref('')
-const to = ref('')
-const summary = ref<AgentUsage | null>(null)
-const runs = ref<AgentUsageRunList | null>(null)
-const loading = ref(false)
-const error = ref('')
-let request = 0
-const maxTokens = computed(() => Math.max(1, ...summary.value?.daily.map(day => Math.max(day.run_tokens, day.evaluation_tokens)) ?? []))
-function measured(sum: number, count: number, missing: number): string { return count > 0 && count === missing ? uiText('未計測') : uiNumber(sum) }
-function value(n: number | null): string { return n === null ? uiText('未計測') : uiNumber(n) }
-const resultSources: Record<string, string> = { completed: '完了の報告', partial: '一部完了の報告', blocked: '進められない報告', failed: '失敗', abandoned: '放棄' }
-function resultLabel(status: string): string { return uiText(resultSources[status] ?? status) }
-async function fetch(page = 1, initial = false): Promise<void> {
-  const mine = ++request
-  if (!canRead.value) { summary.value = null; runs.value = null; loading.value = false; return }
-  loading.value = true; error.value = ''
-  const project = key.value
-  const period = initial ? {} : { from_date: from.value, to_date: to.value }
-  try {
-    const [usage, details] = await Promise.all([getAgentUsage(project, period), listAgentRuns(project, { ...period, page })])
-    if (mine !== request) return
-    summary.value = usage; runs.value = details; from.value = usage.from_date; to.value = usage.to_date
-  } catch (err) {
-    if (mine !== request) return
-    summary.value = null; runs.value = null
-    error.value = err instanceof Error ? err.message : uiText('実績を取得できませんでした')
-  } finally { if (mine === request) loading.value = false }
-}
-watch([key, canRead], () => { from.value = ''; to.value = ''; void fetch(1, true) }, { immediate: true })
+const { canRead, from, to, summary, runs, loading, error, maxTokens, fetch } = useAgentUsage(key)
 </script>
 
 <template>

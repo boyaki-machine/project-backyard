@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * アクセストークン管理 `/me/tokens`（`GuiDesign.md` 5.8.1）。
@@ -247,7 +248,7 @@ function asApiError(e: unknown): ApiError {
             v-model="newName"
             type="text"
             name="name"
-            :maxlength="MAX_NAME"
+            v-max-chars="MAX_NAME"
             placeholder="CLI (MacBook)"
             :aria-invalid="issueDetail('name') !== undefined"
             :disabled="issuing"
@@ -353,6 +354,8 @@ function asApiError(e: unknown): ApiError {
 }
 
 .tokens {
+  /* 見出しの `.sr-only` の位置の基準にする。付けないと `.table-scroll` で切られず、頁を横に溢れさせる */
+  position: relative;
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;

@@ -40,15 +40,15 @@ const userIDURLParam = "id"
 // 代わりに version と3つの配列を持つ。共通の親を作って埋め込むと、どちらに
 // 何があるかが型から読めなくなる（createdUserView と同じ方針）。
 type userDetailView struct {
-	ID          string `json:"id"`
-	Kind        string `json:"kind"`
-	DisplayName string `json:"display_name"`
-	Email       string `json:"email"`
-	SystemRole  string `json:"system_role"`
-	IsActive    bool   `json:"is_active"`
-	LastLoginAt *Time  `json:"last_login_at"`
-	CreatedAt   Time   `json:"created_at"`
-	Version     int32  `json:"version"`
+	ID          string  `json:"id"`
+	Kind        string  `json:"kind"`
+	DisplayName string  `json:"display_name"`
+	Email       string  `json:"email"`
+	SystemRole  *string `json:"system_role"`
+	IsActive    bool    `json:"is_active"`
+	LastLoginAt *Time   `json:"last_login_at"`
+	CreatedAt   Time    `json:"created_at"`
+	Version     int32   `json:"version"`
 
 	Identities         []userIdentityView   `json:"identities"`
 	ProjectMemberships []userMembershipView `json:"project_memberships"`
@@ -92,8 +92,9 @@ type userMembershipView struct {
 	ProjectID   string `json:"project_id"`
 	ProjectKey  string `json:"project_key"`
 	ProjectName string `json:"project_name"`
-	Role        string `json:"role"`
-	JoinedAt    Time   `json:"joined_at"`
+	// Roles は持つロールすべて（role.sort_order の順。DbDesign.md 6.36）。
+	Roles    []string `json:"roles"`
+	JoinedAt Time     `json:"joined_at"`
 }
 
 // userSessionView は 6.3 の sessions[] 要素（access_token の token_type='session'）。
@@ -159,7 +160,7 @@ func buildUserDetail(ctx context.Context, q gen.Querier, actorID string) (userDe
 		Kind:        u.Kind,
 		DisplayName: u.DisplayName,
 		Email:       u.Email,
-		SystemRole:  u.SystemRole,
+		SystemRole:  textPtr(u.SystemRole),
 		IsActive:    u.IsActive,
 		LastLoginAt: apiTime(u.LastLoginAt),
 		CreatedAt:   Time(u.CreatedAt),
@@ -186,7 +187,7 @@ func buildUserDetail(ctx context.Context, q gen.Querier, actorID string) (userDe
 	}
 	for _, row := range memberships {
 		view.ProjectMemberships = append(view.ProjectMemberships, newUserMembershipView(
-			row.ProjectID, row.ProjectKey, row.ProjectName, row.RoleKey, row.JoinedAt,
+			row.ProjectID, row.ProjectKey, row.ProjectName, row.Roles, row.JoinedAt,
 		))
 	}
 	for _, row := range sessions {
@@ -204,13 +205,13 @@ func buildUserDetail(ctx context.Context, q gen.Querier, actorID string) (userDe
 // newUserMembershipView は 6.3 と 6.8 で共有する要素の組み立て。
 // 引数を並べているのは、sqlc が2つのクエリに別々の Row 型を生成するためである。
 func newUserMembershipView(
-	projectID, projectKey, projectName, roleKey string, joinedAt time.Time,
+	projectID, projectKey, projectName string, roles []string, joinedAt time.Time,
 ) userMembershipView {
 	return userMembershipView{
 		ProjectID:   projectID,
 		ProjectKey:  projectKey,
 		ProjectName: projectName,
-		Role:        roleKey,
+		Roles:       roles,
 		JoinedAt:    Time(joinedAt),
 	}
 }

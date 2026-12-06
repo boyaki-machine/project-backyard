@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 
 const actor = {
   id: '01K00000000000000000000000', kind: 'user', display_name: 'Test User',
-  email: 'test@example.com', system_role: 'administrator', locale: 'ja',
+  email: 'test@example.com', system_role: 'pb_administrator', locale: 'ja',
   timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false,
 }
 const status = { key: 'todo', name: '未着手', category: 'todo', sort_order: 1 }
@@ -30,7 +30,7 @@ async function mockBacklog(page: Page, moves: unknown[], items = rows) {
     const url = new URL(request.url())
     const path = url.pathname
     if (path === '/api/v1/me') {
-      await json(route, { actor, permissions: [], projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view', 'ticket.view', 'ticket.edit'] }], expires_at: 4070908800000 })
+      await json(route, { actor, permissions: [], projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.edit'] }], expires_at: 4070908800000 })
     } else if (path === '/api/v1/projects/demo') {
       await json(route, { key: 'demo', name: 'Demo', members: [], workflow: { statuses: [status] } })
     } else if (path === '/api/v1/projects/demo/tickets' && request.method() === 'GET') {

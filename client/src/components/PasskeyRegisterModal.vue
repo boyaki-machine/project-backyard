@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 import { uiText } from '../locales/ui'
 /**
  * パスキーの登録ダイアログ（`GuiDesign.md` 5.8「パスキーの一覧」）。
@@ -17,6 +18,7 @@ import type { Passkey } from '../api/passkeys'
 import { createPasskey, isPasskeyAlreadyRegistered, isPasskeyCancelled } from '../lib/passkey'
 import type { PasskeyOptionsEnvelope } from '../lib/passkey'
 import Modal from './Modal.vue'
+import { onEnterCommit } from './ticketDetailContext'
 
 const props = defineProps<{
   /** 登録済みの名前。重複は端末のダイアログを開く前に止める */
@@ -99,11 +101,11 @@ function asApiError(e: unknown): ApiError {
           v-model="name"
           type="text"
           name="name"
-          :maxlength="MAX_NAME"
+          v-max-chars="MAX_NAME"
           placeholder="MacBook"
           :aria-invalid="nameError !== ''"
           :disabled="busy"
-          @keydown.enter.prevent="register"
+          @keydown.enter="onEnterCommit($event, register)"
         />
         <span v-if="nameError" class="detail">{{ nameError }}</span>
         <span v-else class="hint">{{ $ui('どの端末のパスキーかを、あとで見分けるための名前です。') }}</span>

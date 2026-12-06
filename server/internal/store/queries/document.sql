@@ -37,6 +37,7 @@ SELECT
   d.title,
   d.sort_order,
   d.pack_mode,
+  d.classification,
   d.version,
   d.created_at,
   d.updated_at
@@ -66,6 +67,7 @@ SELECT
   d.title,
   d.body_md,
   d.pack_mode,
+  d.classification,
   d.sort_order,
   d.version,
   d.created_by,
@@ -97,10 +99,10 @@ WHERE project_id = @project_id
 
 -- name: CreateDocument :exec
 INSERT INTO document (
-  id, project_id, parent_id, slug, title, body_md, sort_order, pack_mode,
+  id, project_id, parent_id, slug, title, body_md, sort_order, pack_mode, classification,
   created_by, updated_by
 ) VALUES (
-  @id, @project_id, sqlc.narg('parent_id'), @slug, @title, @body_md, @sort_order, @pack_mode,
+  @id, @project_id, sqlc.narg('parent_id'), @slug, @title, @body_md, @sort_order, @pack_mode, @classification,
   sqlc.narg('created_by'), sqlc.narg('created_by')
 );
 
@@ -130,6 +132,7 @@ UPDATE document SET
   body_md    = COALESCE(sqlc.narg('body_md'), body_md),
   sort_order = COALESCE(sqlc.narg('sort_order'), sort_order),
   pack_mode  = COALESCE(sqlc.narg('pack_mode'), pack_mode),
+  classification = COALESCE(sqlc.narg('classification'), classification),
   updated_by = sqlc.narg('updated_by'),
   version    = version + 1
 WHERE id = @id AND version = @version;
@@ -233,3 +236,12 @@ SELECT
 FROM document d
 WHERE d.is_template AND d.template_key = @template_key
 ORDER BY d.parent_id NULLS FIRST, d.sort_order, d.slug;
+
+-- CountPackDocumentsByClassification は区分ごとに、コンテキストパックに載る文書
+-- （掲載方法が「載せない」以外）の件数を返す。表で文書の列を下げるときの警告に使う
+-- （Design.md 6.4.8、ApiDesign.md 5.9.1 の pack_documents）。
+-- name: CountPackDocumentsByClassification :many
+SELECT classification, count(*)::integer AS n
+FROM document
+WHERE project_id = @project_id AND NOT is_template AND pack_mode <> 'none'
+GROUP BY classification;

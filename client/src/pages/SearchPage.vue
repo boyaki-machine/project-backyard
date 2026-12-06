@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { uiNumber, uiText } from '../locales/ui'
-import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -28,6 +28,8 @@ import type {
 } from '../api/tickets'
 import { addDaysPlainDate, formatDate, formatPlan, isPastDue, startOfDayInstant } from '../lib/datetime'
 import { statusLabel } from '../lib/catalogLabels'
+import { instantParam, seqBoundParam } from '../lib/rangeQuery'
+import { useListScrollRestore } from '../composables/useListScrollRestore'
 import { useAuthStore } from '../stores/auth'
 import { useProjectStore } from '../stores/project'
 
@@ -38,9 +40,10 @@ import { useProjectStore } from '../stores/project'
  * バックログ（5.4）が「次に何をやるか」を決める面なのに対し、こちらは過去を含めて
  * 1件に辿り着く面である。**常に `retired=true` を送る。**
  *
- * **表は平らである**。条件で親が落ちると字下げが歯抜けになり
+ * **表は既定で平らである**。条件で親が落ちると字下げが歯抜けになり
  * （`ApiDesign.md` 9.2.4 は親を補完しない）、手で並べた順は探す手がかりにならない。
  * 二段・ドラッグ・グループ化は持たず、**既定は番号の降順**。**エピックも行に出す。**
+ * **親子は「ツリー表示」のスイッチを入れたときだけ出す**（5.13「ツリー表示」）。
  *
  * **表はバックログから切り出さず、この画面に書いた**（同上）。行の見た目と操作は
  * バックログに揃え、部品（`StatusDropdown`・`AssigneePicker`・`TicketDetailPane`・
@@ -76,6 +79,16 @@ const canAssign = computed(
 function queryValue(name: string): string {
   const v = route.query[name]
   return typeof v === 'string' ? v : ''
+}
+
+/** 番号の範囲。**数でなければ空**——そのまま送るとサーバが 422 を返し、結果が出ない（`lib/rangeQuery.ts`） */
+function seqQuery(name: string): string {
+  return seqBoundParam(queryValue(name))
+}
+
+/** 期間の端（エポックミリ秒）。**数でなければ空**（同上） */
+function instantQuery(name: string): string {
+  return instantParam(queryValue(name))
 }
 
 function queryList(name: string): string[] {
@@ -243,12 +256,12 @@ onBeforeUnmount(() => clearTimeout(keywordTimer))
  * `formatDate`）。`before` は「翌日の0時未満」で持っているので、1日戻して出す。
  */
 function sinceDate(name: string): string {
-  const v = queryValue(name)
+  const v = instantQuery(name)
   return v === '' ? '' : formatDate(Number(v))
 }
 
 function beforeDate(name: string): string {
-  const v = queryValue(name)
+  const v = instantQuery(name)
   return v === '' ? '' : (addDaysPlainDate(formatDate(Number(v)), -1) ?? '')
 }
 
@@ -339,7 +352,13 @@ const total = ref(0)
 const perPage = ref(200)
 const loading = ref(false)
 const loaded = ref(false)
+
+/** 一覧を縦に送る入れ物（ページ本体）。戻る／進むで来たら、離れたときの位置へ戻す（3.3） */
+const pageBody = useTemplateRef<HTMLElement>('pageBody')
+useListScrollRestore({ el: () => pageBody.value, ready: () => loaded.value })
 const error = ref<ApiError | null>(null)
+/** 一覧の取得に失敗したか。行の操作の失敗では立てない——［再試行］を出すのは取得の失敗だけ（6.2） */
+const loadFailed = ref(false)
 const result = ref('')
 const busy = ref(false)
 
@@ -377,23 +396,24 @@ async function loadTickets(): Promise<void> {
   const mine = ++fetchSeq
   loading.value = true
   error.value = null
+  loadFailed.value = false
   try {
     const res = await ticketsApi.listTickets(projectKey.value, {
       // **棚に戻ったものも常に含める**（5.13）
       retired: 'true',
       q: queryValue('q'),
-      seq_from: queryValue('seq_from'),
-      seq_to: queryValue('seq_to'),
+      seq_from: seqQuery('seq_from'),
+      seq_to: seqQuery('seq_to'),
       status: statusKeys.value.join(','),
       type: types.value.join(','),
       assignee: assignees.value.join(','),
       tag: tagIds.value.join(','),
       // エピックの条件の実体は部分木（`ApiDesign.md` 9.2.1 の `parent`）
       parent: epicSeqs.value.join(','),
-      started_since: queryValue('started_since'),
-      started_before: queryValue('started_before'),
-      closed_since: queryValue('closed_since'),
-      closed_before: queryValue('closed_before'),
+      started_since: instantQuery('started_since'),
+      started_before: instantQuery('started_before'),
+      closed_since: instantQuery('closed_since'),
+      closed_before: instantQuery('closed_before'),
       sort: sort.value,
       order: order.value,
     })
@@ -405,6 +425,7 @@ async function loadTickets(): Promise<void> {
   } catch (e) {
     if (mine !== fetchSeq) return
     error.value = toApiError(e)
+    loadFailed.value = true
     // 古い一覧を新しい条件の結果として見せない（6.2）
     tickets.value = []
     total.value = 0
@@ -506,6 +527,139 @@ function fullId(t: Ticket): string {
 /** 200件で打ち切られたか（`ApiDesign.md` 9.2.3） */
 const truncated = computed(() => total.value > perPage.value)
 
+// ── ツリー表示（5.13「ツリー表示」）──────────────────────────
+//
+// **既定は平らな表で、スイッチを入れたときだけ親子を出す。** オン・オフと開閉は
+// 条件ではなく表示の好みなので、**URL に載せずブラウザに覚える**（2.3.3 と同じ扱い）。
+// 切り替えても一覧を取り直さない——手元の結果を組み直すだけである。
+
+/** オン・オフ。画面ごとの好みなのでプロジェクトで分けない */
+const TREE_VIEW_KEY = 'pb.search_tree_view'
+/** 開閉。**バックログ（`pb.backlog_tree_collapsed`）とは別に持つ**——探す面と決める面で畳みたいものが違う */
+const TREE_COLLAPSE_KEY = 'pb.search_tree_collapsed'
+
+/** インデントは5段までで打ち切る（5.4「階層表示」と同じ） */
+const MAX_DEPTH = 5
+
+function readStore(key: string): unknown {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw === null ? null : (JSON.parse(raw) as unknown)
+  } catch {
+    // 壊れた値やプライベートモードでも画面は開く。失われてよい情報である
+    return null
+  }
+}
+
+function writeStore(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // 保存できなくても、いまの画面の表示は効いている
+  }
+}
+
+const treeView = ref(readStore(TREE_VIEW_KEY) === true)
+
+function setTreeView(next: boolean): void {
+  treeView.value = next
+  writeStore(TREE_VIEW_KEY, next)
+}
+
+const treeCollapsed = ref<Set<number>>(new Set())
+
+function loadTreeCollapsed(): void {
+  const store = readStore(TREE_COLLAPSE_KEY)
+  const list =
+    typeof store === 'object' && store !== null
+      ? (store as Record<string, unknown>)[projectKey.value]
+      : undefined
+  treeCollapsed.value = new Set(
+    Array.isArray(list) ? list.filter((v): v is number => typeof v === 'number') : [],
+  )
+}
+watch(projectKey, loadTreeCollapsed, { immediate: true })
+
+function toggleTree(seq: number): void {
+  const next = new Set(treeCollapsed.value)
+  if (next.has(seq)) next.delete(seq)
+  else next.add(seq)
+  treeCollapsed.value = next
+
+  const raw = readStore(TREE_COLLAPSE_KEY)
+  const store = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
+  store[projectKey.value] = [...next]
+  writeStore(TREE_COLLAPSE_KEY, store)
+}
+
+interface SearchRow {
+  ticket: Ticket
+  /** 字下げの段数。0 が根 */
+  depth: number
+  /** **結果の中に子がいるか。** `has_children` は使わない——条件で子が落ちた行に、押しても何も起きない開閉が出る */
+  hasChildren: boolean
+}
+
+/**
+ * `parent_seq` から木を組む。
+ *
+ * **並べ替えは兄弟の中で効く**（5.13「ツリー表示」）。サーバが選んだ列の順で返すので、
+ * 根も同じ親の子も**受け取った順に並べるだけで**列の順になる。
+ * **親が結果に含まれていない子は根に並べる**（`ApiDesign.md` 9.2.4。補完しない）。
+ * エピックも行に出る画面なので、エピックは根になり配下がその下に並ぶ。
+ */
+function buildSearchTree(items: Ticket[]): SearchRow[] {
+  const present = new Set(items.map((t) => t.seq))
+  const childrenOf = new Map<number, Ticket[]>()
+  const roots: Ticket[] = []
+  for (const t of items) {
+    if (t.parent_seq !== null && present.has(t.parent_seq)) {
+      const siblings = childrenOf.get(t.parent_seq)
+      if (siblings) siblings.push(t)
+      else childrenOf.set(t.parent_seq, [t])
+    } else {
+      roots.push(t)
+    }
+  }
+
+  const rows: SearchRow[] = []
+  // **「行として出した」と「根から辿り着けた」を分けて持つ。** 畳んだ行の配下は
+  // 出さないが辿り着けてはいるので、末尾の取りこぼし救済に混ぜない（バックログと同じ）
+  const reached = new Set<number>()
+  const markReached = (list: Ticket[]): void => {
+    for (const t of list) {
+      if (reached.has(t.seq)) continue
+      reached.add(t.seq)
+      const kids = childrenOf.get(t.seq)
+      if (kids) markReached(kids)
+    }
+  }
+  const walk = (list: Ticket[], depth: number): void => {
+    for (const t of list) {
+      if (reached.has(t.seq)) continue
+      reached.add(t.seq)
+      const kids = childrenOf.get(t.seq)
+      rows.push({ ticket: t, depth: Math.min(depth, MAX_DEPTH), hasChildren: kids !== undefined })
+      if (kids === undefined) continue
+      if (treeCollapsed.value.has(t.seq)) markReached(kids)
+      else walk(kids, depth + 1)
+    }
+  }
+  walk(roots, 0)
+
+  // 親子が輪になっていると根から辿り着けない。**行を落として件数と食い違わせない**
+  for (const t of items) {
+    if (!reached.has(t.seq)) rows.push({ ticket: t, depth: 0, hasChildren: false })
+  }
+  return rows
+}
+
+const rows = computed<SearchRow[]>(() =>
+  treeView.value
+    ? buildSearchTree(tickets.value)
+    : tickets.value.map((t) => ({ ticket: t, depth: 0, hasChildren: false })),
+)
+
 // ── 一覧から状態・担当を変える（5.4「一覧で状態を変える」「一覧で担当を選ぶ」）──
 
 /** 行ごとの `StatusDropdown`。**どの行が開いたかは押されるまで分からない**ので行ごとに持つ */
@@ -573,7 +727,7 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
         @title-click="closeDetail"
       />
 
-      <div class="page-body" :class="{ shrunk }">
+      <div ref="pageBody" class="page-body" :class="{ shrunk }">
         <!-- 縮小中は条件を1行に畳む（5.13。5.4 と同じ）。押すとその場で開く -->
         <button
           v-if="shrunk"
@@ -660,7 +814,7 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
                   type="number"
                   min="1"
                   :aria-label="$ui('番号の下限')"
-                  :value="queryValue('seq_from')"
+                  :value="seqQuery('seq_from')"
                   @change="setQuery({ seq_from: ($event.target as HTMLInputElement).value })"
                 />
                 <span aria-hidden="true">〜</span>
@@ -668,7 +822,7 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
                   type="number"
                   min="1"
                   :aria-label="$ui('番号の上限')"
-                  :value="queryValue('seq_to')"
+                  :value="seqQuery('seq_to')"
                   @change="setQuery({ seq_to: ($event.target as HTMLInputElement).value })"
                 />
               </span>
@@ -701,10 +855,28 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
         </div>
 
         <p v-if="result" class="search-result">{{ result }}</p>
-        <p v-if="error" class="search-error" role="alert">✕ {{ errorMessage }}</p>
+        <p v-if="error" class="search-error" role="alert">
+          ✕ {{ errorMessage }}
+          <button v-if="loadFailed" type="button" class="secondary search-retry" @click="loadTickets">{{ $ui('再試行') }}</button>
+        </p>
 
         <p v-if="loading && !loaded" class="search-muted" aria-busy="true">{{ $ui('読み込み中…') }}</p>
         <template v-else-if="!error">
+          <!-- 一覧の表示の切り替え（5.13「ツリー表示」）。**条件ではないので条件の領域に入れない**
+               ——縮小中に条件を畳んでも、ここは畳まない -->
+          <div class="search-list-bar">
+            <button
+              type="button"
+              role="switch"
+              class="search-tree-switch"
+              :aria-checked="treeView"
+              @click="setTreeView(!treeView)"
+            >
+              <span class="search-tree-track" aria-hidden="true"><span class="search-tree-knob"></span></span>
+              <span class="search-tree-label">{{ $ui('ツリー表示') }}</span>
+            </button>
+          </div>
+
           <p v-if="tickets.length === 0" class="search-empty">{{ $ui('条件に一致するチケットはありません') }}</p>
 
           <table v-else class="search-table" :aria-busy="loading">
@@ -742,13 +914,25 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
             </thead>
             <tbody>
               <tr
-                v-for="t in tickets"
+                v-for="{ ticket: t, depth, hasChildren } in rows"
                 :key="t.seq"
                 class="search-ticket-row"
                 :class="{ selected: t.seq === detailSeq }"
                 @click="openRow(t, $event)"
               >
                 <td class="search-id-col">
+                  <!-- 開閉はツリー表示のときだけ（5.13）。子を持たない行も場所を取り、種別アイコンの位置を揃える -->
+                  <template v-if="treeView">
+                    <button
+                      v-if="hasChildren"
+                      type="button"
+                      class="search-tree-toggle"
+                      :aria-expanded="!treeCollapsed.has(t.seq)"
+                      :aria-label="$ui('{value0} の配下を開閉する', { value0: t.title })"
+                      @click.stop="toggleTree(t.seq)"
+                    >{{ treeCollapsed.has(t.seq) ? '▸' : '▾' }}</button>
+                    <span v-else class="search-tree-spacer" aria-hidden="true"></span>
+                  </template>
                   <span class="search-type-icon" :title="ticketTypeLabels[t.type]">
                     {{ ticketTypeIcons[t.type] }}
                   </span>
@@ -756,7 +940,8 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
                 </td>
 
                 <td>
-                  <span class="search-title-line">
+                  <span class="search-title-line" :style="depth > 0 ? { paddingLeft: `${depth * 20}px` } : undefined">
+                    <span v-if="depth > 0" class="search-branch" aria-hidden="true">└</span>
                     <!-- **クエリと `from` を持ち回る**（3.2）。行のどこを押しても同じ行き先にする -->
                     <RouterLink v-slot="{ href, navigate }" :to="detailTo(t.seq)" custom>
                       <a class="search-title" :href="href" @click.stop="navigate">{{ t.title }}</a>
@@ -880,6 +1065,14 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
   padding: var(--pb-space-4) var(--pb-space-3);
 }
 
+/* **窓が 600px 未満なら、詳細を開いているときと同じ余白に詰める**（5.13「狭い窓」）。
+   左右 24px ずつの余白は、390px の窓ではタイトル列の幅の 4割に当たる */
+@media (max-width: 599px) {
+  .page-body {
+    padding: var(--pb-space-4) var(--pb-space-3);
+  }
+}
+
 /* ── 検索の条件 ─────────────────────────────────────────── */
 
 .search-conditions-toggle {
@@ -930,9 +1123,11 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
   min-width: 0;
 }
 
-/* 1行目の5つは等分に伸ばす。選んだ件数で幅が変わらない（`EpicFilter` と同じ） */
+/* 1行目の5つは等分に伸ばす。選んだ件数で幅が変わらない（`EpicFilter` と同じ）。
+   **基準の幅を 160px 持たせ、入らなければ折り返す**（5.13「狭い窓」）。基準が 0 だと
+   折り返さずに潰れ、390px の窓でエピックの欄が幅0になって「タグ」のラベルと重なった */
 .search-conditions-select .search-filter {
-  flex: 1 1 0;
+  flex: 1 1 160px;
 }
 
 .search-conditions-select :deep(.trigger),
@@ -996,6 +1191,10 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
 .search-error {
   margin: 0 0 var(--pb-space-3);
   color: var(--pb-danger-text);
+}
+
+.search-retry {
+  margin-left: var(--pb-space-2);
 }
 
 .search-empty,
@@ -1108,6 +1307,21 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
   }
 }
 
+/* **一覧の幅が 600px 未満のときは、担当と完了日の列も出さない**（5.13「狭い窓」）。
+   ID・状態の固定幅だけでタイトル列の幅を食い、390px の窓ではタイトルが幅0になった。
+   残すのは ID・タイトル・状態——詳細を開いているときの一覧と同じ3列である */
+@container (max-width: 599px) {
+  .search-assignee-col,
+  .search-closed-col {
+    display: none;
+  }
+
+  /* 種別アイコンと `demo-373` 程度の ID が入る幅まで詰める。長いキーは末尾が省略される（全幅でも同じ） */
+  .search-id-col {
+    width: 120px;
+  }
+}
+
 /* ── セルの中身 ───────────────────────────────────────── */
 
 .search-type-icon {
@@ -1169,6 +1383,111 @@ async function assignRow(ticket: Ticket, actorId: string | null): Promise<void> 
 }
 
 .search-working-agent {
+  flex: none;
+  color: var(--pb-text-muted);
+}
+
+/* ── ツリー表示（5.13）──────────────────────────────────── */
+
+/* 一覧の上の右端に置く。表の見出しと揃えて、条件の領域とは間を空けない */
+.search-list-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--pb-space-2);
+}
+
+.search-tree-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pb-space-2);
+  height: 28px;
+  padding: 0 var(--pb-space-2);
+  border: none;
+  border-radius: var(--pb-radius);
+  background: none;
+  color: var(--pb-text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.search-tree-switch:hover {
+  background: var(--pb-hover);
+  color: var(--pb-text);
+}
+
+.search-tree-switch:focus-visible {
+  outline: 2px solid var(--pb-focus);
+  outline-offset: 1px;
+}
+
+.search-tree-switch[aria-checked='true'] {
+  color: var(--pb-text);
+}
+
+/* オンは基調色の面、オフは枠だけ（8.6。基調色はステップ9で、有彩色の例外ではない） */
+.search-tree-track {
+  position: relative;
+  display: inline-block;
+  width: 28px;
+  height: 16px;
+  border: 1px solid var(--pb-border);
+  border-radius: 8px;
+  background: var(--pb-bg);
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.search-tree-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--pb-text-muted);
+  transition: transform 0.15s, background-color 0.15s;
+}
+
+.search-tree-switch[aria-checked='true'] .search-tree-track {
+  border-color: var(--pb-accent);
+  background: var(--pb-accent);
+}
+
+.search-tree-switch[aria-checked='true'] .search-tree-knob {
+  background: var(--pb-on-accent);
+  transform: translateX(12px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-tree-track,
+  .search-tree-knob {
+    transition: none;
+  }
+}
+
+/* 子を持たない行でも場所を取る。**行ごとに種別アイコンの位置がずれない**（バックログと同じ） */
+.search-tree-toggle,
+.search-tree-spacer {
+  display: inline-block;
+  width: 16px;
+  text-align: center;
+}
+
+.search-tree-toggle {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--pb-text-muted);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.search-tree-toggle:hover {
+  color: var(--pb-text);
+}
+
+.search-branch {
   flex: none;
   color: var(--pb-text-muted);
 }

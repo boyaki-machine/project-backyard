@@ -26,7 +26,7 @@ func seedRoles() []gen.Role {
 			Description: txt("プロジェクトとチケットの閲覧・編集ができます"), IsBuiltin: true, SortOrder: 10},
 		{Key: "administrator", Scope: "system", DisplayName: "アドミニストレータ",
 			Description: txt("ユーザー管理・システム設定を含む全操作ができます"), IsBuiltin: true, SortOrder: 20},
-		{Key: "project_admin", Scope: "project", DisplayName: "プロジェクト管理者",
+		{Key: "project_owner", Scope: "project", DisplayName: "プロジェクト管理者",
 			Description: txt("当該プロジェクトの全操作と承認ができます"), IsBuiltin: true, SortOrder: 30},
 	}
 }
@@ -76,7 +76,7 @@ func TestListRolesFoldsPermissionsByRole(t *testing.T) {
 	}
 
 	// 並びはクエリ（role.sort_order）のまま。ハンドラが並べ替えない。
-	wantOrder := []string{"operator", "administrator", "project_admin"}
+	wantOrder := []string{"operator", "administrator", "project_owner"}
 	for i, want := range wantOrder {
 		if body.Items[i].Key != want {
 			t.Errorf("items[%d].key = %q, want %q", i, body.Items[i].Key, want)
@@ -92,10 +92,10 @@ func TestListRolesFoldsPermissionsByRole(t *testing.T) {
 	// **権限を1件も持たないロールは [] であって null ではない。**
 	// null にすると、画面が「未取得」と「0件」を区別できない。
 	if body.Items[2].Permissions == nil {
-		t.Error("project_admin の permissions が null。0件でも [] を返すこと")
+		t.Error("project_owner の permissions が null。0件でも [] を返すこと")
 	}
 	if len(body.Items[2].Permissions) != 0 {
-		t.Errorf("project_admin の permissions = %v, want []", body.Items[2].Permissions)
+		t.Errorf("project_owner の permissions = %v, want []", body.Items[2].Permissions)
 	}
 }
 

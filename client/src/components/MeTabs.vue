@@ -59,9 +59,14 @@ const { t } = useI18n()
   gap: var(--pb-space-1);
   margin-bottom: var(--pb-space-4);
   border-bottom: 1px solid var(--pb-border);
+  /* 狭いときは折り返さず横に送る（`GuiDesign.md` 2.7.5「タブは横にスクロールする切替」） */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .tab {
+  flex: none;
+  white-space: nowrap;
   padding: var(--pb-space-2) var(--pb-space-4);
   border-bottom: 2px solid transparent;
   color: var(--pb-text-muted);

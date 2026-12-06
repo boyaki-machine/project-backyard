@@ -674,6 +674,26 @@ func TestPatchTicketRejectsNonEpicParentWhileStaged(t *testing.T) {
 	}
 }
 
+// オンステージでも、新しい親がオンステージに居るなら通り、段から降ろす（pb-478）。
+func TestPatchTicketAllowsOnStageParentWhileStaged(t *testing.T) {
+	q := ticketDetailFake()
+	row := q.ticket.bySeq[31]
+	row.StagedAt = tsp(time.Now())
+	q.ticket.bySeq[31] = row
+	q.ticket.idBySeq[44] = testTicketID2
+	q.ticket.typeByID[testTicketID2] = "story"
+	parent := row
+	parent.ID, parent.Seq, parent.Type, parent.StagedAt = testTicketID2, 44, "story", tsp(time.Now())
+	q.ticket.bySeq[44] = parent
+
+	if rec := callPatch(q, `{"parent_seq":44}`, `"3"`); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if !slices.Contains(q.opLog, "UnstageTicketUnderParent") {
+		t.Errorf("段から降ろしていない（opLog = %v）", q.opLog)
+	}
+}
+
 // オンステージでも、親がエピックなら通る（9.4.1 と同じ条件）。
 func TestPatchTicketAllowsEpicParentWhileStaged(t *testing.T) {
 	q := ticketDetailFake()
@@ -700,14 +720,42 @@ func TestPatchTicketAssigneeAllowedWithAssignPermission(t *testing.T) {
 	}
 }
 
+// **他人を担当にする・外すには ticket.assign が要る**（9.5.2。DbDesign.md 6.36）。
 func TestPatchTicketAssigneeForbiddenWithoutAssignPermission(t *testing.T) {
+	for _, body := range []string{`{"assignee_id":"01K2F8QW3H7YRJ4M5N6P7Q8OTH"}`, `{"assignee_id":null}`} {
+		q := ticketDetailFake()
+		rec := callPatch(q, body, `"3"`, "ticket.edit")
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: status = %d, want 403 (%s)", body, rec.Code, rec.Body.String())
+		}
+		if len(q.ticket.updated) != 0 {
+			t.Errorf("%s: 403 なのに UPDATE が走っている", body)
+		}
+	}
+}
+
+// **自分を担当にするだけなら ticket.assign は要らない**（メンバーは「自分を担当にするだけ」。
+// Design.md 6.4.3）。
+func TestPatchTicketSelfAssignWithoutAssignPermission(t *testing.T) {
 	q := ticketDetailFake()
 	rec := callPatch(q, `{"assignee_id":"`+testActorID+`"}`, `"3"`, "ticket.edit")
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403 (%s)", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
-	if len(q.ticket.updated) != 0 {
-		t.Errorf("403 なのに UPDATE が走っている")
+}
+
+// **実行モード・readiness・スコープ境界は ticket.execution.edit が要る**（9.5.2。DbDesign.md 6.36）。
+// ticket.edit を持つメンバーでも変えられない。
+func TestPatchTicketExecutionFieldsNeedExecutionEdit(t *testing.T) {
+	for _, body := range []string{`{"execution_mode":"human_only"}`, `{"readiness":"red"}`, `{"scope":{"allow":["a"]}}`} {
+		q := ticketDetailFake()
+		rec := callPatch(q, body, `"3"`, "ticket.edit")
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: status = %d, want 403 (%s)", body, rec.Code, rec.Body.String())
+		}
+		if len(q.ticket.updated) != 0 {
+			t.Errorf("%s: 403 なのに UPDATE が走っている", body)
+		}
 	}
 }
 
@@ -780,7 +828,7 @@ func TestPatchTicketWritesScopeAndExecutionMode(t *testing.T) {
 	q := ticketDetailFake()
 	body := `{"execution_mode":"agent_draft","readiness":"yellow",` +
 		`"readiness_note":"認証方式が未決","scope":{"allow":["src/auth/**"],"deny":["migrations/**"]}}`
-	rec := callPatch(q, body, `"3"`, "ticket.edit")
+	rec := callPatch(q, body, `"3"`, "ticket.edit", permTicketExecutionEdit)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
@@ -802,7 +850,7 @@ func TestPatchTicketWritesScopeAndExecutionMode(t *testing.T) {
 // **未知のキーは拒まずそのまま保存する**（9.5.2。9.15 と同じ判断）。
 func TestPatchTicketKeepsUnknownScopeKeys(t *testing.T) {
 	q := ticketDetailFake()
-	rec := callPatch(q, `{"scope":{"approval":["本番デプロイ"]}}`, `"3"`, "ticket.edit")
+	rec := callPatch(q, `{"scope":{"approval":["本番デプロイ"]}}`, `"3"`, "ticket.edit", permTicketExecutionEdit)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
@@ -843,7 +891,7 @@ func TestPatchTicketRejectsInvalidAgentContractFields(t *testing.T) {
 // null は「未判定へ戻す」（9.5.2）。execution_mode / scope と扱いが違う。
 func TestPatchTicketClearsReadinessWithNull(t *testing.T) {
 	q := ticketDetailFake()
-	rec := callPatch(q, `{"readiness":null,"readiness_note":null}`, `"3"`, "ticket.edit")
+	rec := callPatch(q, `{"readiness":null,"readiness_note":null}`, `"3"`, "ticket.edit", permTicketExecutionEdit)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
@@ -858,7 +906,7 @@ func TestPatchTicketClearsReadinessWithNull(t *testing.T) {
 func TestPatchTicketScopeDoesNotNeedAssignPermission(t *testing.T) {
 	q := ticketDetailFake()
 	rec := callPatch(q, `{"scope":{"allow":["src/**"]},"execution_mode":"agent_only"}`,
-		`"3"`, "ticket.edit")
+		`"3"`, "ticket.edit", permTicketExecutionEdit)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
@@ -867,7 +915,7 @@ func TestPatchTicketScopeDoesNotNeedAssignPermission(t *testing.T) {
 // **scope は old/new を残す**（9.5.2。body_md のように落とさない）。
 func TestPatchTicketRecordsScopeChange(t *testing.T) {
 	q := ticketDetailFake()
-	rec := callPatch(q, `{"scope":{"allow":["src/**"]}}`, `"3"`, "ticket.edit")
+	rec := callPatch(q, `{"scope":{"allow":["src/**"]}}`, `"3"`, "ticket.edit", permTicketExecutionEdit)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
@@ -891,7 +939,7 @@ func TestPatchTicketDoesNotRecordUnchangedScope(t *testing.T) {
 	row.Scope = []byte(`{"deny": ["migrations/**"], "allow": ["src/**"]}`)
 	q.ticket.bySeq[31] = row
 
-	rec := callPatch(q, `{"scope":{"allow":["src/**"],"deny":["migrations/**"]}}`, `"3"`, "ticket.edit")
+	rec := callPatch(q, `{"scope":{"allow":["src/**"],"deny":["migrations/**"]}}`, `"3"`, "ticket.edit", permTicketExecutionEdit)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
@@ -986,8 +1034,8 @@ func TestDeleteTicketReturns204AndRecordsActivity(t *testing.T) {
 	if rec.Body.Len() != 0 {
 		t.Errorf("204 に本文がある: %q", rec.Body.String())
 	}
-	if len(q.ticket.deleted) != 1 || q.ticket.deleted[0].Seq != 31 {
-		t.Errorf("DeleteTicket = %v, want seq=31", q.ticket.deleted)
+	if len(q.ticket.deleted) != 1 || !slices.Equal(q.ticket.deleted[0].Ids, []string{testTicketID}) {
+		t.Errorf("DeleteTickets = %v, want [%s]（配下が無ければ自分だけ）", q.ticket.deleted, testTicketID)
 	}
 	// **activity は消さず delete を1行足す**（A-1／D-3）。
 	if len(q.ticket.activities) != 1 {
@@ -1002,6 +1050,46 @@ func TestDeleteTicketReturns204AndRecordsActivity(t *testing.T) {
 	}
 	if a.Field.Valid || a.OldValue.Valid || a.NewValue.Valid {
 		t.Errorf("削除の行に field/old/new が入っている: %+v", a)
+	}
+}
+
+// **部分木ごと消す**（9.5.3。pb-333）。根を先頭に、子孫も1件ずつ activity を書き、
+// 作業記録の実績は部分木の外に残るチケットだけを計算し直す。
+func TestDeleteTicketRemovesSubtree(t *testing.T) {
+	q := ticketDetailFake()
+	const childA, childB, grandchild, outside = "01K000000000000000000000CA", "01K000000000000000000000CB", "01K00000000000000000000GC1", "01K00000000000000000000OUT"
+	// id 順は CA < CB < GC1 < 根（testTicketID）の順とは限らない。根が先頭に来ることを見る
+	q.ticket.subtree = map[string][]string{testTicketID: {childB, grandchild, childA}}
+	q.ticket.workAffected = map[string][]string{
+		childA:     {outside, childB}, // 子の作業記録が、外のチケットと兄弟に配分していた
+		grandchild: {outside},         // 外のチケットは1回だけ計算し直す
+		childB:     {testTicketID},    // 消える根は計算し直さない
+	}
+	h, _ := ticketHandler(q)
+	rec := httptest.NewRecorder()
+	h.deleteTicket(rec, detailReq(http.MethodDelete,
+		"/api/v1/projects/demo/tickets/31", "", "31", "ticket.delete"))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204 (%s)", rec.Code, rec.Body.String())
+	}
+	sorted := []string{childA, childB, grandchild}
+	slices.Sort(sorted)
+	want := append([]string{testTicketID}, sorted...)
+	if len(q.ticket.deleted) != 1 || !slices.Equal(q.ticket.deleted[0].Ids, want) {
+		t.Fatalf("DeleteTickets = %v, want 1回で %v", q.ticket.deleted, want)
+	}
+	var got []string
+	for _, a := range q.ticket.activities {
+		if a.Action != "delete" {
+			t.Errorf("action = %q, want delete", a.Action)
+		}
+		got = append(got, a.EntityID)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("activity の entity_id = %v, want %v（消えたチケットごとに1行、根から）", got, want)
+	}
+	if !slices.Equal(q.ticket.effortRecalc, []string{outside}) {
+		t.Errorf("実績を計算し直したチケット = %v, want [%s]（部分木の外に残るものだけ）", q.ticket.effortRecalc, outside)
 	}
 }
 
@@ -1918,12 +2006,12 @@ func TestPatchRejectsGuardFieldsForSelfEdit(t *testing.T) {
 	}
 }
 
-// **ticket.edit を持つ人は従来どおり全部変えられる。** self_edit は部分集合で
-// あって、画面の振る舞いを変えるものではない。
+// **ticket.edit と ticket.execution.edit を持つ人（オーナー・PM）は全部変えられる。**
+// self_edit は部分集合であって、画面の振る舞いを変えるものではない。
 func TestPatchAllowsGuardFieldsForTicketEdit(t *testing.T) {
 	q := ticketDetailFake()
 
-	rec := callPatch(q, `{"execution_mode":"agent_only","type":"story"}`, `"3"`)
+	rec := callPatch(q, `{"execution_mode":"agent_only","type":"story"}`, `"3"`, "ticket.edit", permTicketExecutionEdit)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())

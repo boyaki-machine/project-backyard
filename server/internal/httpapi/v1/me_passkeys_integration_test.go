@@ -72,7 +72,7 @@ func TestMePasskeysIntegration(t *testing.T) {
 
 	// ── 登録した鍵がログインを通す ─────────────────────────
 	t.Run("登録したパスキーでパスワード無しにログインできる", func(t *testing.T) {
-		id, email := newSelf(t, "login", auth.SystemRoleOperator)
+		id, email := newSelf(t, "login", auth.SystemRoleNone)
 		token := loginAs(t, r, email)
 		a := newSoftAuthenticator(t, id)
 		a.backupEligible, a.backupState = true, true
@@ -110,7 +110,7 @@ func TestMePasskeysIntegration(t *testing.T) {
 
 	// ── 一意制約 ───────────────────────────────────────────
 	t.Run("同じ認証器と同じ名前の二重登録は 409", func(t *testing.T) {
-		id, email := newSelf(t, "dup", auth.SystemRoleOperator)
+		id, email := newSelf(t, "dup", auth.SystemRoleNone)
 		token := loginAs(t, r, email)
 		a := newSoftAuthenticator(t, id)
 
@@ -140,8 +140,8 @@ func TestMePasskeysIntegration(t *testing.T) {
 
 	// ── 他人のパスキーは触れない ─────────────────────────────
 	t.Run("他人のパスキーは削除できない（404）", func(t *testing.T) {
-		ownerID, ownerEmail := newSelf(t, "owner", auth.SystemRoleOperator)
-		_, otherEmail := newSelf(t, "other", auth.SystemRoleOperator)
+		ownerID, ownerEmail := newSelf(t, "owner", auth.SystemRoleNone)
+		_, otherEmail := newSelf(t, "other", auth.SystemRoleNone)
 		ownerToken := loginAs(t, r, ownerEmail)
 		otherToken := loginAs(t, r, otherEmail)
 
@@ -172,7 +172,7 @@ func TestMePasskeysIntegration(t *testing.T) {
 
 	// ── CHECK ─────────────────────────────────────────────
 	t.Run("登録の挑戦には利用者が要り、ログインの挑戦には要らない（CHECK）", func(t *testing.T) {
-		userID, _ := newSelf(t, "check", auth.SystemRoleOperator)
+		userID, _ := newSelf(t, "check", auth.SystemRoleNone)
 		expires := ts(time.Now().Add(time.Minute))
 
 		cases := []struct {
@@ -197,7 +197,7 @@ func TestMePasskeysIntegration(t *testing.T) {
 
 	// ── 管理者の全削除 ─────────────────────────────────────
 	t.Run("管理者の全削除でパスキーが消え、件数が 0 になる", func(t *testing.T) {
-		targetID, targetEmail := newSelf(t, "target", auth.SystemRoleOperator)
+		targetID, targetEmail := newSelf(t, "target", auth.SystemRoleNone)
 		targetToken := loginAs(t, r, targetEmail)
 		if rec := register(t, targetToken, newSoftAuthenticator(t, targetID), "MacBook"); rec.Code != http.StatusCreated {
 			t.Fatalf("登録できない: status=%d body=%s", rec.Code, rec.Body.String())

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 /**
  * プロジェクト設定のカレンダータブ（`GuiDesign.md` 5.9.6）。
  *
@@ -488,7 +489,7 @@ onMounted(() => {
         </label>
         <label class="field">
           <span class="label">{{ $ui('名前') }}</span>
-          <input v-model="addName" type="text" maxlength="200" :placeholder="$ui('創立記念日')" />
+          <input v-model="addName" type="text" v-max-chars="200" :placeholder="$ui('創立記念日')" />
         </label>
         <fieldset class="choices">
           <legend class="sr-only">{{ $ui('休日扱い') }}</legend>
@@ -638,6 +639,8 @@ input[type='date'] {
 }
 
 .table {
+  /* 見出しの `.sr-only` の位置の基準にする（ProjectSettingsPage の `.table` と同じ理由） */
+  position: relative;
   width: 100%;
   border-collapse: collapse;
 }

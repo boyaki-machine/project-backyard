@@ -94,10 +94,10 @@ async function mockApi(page: Page, o: { edit?: boolean; snap?: number; theme?: '
       return reply(route, {
         actor: {
           id: '01K00000000000000000000000', kind: 'user', display_name: '検証 太郎', email: 'e2e@example.com',
-          system_role: 'administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: o.theme ?? 'light', hue: 'blue', must_change_password: false,
+          system_role: 'pb_administrator', locale: 'ja', timezone: 'Asia/Tokyo', theme: o.theme ?? 'light', hue: 'blue', must_change_password: false,
         },
         permissions: [],
-        projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view', 'ticket.view', ...(o.edit === false ? [] : ['ticket.edit'])] }],
+        projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', ...(o.edit === false ? [] : ['ticket.edit'])] }],
         expires_at: 4070908800000,
       })
     }

@@ -128,20 +128,18 @@ type ProjectAuthz struct {
 	Key string
 	// Status は project.status（active / archived）。
 	Status string
-	// RoleKey は project_member.role_key。**空文字は非メンバー**。
-	RoleKey string
-	// Reachable はこのプロジェクトの存在を当人に見せてよいか。
+	// Roles は持つプロジェクトロール（project_member.role_key）。**空は非メンバー**。
+	// 1人が複数を持てる（DbDesign.md 6.36）。
+	Roles []string
+	// Reachable はメンバーとしてこのプロジェクトに届くか（所属していて、
+	// トークンがこのプロジェクトに触れてよい）。
 	//
-	// メンバーであるか、アドミニストレータであるときに真。偽なら 403 ではなく
-	// 404 を返す（Design.md 6.4.5「存在を隠したい資源（他プロジェクト）は 404」）。
-	// アドミニストレータを例外にするのは、ApiDesign.md 5.1 が一覧について
-	// 「管理者は全件」と定めており、一覧に出たものを開けないのは矛盾するため。
+	// **偽でも届くことがある。** 非メンバーは、ルートが要求する権限をシステムロールの
+	// 層で持つときだけ届く（Design.md 6.4.5。pb_administrator は全ルート、pb_operator は
+	// アーカイブだけ）。それはルートごとに決まるので RequireProjectPermission が判定する。
+	// 届かなければ 403 ではなく 404 を返す（「存在を隠したい資源（他プロジェクト）は 404」）。
 	//
-	// **`project.view` の有無では判定しない。** オペレータもシステムロールとして
-	// project.view を持つ（DbDesign.md 7.3）ため、それで判定すると全プロジェクトが
-	// 見えてしまい、5.1 の「自分がメンバーであるプロジェクトのみ」と食い違う。
-	// project.view は「プロジェクトを閲覧する能力」であって「どのプロジェクトか」を
-	// 決めるものではない。
+	// **役割の名前では判定しない。** 割り当てはデータ側にある（Design.md 6.4.2）。
 	Reachable bool
 	// Permissions は当該プロジェクトでの実効権限（Design.md 6.4.1）。
 	//
@@ -184,6 +182,16 @@ func NewProjectAuthzContext(ctx context.Context, a *ProjectAuthz) context.Contex
 func ProjectAuthzFromContext(ctx context.Context, key string) *ProjectAuthz {
 	a, _ := ctx.Value(projectAuthzContextKey{}).(*ProjectAuthz)
 	if a == nil || a.Key != key {
+		return nil
+	}
+	return a
+}
+
+// ProjectAuthzByID は ProjectAuthzFromContext のプロジェクト ID 版である。
+// キーを持たず ID だけを受ける組み立て（buildTicketDetail など）が使う。
+func ProjectAuthzByID(ctx context.Context, projectID string) *ProjectAuthz {
+	a, _ := ctx.Value(projectAuthzContextKey{}).(*ProjectAuthz)
+	if a == nil || a.ProjectID != projectID {
 		return nil
 	}
 	return a

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vMaxChars } from '../lib/maxChars'
 /**
  * エージェントの登録・編集モーダル（`GuiDesign.md` 5.8.2）。
  *
@@ -13,7 +14,7 @@
  * **選択肢と表示名は `GET /agent-client-kinds` から取る**——画面は対応表を持たない。
  *
  * **プロジェクトの選択肢は「自分がメンバーであるもの」に限る。** `GET /projects` は
- * アドミニストレータには非メンバーのプロジェクトも返す（`my_role` が `null`。
+ * オペレータ・アドミニストレータには非メンバーのプロジェクトも返す（`my_roles` が空。
  * `ApiDesign.md` 5.1）が、`POST /me/agents` はメンバーでないと 422 になる。
  * **選べるのに必ず失敗する項目を出さない。**
  */
@@ -139,9 +140,9 @@ async function loadProjects() {
     // **`status` は既定の `active` のまま**——アーカイブ済みに
     // エージェントをつなぐ動機が無い（5.8.2）。
     const res = await projectsApi.listProjects({ per_page: 200, sort: 'name', order: 'asc' })
-    // **`my_role` が `null` の行を落とす。** アドミニストレータの一覧には
+    // **`my_roles` が空の行を落とす。** オペレータ・アドミニストレータの一覧には
     // 非メンバーのプロジェクトが混ざる（5.1）。
-    projects.value = res.items.filter((p) => p.my_role !== null)
+    projects.value = res.items.filter((p) => p.my_roles.length > 0)
     if (projectKey.value === '' && projects.value.length > 0) {
       projectKey.value = projects.value[0].key
     }
@@ -193,7 +194,7 @@ function submit() {
           v-model="displayName"
           type="text"
           name="display_name"
-          :maxlength="MAX_NAME"
+          v-max-chars="MAX_NAME"
           :placeholder="$ui('私の Claude Code')"
           :aria-invalid="detail('display_name') !== undefined"
           :disabled="busy"
@@ -246,7 +247,7 @@ function submit() {
           v-model="modelName"
           type="text"
           name="model_name"
-          :maxlength="MAX_MODEL"
+          v-max-chars="MAX_MODEL"
           placeholder="claude-opus-5"
           :disabled="busy"
         />
@@ -259,7 +260,7 @@ function submit() {
           v-model="modelVersion"
           type="text"
           name="model_version"
-          :maxlength="MAX_MODEL"
+          v-max-chars="MAX_MODEL"
           :disabled="busy"
         />
         <span v-if="detail('model_version')" class="detail">{{ detail('model_version')?.message }}</span>
@@ -275,7 +276,7 @@ function submit() {
             v-model="tokenEnvSuffix"
             type="text"
             name="token_env_suffix"
-            :maxlength="MAX_ENV_SUFFIX"
+            v-max-chars="MAX_ENV_SUFFIX"
             placeholder="MY_LAPTOP"
             :aria-invalid="detail('token_env_suffix') !== undefined"
             :disabled="busy"

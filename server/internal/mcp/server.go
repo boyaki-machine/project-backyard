@@ -65,8 +65,11 @@ func New(rest http.Handler, version string) *Handler {
 	// read → コンテキストパック → write → 遷移 → 完了レポート（Requirements.md 10.8.5 / 10.8.6）。
 	tools := readTools()
 	tools = append(tools, usageTools()...)
+	tools = append(tools, browseTools()...)
 	tools = append(tools, workTools()...)
 	tools = append(tools, planningTools()...)
+	// PM を支援する操作（タグ・スプリント・当初計画の版。pb-384）。
+	tools = append(tools, pmTools()...)
 	tools = append(tools, contextTools()...)
 	tools = append(tools, writeTools()...)
 	tools = append(tools, transitionTools()...)

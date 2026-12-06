@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -53,6 +54,25 @@ func permissionCatalogSize(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	return n
 }
 
+// adminExcludedPermissions は pb_administrator にも配らない権限（DbDesign.md 6.36）。
+// 評価は、どの管理者からも独立させる（Design.md 6.4.3）。
+var adminExcludedPermissions = []string{"contribution.view"}
+
+// administratorPermissionCount は pb_administrator が持つはずの件数（カタログから例外を除いたもの）。
+// **期待値はカタログから作る**（permissionCatalogSize と同じ理由）。
+func administratorPermissionCount(t *testing.T, ctx context.Context, pool *pgxpool.Pool) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM permission WHERE NOT (key = ANY($1))`,
+		adminExcludedPermissions).Scan(&n); err != nil {
+		t.Fatalf("権限カタログの件数を読めない: %v", err)
+	}
+	if n == 0 {
+		t.Fatal("permission 表が空である（マイグレーションが当たっていない）")
+	}
+	return n
+}
+
 func TestRolesCatalogIntegration(t *testing.T) {
 	dsn := os.Getenv("PB_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -74,7 +94,7 @@ func TestRolesCatalogIntegration(t *testing.T) {
 	seedUserWithRole(t, ctx, pool, q, adminID, adminEmail, auth.SystemRoleAdministrator)
 	operatorID := ulidgen.New()
 	operatorEmail := "role-op-" + operatorID + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, operatorID, operatorEmail, auth.SystemRoleNone)
 
 	// **loginAs ではなく loginAsWith を使う。** 擬似 IP を1回ごとに変え、
 	// ログインの IP 単位レート制限（2.9、10回/分）を他の結合テストと奪い合わない。
@@ -101,11 +121,13 @@ func TestRolesCatalogIntegration(t *testing.T) {
 
 		// 並びと表示名の正本は DbDesign.md 7.3 のシード。
 		want := []struct{ key, scope, name string }{
-			{"operator", "system", "オペレータ"},
-			{"administrator", "system", "アドミニストレータ"},
-			{"project_admin", "project", "プロジェクト管理者"},
+			{"pb_operator", "system", "オペレータ"},
+			{"pb_administrator", "system", "アドミニストレータ"},
+			{"project_owner", "project", "プロジェクトオーナー"},
+			{"project_manager", "project", "プロジェクトマネージャ"},
 			{"project_member", "project", "メンバー"},
 			{"project_viewer", "project", "閲覧者"},
+			{"project_evaluator", "project", "評価者"},
 		}
 		if len(items) != len(want) {
 			t.Fatalf("ロール = %d件, want %d件（%+v）", len(items), len(want), items)
@@ -186,26 +208,26 @@ func TestRolesCatalogIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("administrator は全権限を持ち project_viewer は閲覧のみ", func(t *testing.T) {
+	t.Run("pb_administrator は全権限を持ち project_viewer は閲覧のみ", func(t *testing.T) {
 		byKey := map[string]roleView{}
 		for _, role := range roles(t, adminSession, "") {
 			byKey[role.Key] = role
 		}
 		// 同じ副検査の後半で project_viewer の期待値に `want` を使うので、
 		// こちらは別の名前にする。
-		wantAll := permissionCatalogSize(t, ctx, pool)
-		if got := len(byKey["administrator"].Permissions); got != wantAll {
-			t.Errorf("administrator の権限 = %d件, want %d件（DbDesign.md 7.3 は全権限）",
+		wantAll := administratorPermissionCount(t, ctx, pool)
+		if got := len(byKey["pb_administrator"].Permissions); got != wantAll {
+			t.Errorf("pb_administrator の権限 = %d件, want %d件（DbDesign.md 6.36：評価を除く全権限）",
 				got, wantAll)
 		}
-		// 閲覧者は5件——DbDesign.md 7.3 の3件に、8.1.4 が doc.view、
-		// 8.2.6（0019）が agent.run を足した。並びは permission.sort_order で
-		// 10 / 20 / 35 / 40 / 62。
-		//
-		// **agent.run が閲覧者にも要る。** エージェントの権限は所有者から導かれる
-		// （Design.md 6.5 の委譲）ので、閲覧者が所有するエージェントも MCP を
-		// 走らせられなければならない（読むだけのエージェント。Requirements.md 10.9.1）。
-		want := []string{"project.view", "ticket.view", "doc.view", "knowledge.view", "agent.run"}
+		if slices.Contains(byKey["pb_administrator"].Permissions, "contribution.view") {
+			t.Errorf("pb_administrator が contribution.view を持っている（評価は管理者から独立させる）")
+		}
+		// 閲覧者は6件——DbDesign.md 7.3 の3件に、8.1.4 が doc.view を足した。
+		// **agent.run は 0074 で外した**（閲覧者のエージェントは既定で使えない。DbDesign.md 6.36）。
+		// **0075 で種類ごとの閲覧の3つを足した**（DbDesign.md 6.37。並びは sort_order）。
+		// **0078 で knowledge.view を撤去した**（検査されていない権限。DbDesign.md 6.40）。
+		want := []string{"project.view", "ticket.view", "doc.view", "plan.view", "analytics.view", "activity.view"}
 		got := byKey["project_viewer"].Permissions
 		if len(got) != len(want) {
 			t.Fatalf("project_viewer の権限 = %v, want %v", got, want)
@@ -235,8 +257,8 @@ func TestRolesCatalogIntegration(t *testing.T) {
 		}
 
 		project := roles(t, adminSession, "?scope=project")
-		if len(project) != 3 {
-			t.Fatalf("scope=project = %d件, want 3件", len(project))
+		if len(project) != 5 {
+			t.Fatalf("scope=project = %d件, want 5件", len(project))
 		}
 		for _, role := range project {
 			if role.Scope != "project" {
@@ -248,11 +270,11 @@ func TestRolesCatalogIntegration(t *testing.T) {
 	t.Run("オペレータは scope=project だけ通る", func(t *testing.T) {
 		// 開放しているのは ?scope=project だけである（7.1）。
 		items := roles(t, operatorSession, "?scope=project")
-		if len(items) != 3 {
-			t.Errorf("オペレータの scope=project = %d件, want 3件", len(items))
+		if len(items) != 5 {
+			t.Errorf("オペレータの scope=project = %d件, want 5件", len(items))
 		}
-		if items[0].DisplayName != "プロジェクト管理者" {
-			t.Errorf("表示名 = %q, want プロジェクト管理者", items[0].DisplayName)
+		if items[0].DisplayName != "プロジェクトオーナー" {
+			t.Errorf("表示名 = %q, want プロジェクトオーナー", items[0].DisplayName)
 		}
 
 		for _, path := range []string{

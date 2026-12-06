@@ -37,12 +37,15 @@ const total = ref(0)
 const page = ref(1)
 const loading = ref(false)
 const error = ref<string | null>(null)
+/** 取得に失敗したときの取り直し方（最初から／続き）。操作の失敗では立てない——［再試行］を出すのは取得の失敗だけ（6.2） */
+const failedLoad = ref<{ reset: boolean } | null>(null)
 
 const hasMore = computed(() => items.value.length < total.value)
 
 async function load(reset: boolean) {
   loading.value = true
   error.value = null
+  failedLoad.value = null
   try {
     const next = reset ? 1 : page.value + 1
     const res = await listNotifications(filter.value, next, PER_PAGE)
@@ -51,6 +54,7 @@ async function load(reset: boolean) {
     page.value = next
   } catch (e: unknown) {
     error.value = e instanceof Error ? e.message : uiText('通知を読み込めませんでした')
+    failedLoad.value = { reset }
   } finally {
     loading.value = false
   }
@@ -108,14 +112,35 @@ function replace(next: Notification) {
   items.value = items.value.map((n) => (n.id === next.id ? next : n))
 }
 
+/**
+ * 送っている最中の通知の ID。**同じ行の操作は送り終わるまで受けない**——遅い間に二度押すと、
+ * 削除や既読の切り替えを2件送ってしまう（他の画面の保存と同じ防ぎ）
+ */
+const pending = ref<ReadonlySet<string>>(new Set())
+const readingAll = ref(false)
+
+async function withPending(id: string, run: () => Promise<void>): Promise<void> {
+  if (pending.value.has(id)) return
+  pending.value = new Set([...pending.value, id])
+  try {
+    await run()
+  } finally {
+    const next = new Set(pending.value)
+    next.delete(id)
+    pending.value = next
+  }
+}
+
 async function setRead(n: Notification, read: boolean) {
   if ((n.read_at !== null) === read) return
-  try {
-    replace(await setNotificationRead(n.id, read))
-    store.unread = Math.max(0, store.unread + (read ? -1 : 1))
-  } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : uiText('通知を更新できませんでした')
-  }
+  await withPending(n.id, async () => {
+    try {
+      replace(await setNotificationRead(n.id, read))
+      store.unread = Math.max(0, store.unread + (read ? -1 : 1))
+    } catch (e: unknown) {
+      error.value = e instanceof Error ? e.message : uiText('通知を更新できませんでした')
+    }
+  })
 }
 
 /** 遷移先のリンク：**既読にしてから移る** */
@@ -131,23 +156,29 @@ function onRowClick(n: Notification, event: MouseEvent) {
 }
 
 async function remove(n: Notification) {
-  try {
-    await deleteNotification(n.id)
-    items.value = items.value.filter((x) => x.id !== n.id)
-    total.value = Math.max(0, total.value - 1)
-    if (n.read_at === null) store.unread = Math.max(0, store.unread - 1)
-  } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : uiText('通知を削除できませんでした')
-  }
+  await withPending(n.id, async () => {
+    try {
+      await deleteNotification(n.id)
+      items.value = items.value.filter((x) => x.id !== n.id)
+      total.value = Math.max(0, total.value - 1)
+      if (n.read_at === null) store.unread = Math.max(0, store.unread - 1)
+    } catch (e: unknown) {
+      error.value = e instanceof Error ? e.message : uiText('通知を削除できませんでした')
+    }
+  })
 }
 
 async function readAll() {
+  if (readingAll.value) return
+  readingAll.value = true
   try {
     await readAllNotifications()
     store.unread = 0
     await load(true)
   } catch (e: unknown) {
     error.value = e instanceof Error ? e.message : uiText('通知を更新できませんでした')
+  } finally {
+    readingAll.value = false
   }
 }
 </script>
@@ -156,7 +187,7 @@ async function readAll() {
   <div class="page">
     <PageHeader :title="$ui('通知')">
       <template #actions>
-        <button type="button" :disabled="store.unread === 0" @click="readAll">{{ $ui('すべて既読にする') }}</button>
+        <button type="button" :disabled="store.unread === 0 || readingAll" @click="readAll">{{ $ui('すべて既読にする') }}</button>
       </template>
     </PageHeader>
 
@@ -170,7 +201,10 @@ async function readAll() {
     </div>
 
     <div class="list">
-      <p v-if="error" class="alert" role="alert">{{ error }}</p>
+      <p v-if="error" class="alert" role="alert">
+        {{ error }}
+        <button v-if="failedLoad" type="button" class="secondary notifications-retry" @click="load(failedLoad.reset)">{{ $ui('再試行') }}</button>
+      </p>
 
       <EmptyState v-if="!loading && items.length === 0 && !error" :title="$ui('通知はありません')" />
 
@@ -193,10 +227,10 @@ async function readAll() {
             <span>{{ $ui('通知元：{name}', { name: n.source.name }) }}</span>
           </p>
           <span class="actions">
-            <button type="button" class="link" @click="setRead(n, n.read_at === null)">
+            <button type="button" class="link" :disabled="pending.has(n.id)" @click="setRead(n, n.read_at === null)">
               {{ n.read_at === null ? $ui('既読にする') : $ui('未読に戻す') }}
             </button>
-            <button type="button" class="link" @click="remove(n)">{{ $ui('削除') }}</button>
+            <button type="button" class="link" :disabled="pending.has(n.id)" @click="remove(n)">{{ $ui('削除') }}</button>
           </span>
         </article>
       </section>
@@ -245,6 +279,10 @@ async function readAll() {
 .alert {
   margin: var(--pb-space-2) var(--pb-space-4);
   color: var(--pb-danger-text);
+}
+
+.notifications-retry {
+  margin-left: var(--pb-space-2);
 }
 
 .day-label {

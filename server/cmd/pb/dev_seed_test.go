@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,30 +19,43 @@ func TestLoadDevDataRepositoryFile(t *testing.T) {
 		t.Fatalf("定義ファイルを読めない: %v", err)
 	}
 
-	if len(data.Users) != 4 {
-		t.Errorf("デモアカウントは4件のはず（7.6.5）。実際は %d 件", len(data.Users))
+	// 権限を見分ける6件と、e2e 用の管理者4件（7.6.5）。
+	if len(data.Users) != 10 {
+		t.Errorf("デモアカウントは10件のはず（7.6.5）。実際は %d 件", len(data.Users))
 	}
 	if len(data.Projects) != 1 || data.Projects[0].Key != "demo" {
 		t.Fatalf("demo プロジェクトが定義されていない: %+v", data.Projects)
 	}
 
-	// 7.6.5 の表のとおり、権限の違う4アカウントが揃っていること。
+	// 7.6.5 の表のとおり、権限の違う5アカウントが揃っていること。
 	// これが崩れると手順8のメニュー出し分けを検証できなくなる。
 	roles := map[string]string{}
 	for _, u := range data.Users {
 		roles[u.Email] = u.SystemRole
 	}
-	if roles["admin@example.com"] != "administrator" {
-		t.Errorf("admin@example.com は administrator のはず。実際は %q", roles["admin@example.com"])
+	if roles["admin@example.com"] != "pb_administrator" {
+		t.Errorf("admin@example.com は pb_administrator のはず。実際は %q", roles["admin@example.com"])
 	}
+	if roles["ops@example.com"] != "pb_operator" {
+		t.Errorf("ops@example.com は pb_operator のはず。実際は %q", roles["ops@example.com"])
+	}
+	// 一般の利用者はシステムロールを持たない（DbDesign.md 6.35）。
 	for _, email := range []string{"pm@example.com", "member@example.com", "viewer@example.com"} {
-		if roles[email] != "operator" {
-			t.Errorf("%s は operator のはず。実際は %q", email, roles[email])
+		if roles[email] != "" {
+			t.Errorf("%s はシステムロールなしのはず。実際は %q", email, roles[email])
+		}
+	}
+	// e2e の全件実行がワーカーごとに使う管理者（Development.md 8.8、pb-367）。
+	// 欠けると client/e2e/fixtures/session.ts のログインが落ちる。
+	for i := 1; i <= 4; i++ {
+		email := fmt.Sprintf("e2e-admin-%d@example.com", i)
+		if roles[email] != "pb_administrator" {
+			t.Errorf("%s は pb_administrator のはず。実際は %q", email, roles[email])
 		}
 	}
 
 	want := map[string]string{
-		"pm@example.com":     "project_admin",
+		"pm@example.com":     "project_owner",
 		"member@example.com": "project_member",
 		"viewer@example.com": "project_viewer",
 	}
@@ -111,12 +125,12 @@ func TestDevDataValidate(t *testing.T) {
 		return devData{
 			Password: "pbdev-password",
 			Users: []devUser{
-				{Email: "admin@example.com", DisplayName: "管理者", SystemRole: "administrator"},
-				{Email: "pm@example.com", DisplayName: "PM", SystemRole: "operator"},
+				{Email: "admin@example.com", DisplayName: "管理者", SystemRole: "pb_administrator"},
+				{Email: "pm@example.com", DisplayName: "PM", SystemRole: ""},
 			},
 			Projects: []devProject{{
 				Key: "demo", Name: "デモ", WorkflowTemplate: "simple",
-				Members: []devMember{{Email: "pm@example.com", Role: "project_admin"}},
+				Members: []devMember{{Email: "pm@example.com", Role: "project_owner"}},
 			}},
 		}
 	}
@@ -168,7 +182,7 @@ func TestDevDataValidateStaged(t *testing.T) {
 		return devData{
 			Password: "pbdev-password",
 			Users: []devUser{
-				{Email: "admin@example.com", DisplayName: "管理者", SystemRole: "administrator"},
+				{Email: "admin@example.com", DisplayName: "管理者", SystemRole: "pb_administrator"},
 			},
 			Projects: []devProject{{
 				Key: "demo", Name: "デモ", WorkflowTemplate: "simple",
@@ -241,11 +255,11 @@ func TestDevDataValidateCommentReplies(t *testing.T) {
 		return devData{
 			Password: "pbdev-password",
 			Users: []devUser{
-				{Email: "pm@example.com", DisplayName: "PM", SystemRole: "operator"},
+				{Email: "pm@example.com", DisplayName: "PM", SystemRole: ""},
 			},
 			Projects: []devProject{{
 				Key: "demo", Name: "デモ", WorkflowTemplate: "simple",
-				Members: []devMember{{Email: "pm@example.com", Role: "project_admin"}},
+				Members: []devMember{{Email: "pm@example.com", Role: "project_owner"}},
 				Tickets: []devTicket{{Title: "議論", Type: "task", Comments: comments}},
 			}},
 		}
@@ -341,7 +355,7 @@ func TestCheckDevSeedAllowed(t *testing.T) {
 	})
 }
 
-// created_by は POST /projects と同じく project_admin を作成者とみなす。
+// created_by は POST /projects と同じく project_owner を作成者とみなす。
 func TestProjectCreator(t *testing.T) {
 	actorIDs := map[string]string{
 		"pm@example.com":     "01ACTORPM0000000000000000",
@@ -349,13 +363,13 @@ func TestProjectCreator(t *testing.T) {
 	}
 	p := devProject{Members: []devMember{
 		{Email: "member@example.com", Role: "project_member"},
-		{Email: "PM@example.com", Role: "project_admin"},
+		{Email: "PM@example.com", Role: "project_owner"},
 	}}
 	if got := projectCreator(p, actorIDs); got != "01ACTORPM0000000000000000" {
-		t.Errorf("project_admin の actor.id を返すはず。実際は %q", got)
+		t.Errorf("project_owner の actor.id を返すはず。実際は %q", got)
 	}
 
-	// project_admin がいなければ空文字（＝ created_by は NULL）。
+	// project_owner がいなければ空文字（＝ created_by は NULL）。
 	none := devProject{Members: []devMember{{Email: "member@example.com", Role: "project_member"}}}
 	if got := projectCreator(none, actorIDs); got != "" {
 		t.Errorf("空文字を返すはず。実際は %q", got)

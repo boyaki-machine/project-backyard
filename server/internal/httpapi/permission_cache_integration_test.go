@@ -63,7 +63,7 @@ func TestPermissionCacheIntegration(t *testing.T) {
 		t.Fatalf("actor を作れない: %v", err)
 	}
 	if _, err := pool.Exec(ctx,
-		`INSERT INTO app_user (actor_id, email, system_role) VALUES ($1, $2, $3)`,
+		`INSERT INTO app_user (actor_id, email, system_role) VALUES ($1, $2, NULLIF($3, ''))`,
 		actorID, "permcache-"+actorID+"@example.com", auth.SystemRoleOperator); err != nil {
 		t.Fatalf("app_user を作れない: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestPermissionCacheIntegration(t *testing.T) {
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Authenticate(q))
-		r.With(middleware.RequirePermission(q, "user.manage")).
+		r.With(middleware.RequirePermission(q, "user.role.assign")).
 			Get("/admin/users", func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusNoContent)
 			})
@@ -138,7 +138,7 @@ func TestPermissionCacheIntegration(t *testing.T) {
 			t.Fatal("リクエスト前からキャッシュがある")
 		}
 
-		// オペレータは user.manage を持たない（DbDesign.md 7.3）。
+		// オペレータは user.role.assign を持たない（DbDesign.md 6.35）。
 		if w := call(); w.Code != http.StatusForbidden {
 			t.Fatalf("status = %d, want 403（body=%s）", w.Code, w.Body.String())
 		}
@@ -147,11 +147,11 @@ func TestPermissionCacheIntegration(t *testing.T) {
 		if !ok {
 			t.Fatal("キャッシュが書かれていない")
 		}
-		if auth.HasPermission(got, "user.manage") {
-			t.Errorf("キャッシュ = %v。オペレータが user.manage を持っている", got)
+		if auth.HasPermission(got, "user.role.assign") {
+			t.Errorf("キャッシュ = %v。オペレータが user.role.assign を持っている", got)
 		}
-		if !auth.HasPermission(got, "project.view") {
-			t.Errorf("キャッシュ = %v。オペレータの権限（DbDesign.md 7.3 の12件）が入っていない", got)
+		if !auth.HasPermission(got, "user.manage") {
+			t.Errorf("キャッシュ = %v。オペレータの権限（DbDesign.md 6.35 の6件）が入っていない", got)
 		}
 
 		// 叩いていないトークンのキャッシュは空のまま。書き込みはトークン単位。
@@ -201,7 +201,7 @@ func TestPermissionCacheIntegration(t *testing.T) {
 		if !ok {
 			t.Fatal("キャッシュが書き直されていない")
 		}
-		if !auth.HasPermission(got, "user.manage") {
+		if !auth.HasPermission(got, "user.role.assign") {
 			t.Errorf("キャッシュ = %v。新しいロールで計算し直されていない", got)
 		}
 	})
@@ -224,7 +224,7 @@ func TestPermissionCacheIntegration(t *testing.T) {
 		}
 
 		got, _ := cacheOf(t, sessionTokenID)
-		if auth.HasPermission(got, "user.manage") {
+		if auth.HasPermission(got, "user.role.assign") {
 			t.Errorf("キャッシュ = %v。計算し直した結果で上書きされていない", got)
 		}
 	})
@@ -243,7 +243,7 @@ func TestPermissionCacheIntegration(t *testing.T) {
 		}
 
 		// 1. オペレータとして計算した、という状況を作る。
-		stale := []string{"project.view", "ticket.view"}
+		stale := []string{"user.manage", "project.create"}
 
 		// 2. 昇格し、無効化する。
 		setRole(t, auth.SystemRoleAdministrator)

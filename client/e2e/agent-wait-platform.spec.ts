@@ -11,7 +11,7 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 const agentID = '01K00000000000000000000001'
 const actor = {
   id: '01K00000000000000000000000', kind: 'user', display_name: 'Test User',
-  email: 'test@example.com', system_role: 'administrator', locale: 'ja',
+  email: 'test@example.com', system_role: 'pb_administrator', locale: 'ja',
   timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false,
 }
 
@@ -24,7 +24,7 @@ async function mockApi(page: Page, kind: string, label: string, setupRequests: s
     const url = new URL(route.request().url())
     const path = url.pathname
     if (path === '/api/v1/me') return reply(route, {
-      actor, permissions: [], projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view'] }],
+      actor, permissions: [], projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view'] }],
       features: { delegation: true }, expires_at: 4070908800000,
     })
     if (path === '/api/v1/me/agents') return reply(route, { items: [{

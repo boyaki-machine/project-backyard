@@ -13,6 +13,7 @@ import PlaceholderPage from '../pages/PlaceholderPage.vue'
 import MySettingsPage from '../pages/MySettingsPage.vue'
 import MyAgentsPage from '../pages/MyAgentsPage.vue'
 import MyTokensPage from '../pages/MyTokensPage.vue'
+import MobileMorePage from '../pages/MobileMorePage.vue'
 import NotificationsPage from '../pages/NotificationsPage.vue'
 import ProjectSettingsPage from '../pages/ProjectSettingsPage.vue'
 import ProjectsPage from '../pages/ProjectsPage.vue'
@@ -20,6 +21,14 @@ import TicketViewsPage from '../pages/TicketViewsPage.vue'
 import UserDetailPage from '../pages/UserDetailPage.vue'
 import UsersPage from '../pages/UsersPage.vue'
 import { viewPlugins } from '../plugins/registry'
+import { byView } from './byView'
+
+/**
+ * Docs（5.10）は PC とモバイル表示（`GuiDesign.md` 2.7.5）を出し分ける。**一覧と本文の2本のルートで
+ * 同じ部品を共有する**——別々に `byView` を作ると、文書を切り替えるたびに作り直され、木の取得結果と
+ * 折りたたみが残らない（下のルートの説明）
+ */
+const DocsView = byView(DocsPage, () => import('../pages/MobileDocsPage.vue'))
 
 /**
  * プレースホルダページに渡す内容（GuiDesign.md 6.5）。
@@ -47,8 +56,12 @@ export interface PlaceholderMeta {
 
 declare module 'vue-router' {
   interface RouteMeta {
-    /** 到達に必要な権限キー（GuiDesign.md 3.2「必要権限」）。手順8のルーターガードが使う */
-    permission?: string
+    /**
+     * 到達に必要な権限キー（GuiDesign.md 3.2「必要権限」）。手順8のルーターガードが使う。
+     * **配列はいずれか1つを持てばよい**（プロジェクト設定はオーナーと PM がタブごとに使う。
+     * DbDesign.md 6.36）。
+     */
+    permission?: string | string[]
     /** 未認証でも到達してよいルート（GuiDesign.md 3.2 の「不要」） */
     public?: boolean
     /** プレースホルダの表示内容。実装済みの画面では持たない */
@@ -71,10 +84,13 @@ const routeSources: RouteRecordRaw[] = [
 
   // 新規作成モーダルは URL を持つ唯一のモーダル（GuiDesign.md 3.2 の `?new=1`）。
   // モーダル本体は手順10b。
+  //
+  // **権限を求めない**（`ApiDesign.md` 5.1）。システムロールを持たない一般の利用者は
+  // システムロールの層に権限を持たないので、`project.view` を求めると誰も開けない。
+  // 見える範囲はサーバが所属で絞る。
   {
     path: '/projects',
-    component: ProjectsPage,
-    meta: { permission: 'project.view' },
+    component: byView(ProjectsPage, () => import('../pages/MobileProjectsPage.vue')),
   },
 
   // 実画面（GuiDesign.md 5.3）。手順19b でプレースホルダから差し替えた。
@@ -88,7 +104,7 @@ const routeSources: RouteRecordRaw[] = [
   // 書く場所が増える。ここで1回変換する。
   {
     path: '/p/:key',
-    component: DashboardPage,
+    component: byView(DashboardPage, () => import('../pages/MobileDashboardPage.vue')),
     props: (to) => ({ projectKey: String(to.params.key) }),
     meta: { permission: 'project.view' },
   },
@@ -151,13 +167,13 @@ const routeSources: RouteRecordRaw[] = [
   // 配列になり、`rules/naming` を毎回つなぎ直すことになる。
   {
     path: '/p/:key/docs',
-    component: DocsPage,
+    component: DocsView,
     props: (to) => ({ projectKey: String(to.params.key) }),
     meta: { permission: 'doc.view' },
   },
   {
     path: '/p/:key/docs/:path(.*)',
-    component: DocsPage,
+    component: DocsView,
     props: (to) => ({ projectKey: String(to.params.key) }),
     meta: { permission: 'doc.view' },
   },
@@ -166,7 +182,8 @@ const routeSources: RouteRecordRaw[] = [
   {
     path: '/p/:key/settings',
     component: ProjectSettingsPage,
-    meta: { permission: 'project.edit' },
+    // オーナーは全タブ、PM はメンバー・タグ・スプリント・カレンダー（一般タブは読むだけ）
+    meta: { permission: ['project.edit', 'project.planning.manage', 'project.membership.manage', 'role.manage'] },
   },
 
   // 実画面（GuiDesign.md 5.6）。手順12b でプレースホルダから差し替えた。
@@ -187,13 +204,12 @@ const routeSources: RouteRecordRaw[] = [
 
   // 実画面（GuiDesign.md 5.12）。
   //
-  // **/admin/system（認証プロバイダ、構想）とは別画面である。** 必要権限が
-  // system.settings と authprovider.manage で分かれており、ユーザー管理を
-  // 持たない役割に設定だけを配ることができる。
+  // 必要権限は system.settings で、ユーザー管理を持たない役割に設定だけを配ることができる。
+  // **system.backup だけでも開ける。** そのときはバックアップの書き出しだけを出す（5.12）。
   {
     path: '/admin/settings',
     component: AppSettingsPage,
-    meta: { permission: 'system.settings' },
+    meta: { permission: ['system.settings', 'system.backup'] },
   },
 
   {
@@ -236,7 +252,15 @@ const routeSources: RouteRecordRaw[] = [
   // **meta.permission を持たない。** 必要権限は「本人」である（3.2、ApiDesign.md 4.8）。
   {
     path: '/notifications',
-    component: NotificationsPage,
+    component: byView(NotificationsPage, () => import('../pages/MobileNotificationsPage.vue')),
+  },
+
+  // 「その他」（GuiDesign.md 2.7.3）。**モバイル表示の下部タブの5つ目**で、タブに入らない画面への入口。
+  // ルートに載せるのは、Android の端末の「戻る」で閉じ、再読み込みしても残るようにするため。
+  // **meta.permission を持たない。** 項目ごとに権限で出し分ける（4.3）。PC 表示では /projects へ送る。
+  {
+    path: '/more',
+    component: MobileMorePage,
   },
 
   // ── チケットで駆動する視点（GuiDesign.md 3.2 / 10章）──────────
@@ -270,7 +294,8 @@ const routeSources: RouteRecordRaw[] = [
   {
     path: '/p/:key/gantt',
     component: TicketViewsPage,
-    meta: { permission: 'ticket.view' },
+    // 予定・計画の種類（Design.md 6.4.6）。チケットの ticket.view は API が別に見る
+    meta: { permission: 'plan.view' },
   },
 
   // プラグインのビュー（`plugins/registry.ts`。`GuiDesign.md` 5.15「プラグインの境界」）。
@@ -298,62 +323,32 @@ const routeSources: RouteRecordRaw[] = [
     // 実画面（GuiDesign.md 5.11）。手順28a でプレースホルダから差し替えた。
     //
     // **プロジェクト設定のタブではなく独立したルートである**（5.9）。
-    // 必要権限も違う——`project.edit` ではなく **`agent.register`** で、
-    // 持つのは project_admin だけである（0010）。
+    // 必要権限も違う——`project.edit` ではなく **`agent.setup`** で、
+    // 持つのはオーナーと PM である（DbDesign.md 6.36・6.40）。
     //
     // **系統A（リポジトリの初回接続）だけを担う**（Requirements.md 10.9.1）。
     // トークンの発行・接続確認・各人の接続設定は `/me/agents` 側（系統B、手順28b）。
     path: '/p/:key/settings/agents',
     component: AgentSetupPage,
-    meta: { permission: 'agent.register' },
+    meta: { permission: 'agent.setup' },
   },
 
   // ── 構想（GuiDesign.md 10章）───────────────────────────────
   //
-  // **必要権限は画面ごとに違う**（3.2 が正本）。承認キューは `proposal.review`、
-  // プロジェクトメモリは `knowledge.view`、進捗分析とヒストリーは `project.view`
-  // ——後者はチケット個々を見ずに集計だけを読む画面のため、ticket.view ではない（4.3）。
-  {
-    path: '/p/:key/approvals',
-    component: PlaceholderPage,
-    meta: {
-      permission: 'proposal.review',
-      placeholder: {
-        title: '承認キュー',
-        status: '構想',
-        planned: [
-          'AIの提案（知識更新・サブタスク・ドキュメント差分）を差分ビューで一括レビュー',
-          '提案をまとめて確認できる画面',
-          'メインメニューへの未処理件数バッジ',
-        ],
-      },
-    },
-  },
-
-  {
-    path: '/p/:key/knowledge',
-    component: PlaceholderPage,
-    meta: {
-      permission: 'knowledge.view',
-      placeholder: {
-        title: 'プロジェクトメモリ',
-        status: '構想',
-        planned: ['知識の一覧・編集・履歴', '規約／決定／注意／失敗による絞り込み'],
-      },
-    },
-  },
-
+  // **承認キュー・プロジェクトメモリ・認証プロバイダはルートを置かない**（GuiDesign.md 10章）。
+  // 権限は機能と一緒に作る（Design.md 6.4.2）ので、作るときにルート・メニュー・権限を起こす。
   {
     path: '/p/:key/insights',
-    component: InsightsPage,
-    meta: { permission: 'project.view' },
+    // モバイル表示はグラフを縦に積み、表をカードに畳む（`GuiDesign.md` 2.7.5）
+    component: byView(InsightsPage, () => import('../pages/MobileInsightsPage.vue')),
+    meta: { permission: 'analytics.view' },
   },
 
   {
     path: '/p/:key/history',
     component: PlaceholderPage,
     meta: {
-      permission: 'project.view',
+      permission: 'activity.view',
       placeholder: {
         title: 'プロジェクトヒストリー・要約',
         status: '構想',
@@ -362,19 +357,6 @@ const routeSources: RouteRecordRaw[] = [
           'AIによるプロジェクト要約の集約',
           '期間を絞った PDF／Markdown エクスポート',
         ],
-      },
-    },
-  },
-
-  {
-    path: '/admin/system',
-    component: PlaceholderPage,
-    meta: {
-      permission: 'authprovider.manage',
-      placeholder: {
-        title: '認証プロバイダ（OIDC/SAML）',
-        status: '構想',
-        planned: ['OIDC/SAML の設定', 'auth_provider テーブルの編集UI'],
       },
     },
   },

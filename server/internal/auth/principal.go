@@ -69,7 +69,7 @@ type Principal struct {
 	// 来るためである。GET /me の応答には出さない（me.go は actor の
 	// プロフィールを別に引く）。
 	Email string
-	// SystemRole は app_user.system_role（operator / administrator）。
+	// SystemRole は app_user.system_role（pb_operator / pb_administrator）。空はロールなし（一般の利用者）。
 	// 認可の第1層（Design.md 6.4.1）。
 	//
 	// **エージェントでは所有者のロールが入る**（Design.md 6.5 の委譲、0019）。
@@ -161,11 +161,6 @@ func (p *Principal) AuthzActorID() string {
 	return p.ActorID
 }
 
-// IsAdministrator はシステムロールがアドミニストレータかどうかを返す。
-func (p *Principal) IsAdministrator() bool {
-	return p != nil && p.SystemRole == SystemRoleAdministrator
-}
-
 // CanReachProject は、このトークンで projectID に触れてよいかを返す。
 //
 // access_token.project_id は「NULL = 全プロジェクト」（DbDesign.md 6.2）であり、
@@ -184,10 +179,12 @@ func (p *Principal) CanReachProject(projectID string) bool {
 	return p.ProjectID == "" || p.ProjectID == projectID
 }
 
-// システムロール（DbDesign.md 6.2 app_user.system_role の CHECK 制約）。
+// システムロール（DbDesign.md 6.2 / 6.35 app_user.system_role の CHECK 制約）。
+// 空文字は「システムロールなし」（一般の利用者。列は NULL）である。
 const (
-	SystemRoleOperator      = "operator"
-	SystemRoleAdministrator = "administrator"
+	SystemRoleNone          = ""
+	SystemRoleOperator      = "pb_operator"
+	SystemRoleAdministrator = "pb_administrator"
 )
 
 // AuditLabel は audit_log.actor_label に入れる文字列を返す。

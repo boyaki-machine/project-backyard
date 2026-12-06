@@ -11,25 +11,47 @@
 > `make -C <リポジトリのパス> <ターゲット>` を使う。
 > 例外は `cd client && npm ...` のように、明示的に `cd` を書いてあるものだけ。
 
+## やりたいことから引く（早見表）
+
+詳しい手順と落とし穴は、右の列のリンク先にある。
+
+| やりたいこと | コマンド | 詳しく |
+|---|---|---|
+| 初めて動かす | 秘密ファイルを置く（2.1）→ `make up` → `make migrate` → `make dev-reset` → `make build` → `make run` | [2. 初回セットアップ](#2-初回セットアップ) |
+| 開発を始める（再開する） | `make up` → `make run`（画面を直すなら `make dev-client` も） | [3.1](#31-1プロセスで動かす画面は-embed-済みのものを使う)・[3.2](#32-画面を直すhmr-を効かせる) |
+| 画面を直したあと、:8080 で確かめる | `make restart` | [3.1](#作り直して起動し直すmake-restart) |
+| 開発を終える | `Ctrl + C` → `make down` | [3.4](#34-作業を終える再開する端末のリソースを解放する) |
+| URL とデモアカウントを見る | `make dev-info` | [4.1](#41-デモアカウント) |
+| テストする | `make test`（画面の回帰は `npx playwright test`） | [6. テスト](#6-テスト)・[8.8](#88-e2eplaywrightを全件走らせる) |
+| バイナリを作る | `make build` | [7.1](#71-単一バイナリを作る) |
+| **配布物を作る** | `make release TARGET=native OS=darwin ARCH=arm64` | [7.3](#73-リリース用の一式を作るmake-release) |
+| **develop を stg へ反映する** | `make stg-build` → `make stg-migrate` → `make stg-stop` → `make stg-run` | [11.2](#112-日々の使い方) |
+| マージの前に版を上げる | `make bump-build`（`feature/*` は `make bump-minor`） | [7.2](#72-バージョン) |
+| 依存を足した・外した・上げた | `make licenses` → コミット | [7.4](#74-第三者のライセンス表示make-licenses) |
+| エージェントを MCP でつなぐ | `/pb-onboard` | [12.2](#122-つなぐ初回) |
+| うまく動かない | 症状から引く | [9. つまずいたとき](#9-つまずいたとき) |
+
+**ライセンスを確かめるために `make licenses` を打たない。** `make licenses` は確認ではなく、
+`THIRD_PARTY_NOTICES.txt` を**書き換える**道具である。確認は `make build`・`make stg-build`・
+`make release`・`make test` が中で行い、ずれていればそこで止まる（[7.4](#74-第三者のライセンス表示make-licenses)）。
+
 ## 目次
 
-```
-1. 前提（必要なもの）        ← 確認コマンド。足りなければ付録A へ
-2. 初回セットアップ
-3. 日々の開発                ← 起動と止め方、make build が要る場面、終わり方（3.4）
-4. 開発用デモデータ
-5. コード生成（sqlc / openapi-typescript）
-6. テスト
-7. ビルドとバージョン          ← リリース用の一式を作る（7.3）
-8. 画面の動作確認
-9. つまずいたとき            ← 症状から引く
-10. 依存とツールのバージョン  ← 固定しているものと、その理由
-11. ドッグフーディング用インスタンス（stg）  ← PB 自身を PB で管理する器
-12. エージェントを MCP でつなぐ  ← /pb-onboard を通すまで、手で叩く手順、起票（12.5）
-13. 設定を変える              ← 3層の変え方、設定ファイル、設定を1件足す（13.4）
-14. HTTPS で公開する（TLS）   ← 2ステップで始める、openssl で自己署名（14.2）、認証局発行（14.3）
-付録A. 環境の構築            ← 端末に一度だけ入れるもの
-```
+1. [前提（必要なもの）](#1-前提必要なもの) — 確認コマンド。足りなければ付録A へ
+2. [初回セットアップ](#2-初回セットアップ)
+3. [日々の開発](#3-日々の開発) — 起動と止め方、`make build` が要る場面、終わり方（3.4）
+4. [開発用デモデータ](#4-開発用デモデータ)
+5. [コード生成（sqlc / openapi-typescript）](#5-コード生成sqlc--openapi-typescript)
+6. [テスト](#6-テスト)
+7. [ビルドとバージョン](#7-ビルドとバージョン) — 配布物を作る（7.3）、ライセンス表示（7.4）
+8. [画面の動作確認](#8-画面の動作確認)
+9. [つまずいたとき](#9-つまずいたとき) — 症状から引く
+10. [依存とツールのバージョン](#10-依存とツールのバージョン) — 固定しているものと、その理由
+11. [ドッグフーディング用インスタンス（stg）](#11-ドッグフーディング用インスタンスstg) — PB 自身を PB で管理する器
+12. [エージェントを MCP でつなぐ](#12-エージェントを-mcp-でつなぐ) — `/pb-onboard` を通すまで、手で叩く手順、起票（12.5）
+13. [設定を変える](#13-設定を変える) — 3層の変え方、設定ファイル、設定を1件足す（13.4）
+14. [HTTPS で公開する（TLS）](#14-https-で公開するtls) — 2ステップで始める、自己署名（14.2）、認証局発行（14.3）
+- [付録A. 環境の構築](#付録a-環境の構築) — 端末に一度だけ入れるもの
 
 ---
 
@@ -41,7 +63,7 @@
 |---|---|---|---|
 | コンテナランタイム | `docker info` | エラーにならない（起動している） | 付録 A.1 |
 | Go | `go version` | **`go1.26` 以上**（`Design.md` 3.1） | 付録 A.2 |
-| | | ↑ これは**入口の版**である。**実際にビルドへ使う版は `go.mod` の `toolchain` が固定**しており、手元がそれより古ければ **go コマンドが自動で取ってくる**（`GOTOOLCHAIN=auto`） | |
+| | | ↑ これは**入口の版**である。`go.mod` の `toolchain` は**下限**で、手元がそれより古ければ **go コマンドが自動で取ってくる**（`GOTOOLCHAIN=auto`）が、**新しければ手元の Go がそのまま使われる**。そこで **`make build` / `make licenses` / `make licenses-check` だけは Makefile が `GOTOOLCHAIN` に `toolchain` の版を渡して固定する**（`Design.md` 4.5） | |
 | Node.js / npm | `node -v && npm -v` | 表示される（client のビルドに必要） | 付録 A.3 |
 | Google Chrome | `ls "/Applications/Google Chrome.app"` | 存在する（**画面の動作確認（8章）に使うだけ。任意**） | 付録 A.4 |
 
@@ -58,7 +80,7 @@ node -v && npm -v
 | | 版 | 導入方法 |
 |---|---|---|
 | コンテナランタイム | Rancher Desktop（`docker` は `~/.rd/bin/docker`） | アプリとして導入 |
-| Go | 1.26.10（配布ビルド） | Docker。ホストはHomebrew等で導入 |
+| Go | 1.26.11（配布ビルド） | Docker。ホストはHomebrew等で導入 |
 | Node / npm | v24.22.0 / 11.21.1（配布ビルド） | Docker。ホストはnvm等で導入 |
 
 `goose`（マイグレーション）と `sqlc`（クエリ生成）は**別途インストールしない**。`server/tools/go.mod` の `tool` ディレクティブでバージョンを固定してあり、`make migrate` / `make sqlc` が `go tool` 経由で呼ぶ（`DbDesign.md` 5.1）。同様に、client の依存は `make build-client` が `npm ci` で入れるので、手で `npm install` する必要はない。
@@ -123,7 +145,7 @@ make migrate   # goose で 0001〜 を適用する。前進のみ（DbDesign.md 
 
 ```
 make dev-reset   # DBを作り直して migrate → デモデータ投入（確認を求める）
-make dev-info    # URL と4アカウントを表示する
+make dev-info    # URL とデモアカウントを表示する
 ```
 
 デモを使わず管理者を1人だけ作る場合は `make admin-create`（対話。パスワードは2回入力する）。
@@ -228,7 +250,7 @@ make dev-client   # :5173。ブラウザで開くのはこちら
 | `make psql` | DBコンソール（`pb_owner` で接続） |
 | `make dev-info` | URL とデモアカウントの一覧。**パスワードを探す時間をなくすためのもの** |
 | `make test` | Go のテスト。先に整形（`fmt-check`）と第三者のライセンス表示の鮮度（`licenses-check`）を見る |
-| `make licenses` | **依存を足した・外した・上げたら打つ。** `THIRD_PARTY_NOTICES.txt` を作り直す（`Design.md` 4.5）。結果をコミットする |
+| `make licenses` | **依存を足した・外した・上げたら打つ。** `THIRD_PARTY_NOTICES.txt` を作り直す（`Design.md` 4.5）。結果をコミットする。**確認には使わない**（7.4） |
 | **`make restart`** | **停止 → ビルド → DB起動 → サーバ起動をまとめて行う**（3.1）。画面を直したあとはこれ1つでよい |
 | `make stop-server` | :8080 を掴んでいるサーバを PID で止める（3.1「止め方」） |
 | `make down` | コンテナを停止する。**`pgdata` ボリュームは残る**ので、次の `make up` でデータは戻る（3.4） |
@@ -313,12 +335,15 @@ lsof -nP -iTCP:8080 -sTCP:LISTEN                 # サーバが残っていな�
 
 | アカウント | システムロール | `demo` での役割 | 確認できること |
 |---|---|---|---|
-| `admin@example.com` | administrator | — | 「管理」セクションが出る。ユーザー管理・監査ログに入れる |
-| `pm@example.com` | operator | project_admin | 管理セクションが出ない。プロジェクト設定が触れる |
-| `member@example.com` | operator | project_member | プロジェクト設定が触れない |
-| `viewer@example.com` | operator | project_viewer | 閲覧のみ |
+| `admin@example.com` | pb_administrator | — | 「管理」セクションがすべて出る。ユーザー管理・監査ログ・アプリケーション設定に入れる |
+| `ops@example.com` | pb_operator | — | 管理セクションにユーザー管理と監査ログだけが出る。一覧に `demo` が出るが開けない（アーカイブはできる） |
+| `pm@example.com` | （なし） | project_owner | 管理セクションが出ない。プロジェクト設定が触れる |
+| `manager@example.com` | （なし） | project_manager | プロジェクト設定の一般タブは読むだけ。メンバー・タグ・スプリント・カレンダーは触れる |
+| `member@example.com` | （なし） | project_member | プロジェクト設定が触れない |
+| `viewer@example.com` | （なし） | project_viewer | 閲覧のみ |
+| `e2e-admin-1`〜`4@example.com` | pb_administrator | — | e2e の全件実行用（8.8）。手で使わない |
 
-**`admin@example.com` は `demo` のメンバーではない。** `pb dev seed` は**プロジェクトの作成者をメンバーとして登録しない**（`server/cmd/pb/dev_seed.go`）。登録するのは `POST /projects`（画面から作ったとき）だけで、そちらは作成者が `project_admin` になる（`ApiDesign.md` 5.2）。**この非対称を忘れると「管理者だが非メンバー」の前提を取り違える。`make dev-info` は定義ファイルを読むので、DB を引いた結果とは別物である。**
+**`admin@example.com` は `demo` のメンバーではない。** `pb dev seed` は**プロジェクトの作成者をメンバーとして登録しない**（`server/cmd/pb/dev_seed.go`）。登録するのは `POST /projects`（画面から作ったとき）だけで、そちらは作成者が `project_owner` になる（`ApiDesign.md` 5.2）。**この非対称を忘れると「管理者だが非メンバー」の前提を取り違える。`make dev-info` は定義ファイルを読むので、DB を引いた結果とは別物である。**
 
 ## 4.2 本番DBへ流れない仕組み
 
@@ -358,7 +383,7 @@ make test      # fmt-check と licenses-check のあと cd server && go test ./.
 ```
 
 **`client/node_modules` が要る**（`cd client && npm ci`）。ライセンス表示の鮮度を見るのに、
-バンドルに入った npm パッケージを Vite で数えるため。落ちたら `make licenses` を打ってコミットする。
+バンドルに入った npm パッケージを Vite で数えるため。落ちたら 7.4 の手順で直す。
 
 ## 6.1 DBを使う結合テスト
 
@@ -429,6 +454,10 @@ make clean-webui  # ← コミット前に必ず実行する
 だけである。`//go:embed` の対象ディレクトリが空だとコンパイルが通らないため、
 **実ビルドが出力しない名前**のファイルを1つ置いてある（`Design.md` 3.4）。
 
+**worktree では `client/node_modules` をリンクで借りない。** `make build` の中の `npm ci` は
+入れ直す前に node_modules を消すので、リンク先（本体の node_modules）の中身まで消える。
+worktree では `cd client && npm ci` で実体を作る。リンクのままだと `make build` は `npm ci` の前に止まる。
+
 `make clean-webui` はビルド成果物を消してディスクを空けるためのもので、
 **コミット前の必須手順ではない**。
 
@@ -494,7 +523,24 @@ make release TARGET=k8s ARCH=arm64                                 # イメー�
 - **`OUT` を省くと `dist/` の下に出る。** `make stg-build` の既定の出力先（`deploy/stg/out`）は
   使わない——`make release` はコマンドラインで渡された `OUT` だけを見る
 - **Windows 向けは、ビルドと中身の検査までで、`run.ps1`／`migrate.ps1` はまだ実機で実行していない**
+- **ライセンス表示の確認は中で行う**（7.4）。止まったら 7.4 の手順で直す。前もって `make licenses` を打つ必要はない
 - 作ったあとは `make clean-webui` で embed 対象を戻してよい（7.1）
+
+
+## 7.4 第三者のライセンス表示（`make licenses`）
+
+```
+make licenses-check   # 確かめるだけ（書かない）。build・stg-build・release・test が先に呼ぶ
+make licenses         # THIRD_PARTY_NOTICES.txt を作り直す。依存を変えたときだけ打つ
+```
+
+**`make licenses` は書き換える道具であり、確認には使わない。** develop の上で打つと、
+未コミットの差分が作業ツリーに残る。**依存を変えたブランチで打ち、そのブランチでコミットする。**
+
+**`licenses-check` で止まったら、依存の版と表示がずれている。** 自分が依存を変えていないなら、
+別の変更（Dependabot の対応など）で再生成を忘れている。`fix/` のブランチを切り、
+`cd client && npm ci` で依存をロックファイルどおりに入れ直してから `make licenses` を打ち、コミットする。
+**`node_modules` が古いまま打つと、古い版で書いてしまう**（生成器はインストール済みのパッケージを数える）。
 
 ---
 
@@ -631,14 +677,14 @@ window.set = window.set || function (el, v) {
   本体の左右の端 32px は自動で横へ送るので、**掴む帯が端に寄らない窓の幅で試す**
   （`client/e2e/gantt-edit.spec.ts` は 1800px）
 - **「とどまったら出る」のような時間で決まる判定を `waitForTimeout` で測らない。**
-  並列で走ると待ちが伸び、200ms の境目を試験の側が越えて偽の FAIL になる
-  （集中モードの左端で踏んだ）。**ページの中で入った時刻・出た時刻・結果が出た時刻を
+  並列で走ると待ちが伸び、200ms の境目を試験の側が越えて偽の FAIL になる。
+  **ページの中で入った時刻・出た時刻・結果が出た時刻を
   `performance.now()` で残し、差で判定する**（`client/e2e/focus-mode.spec.ts` の `recordEdge`）。
 - **動的 `import()` で分けたモジュールの効き目は、`vite build` の出力の一覧で測る。** 分けた側が
   画面と共有するモジュール（`vue-i18n` を引く `locales/ui` など）を静的に import すると、ビルドが
   共有物（Vue の本体）を別のファイルへ切り出し、**最初の読み込みのファイルがかえって増える**。
   変える前の一覧を控えておき、`index-*.js` 以外のファイルが最初の読み込みに増えていないかを比べる
-  （pb-223。分けた側へは関数を引数で渡した）
+  （分けた側が要るものは、関数の引数で渡す）
 - **毎フレーム描き直す SVG の要素を `locator(...).boundingBox()` で掴まない。** 掴んだ直後に
   DOM から外れて位置が取れないことがある。`page.evaluate` で `getBoundingClientRect()` を
   数値で読む
@@ -798,31 +844,51 @@ WebAuthn.clearCredentials {authenticatorId}                    ← やり直す�
 
 `client/e2e/` の spec は2種類ある。**API をモックして画面だけを見るもの**と、**実サーバに繋ぐもの**
 （ログインし、プロジェクトやエージェントを作って最後に消す）。**全件を1回で走らせるなら実サーバに向ける。**
-手元で約3分。
+手元（4並列）で、全件（PC と6つの端末）が約1450件・約7分、PC だけ（`--project=desktop`）が約780件・約4.5分。
+
+**繰り返して流すときは PC だけで回し、全件は最後に1回にとどめる。** 全件を4並列で流すと端末の負荷（load）が 40 を超え、
+続けて流すと端末ごと止まることがある。負荷の高い中で触っていない spec が散発的に落ちたら、まず `uptime` を見る。
 
 ```
 make dev-reset    # 前の検証の残りを消す（8.4）。dev の DB を作り直すので、要らなければ省く
 make build        # 画面を embed する（gantt-excel は本番ビルドのチャンク名を見る）
 make run          # :8080。別の端末で
-cd client && PB_E2E_PASSWORD='<make dev-info の共通パスワード>' npx playwright test --workers=1 --retries=1
+cd client && PB_E2E_PASSWORD='<make dev-info の共通パスワード>' npx playwright test
 make clean-webui  # 終わったら embed 対象を戻す（7.1）
 ```
 
 | 前提 | 理由 |
 |---|---|
 | **接続先は既定の `http://127.0.0.1:8080`。** 変えるなら `PB_E2E_BASE_URL` | spec は Playwright の `baseURL` を使う |
-| **アカウントはデモの admin と pm**（`PB_E2E_EMAIL` / `PB_E2E_PM_EMAIL` で差し替えられる） | プロジェクトを作る spec は admin、demo の参加者が要る spec（エージェントの接続案内・アイコン）は pm |
+| **WebKit が入っていること**（`npx playwright install webkit`。1回だけ） | 全件は PC（`desktop`）と6つの端末のプロジェクトを走らせ、iPhone・iPad は WebKit で動く（`Testing.md` 6.1）。PC だけなら `--project=desktop` |
+| **admin はワーカーごとに `e2e-admin-1`〜`4@example.com`、pm はデモの pm**（4.1。`PB_E2E_EMAIL` / `PB_E2E_PM_EMAIL` で差し替えられる） | プロジェクトを作る spec は admin、demo の参加者が要る spec（エージェントの接続案内・アイコン）は pm。**admin を分けるのは、アクターあたり 600回/分（`ApiDesign.md` 2.9）を分け合うため**——1人に集めると並列で 429 が出る。`PB_E2E_EMAIL` を渡すと全ワーカーがその1人を使うので、`--workers=1` と組む |
 | **ログインは `e2e/fixtures/session.ts` を通す** | アカウントごとに1回だけ画面からログインし、Cookie を使い回す。ログインは IP あたり 10回/分で、spec ごとに画面からログインすると 429 で落ちる |
-| **`--workers=1 --retries=1`** | 要求がほぼ admin 1人に集まり、アクターあたり 600回/分（`ApiDesign.md` 2.9）に並列では当たる。直列でも稀に当たるので1回だけ再試行する。**再試行で通ったものは flaky として別に報告される** |
+| **ワーカーは既定で4**（`playwright.config.ts`） | e2e 用の admin の人数と揃えてある。増やすと同じ admin を2ワーカーで分け合う。**admin の人数を変えるなら seed（`DbDesign.md` 7.6.5）と `E2E_ADMIN_COUNT`（`e2e/fixtures/session.ts`）を一緒に変える** |
+| **e2e 用の admin が DB にあること** | `make dev-reset` か `make dev-seed`（冪等）で入る。無いとログインで落ちる |
 | **`make psql` が動くこと**（repo の場所は `PB_DEV_ROOT`。既定は `client` の1つ上） | 後始末の一部を SQL で行う spec がある |
 
 **spec を足すときの約束。** どれも、破ると別の spec が落ちるか、黙ってスキップされる。
 
 - 実サーバに繋ぐなら、ログインは `login(page, 'admin' | 'pm')` を使う。画面からのログインを書かない
+  - **例外はログイン画面そのものを試す spec（`auth-flows`）だけ。** 使い捨てのアカウントで入り、
+    429 を受けたら `Retry-After` だけ待って押し直す（全件の実行では1分ほど待つことがある）。
+    **共有のアカウントでログアウトしない**——`login()` が置いた Cookie が他の spec の分まで失効する
+- **API は `api(page).post(…)`（`e2e/fixtures/api.ts`）から呼ぶ。** `page.request` を直に使わない。
+  admin はワーカーごとに1人で、アクターあたり 600回/分をそのワーカーの spec 全部で分け合う。
+  画面を何度も開く spec の後では準備や後始末が 429 を受け、後始末が落ちると作ったプロジェクトが残る。
+  `api()` は 429 なら `Retry-After` だけ待って打ち直す
 - **作ったプロジェクトは最後に消す。** アーカイブだけでは行が残り、プロジェクト切替の選択肢が
   同名で曖昧になる。`/archive` のあと `DELETE /projects/:key` に `confirm_key` を付ける
 - **既存のデータ（他の spec の残り）を借りない。** 要るものはその spec で作る
 - **日付を固定で書かない。** ガントは今日の前後しか描かないので、日が経つと範囲から外れる。今日から数える
+
+**全件の後に、残ったプロジェクトを数える。** 後始末が落ちても試験は赤くなるだけで、データは黙って残る。
+e2e の admin が作ったプロジェクトは、全件が終わった時点で0件のはずである（`make psql`）：
+
+```sql
+SELECT p.key, p.name FROM project p JOIN app_user u ON u.actor_id = p.created_by
+ WHERE u.email LIKE 'e2e-admin-%';
+```
 
 1本だけなら `npx playwright test e2e/<名前>.spec.ts`。モックの spec は `make dev-client`（:5173）に
 `PB_E2E_BASE_URL` を向けても動く。
@@ -884,7 +950,7 @@ go ディレクティブがどちらも `1.26.0` のままか確認する。**
 **`server/go.mod` にツールを足さないこと**（indirect が80件超に膨らみ、
 go ディレクティブも 1.25 へ上がる）。
 
-**`go get -tool` は実行順で結果が変わる。** `tools/go.mod` に sqlc → goose の順で
+**`go get -tool` は実行順で結果が変わる。** `server/tools/go.mod` に sqlc → goose の順で
 入れると go ディレクティブが 1.24 のまま保たれるが、goose → sqlc の順だと `x/*` が
 最新へ上がって `1.25.0` に書き換えられる。**ツールを足したら必ず
 `head -3 server/tools/go.mod` を見る。**
@@ -979,11 +1045,21 @@ stg を止めない**——`make` に入口を作らないことで防いでい�
 
 ## 11.2 日々の使い方
 
+**develop の変更を stg へ反映する**（stg は `main` ではなく `develop` から作る）:
+
 ```
-make stg-build           # コードを進めたら作り直す
-make stg-stop            # :8081 を掴んでいるサーバを止める
-make stg-run             # 起動し直す
+git switch develop && git pull
+make stg-build           # 一式を作り直す。ライセンス表示の確認もここで行う（7.4）
+make stg-migrate         # スキーマを進める。新しいマイグレーションが無ければ何もしない
+make stg-stop            # :8081 を掴んでいる古いサーバを止める
+make stg-run             # 起動し直す（前景。背景で動かすなら下記）
+curl -s http://localhost:8081/healthcheck   # 版が make version と一致すること
 ```
+
+**`make stg-build` だけでは反映されない。** 一式を書き出すだけで、動いているサーバは
+古いバイナリのままである。**止めて起動し直して、初めて新しい版になる。**
+**マイグレーションは起動し直す前に当てる**——新しいバイナリが新しい列を前提にしていると、
+古いスキーマのまま起動すると要求が失敗する。
 
 **背景で動かすなら出力先で直接叩く。**
 
@@ -1144,19 +1220,28 @@ export PB_TOKEN_<接尾>=pb_agt_...     # ~/.zshrc か direnv
 **MCP クライアントを立てずに、`curl` で JSON-RPC を1往復できる。**
 実装を直したときの当たりを取るのはこちらが速い。
 
+**応答は SSE（`content-type: text/event-stream`）で返り、JSON は `data: ` の行に載る。**
+`Accept` ヘッダの有無にかかわらずこの形なので、`sed` で `data: ` の行を取り出してから読む
+（そのまま `json.tool` に渡すと `Expecting value` で落ちる）。`Accept` は MCP の仕様
+（Streamable HTTP）がクライアントに求める値を付ける。
+
 ```
 TOKEN=pb_agt_...   # 履歴に残したくないなら read -s TOKEN
 
 # ツールの一覧
 curl -s http://127.0.0.1:8080/mcp/demo \
   -H "Authorization: Bearer ${TOKEN}" -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 -m json.tool
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
+| sed -n 's/^data: //p' | python3 -m json.tool
 
 # ツールを1つ呼ぶ
 curl -s http://127.0.0.1:8080/mcp/demo \
   -H "Authorization: Bearer ${TOKEN}" -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call",
-       "params":{"name":"pb_get_doc","arguments":{"path":"rules"}}}' | python3 -m json.tool
+       "params":{"name":"pb_get_doc","arguments":{"path":"rules"}}}' \
+| sed -n 's/^data: //p' | python3 -m json.tool
 ```
 
 **dev のトークンは画面から作れる**（`http://127.0.0.1:8080` → `/me/agents`）。
@@ -1170,7 +1255,7 @@ curl -s http://127.0.0.1:8080/mcp/demo \
 | `401 unauthenticated` | `PB_TOKEN` が空か、失効しているか、**所有者が無効化されている**（`Design.md` 6.5）。`/me/agents` で発行し直す |
 | `404 not_found` | URL のプロジェクトキーが、トークンのプロジェクトと違う（同 8.3）。`.mcp.json` の URL を見る |
 | `403 forbidden` がツールの結果に出る | トークンのスコープか所有者の権限が足りない（同 6.4.1）。`/me/agents` で発行時のスコープを見る |
-| `405 method_not_allowed` | `GET` で叩いている。**PB は `POST` だけを受ける**（SSE ストリームを持たない。同 8.4） |
+| `405 method_not_allowed` | `GET` で叩いている。**PB は `POST` だけを受ける**（`GET` で開く SSE ストリームを持たない。`POST` の応答は SSE の形で返る。同 8.4） |
 | ツールが1つも見えない | クライアントは接続時に一覧をキャッシュする。**クライアントを開き直す** |
 
 ## 12.5 手順外で気づいた問題を起票する
@@ -1376,7 +1461,7 @@ openssl req -x509 -newkey rsa:2048 -sha256 -days 365 -nodes \
 | `-addext "subjectAltName=DNS:…"` | **ブラウザが見るのはこちらである。** `CN` だけでは最近のブラウザが受けない。**アクセスに使うホスト名を必ず入れる** |
 | `IP:` | **IP アドレスで繋ぐなら `DNS:` ではなく `IP:` で入れる**（`subjectAltName=DNS:localhost,IP:127.0.0.1`）。`DNS:127.0.0.1` は一致しない（14.5） |
 | `-addext "basicConstraints=critical,CA:FALSE"` | **CA にしない。** OpenSSL 3 の `req -x509` は既定で `CA:TRUE` を付けるので、明示して上書きする。LibreSSL と OpenSSL 3 のどちらでも同じ証明書になる |
-| （`keyUsage` は付けない） | **付けると Claude Code などから繋がらなくなる。** 自己署名の証明書を直接信頼させると、証明書は自分の発行元として扱われる。OpenSSL 1.0 系（Claude Code が動く Bun の BoringSSL、LibreSSL）は、そのとき `keyCertSign` が無いと発行元と認めず `UNABLE_TO_VERIFY_LEAF_SIGNATURE` で落ちる。`keyCertSign` を足すのは `CA:FALSE` と矛盾する（RFC 5280 4.2.1.9）。**OpenSSL 3・Node・Go・macOS の curl は区別しないので、そちらで通っても安心できない**（pb-201） |
+| （`keyUsage` は付けない） | **付けると Claude Code などから繋がらなくなる。** 自己署名の証明書を直接信頼させると、証明書は自分の発行元として扱われる。OpenSSL 1.0 系（Claude Code が動く Bun の BoringSSL、LibreSSL）は、そのとき `keyCertSign` が無いと発行元と認めず `UNABLE_TO_VERIFY_LEAF_SIGNATURE` で落ちる。`keyCertSign` を足すのは `CA:FALSE` と矛盾する（RFC 5280 4.2.1.9）。**OpenSSL 3・Node・Go・macOS の curl は区別しないので、そちらで通っても安心できない** |
 | `-addext "extendedKeyUsage=serverAuth"` | **TLS のサーバとしてだけ**使える。クライアント証明書やコード署名には使えない |
 | `-days` | 有効日数。**切れると画面が見えなくなる**ので、更新の予定と合わせる |
 

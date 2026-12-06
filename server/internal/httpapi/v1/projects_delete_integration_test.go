@@ -19,7 +19,7 @@ import (
 //
 // フェイクでは確かめられないものがここにある。
 //
-//   - project.delete が administrator にだけ配られ、project_admin では 403 になること（0071）
+//   - project.delete が administrator にだけ配られ、project_owner では 403 になること（0071）
 //
 //   - ON DELETE CASCADE で、チケット・コメント・エージェントまで本当に消えること
 //
@@ -49,7 +49,7 @@ func TestProjectDeleteIntegration(t *testing.T) {
 	seedUserWithRole(t, ctx, pool, q, adminID, adminEmail, auth.SystemRoleAdministrator)
 	pmID := ulidgen.New()
 	pmEmail := "del-pm-" + pmID + "@example.com"
-	seedUserWithRole(t, ctx, pool, q, pmID, pmEmail, auth.SystemRoleOperator)
+	seedUserWithRole(t, ctx, pool, q, pmID, pmEmail, auth.SystemRoleNone)
 
 	adminSession := loginAs(t, r, adminEmail)
 	pmSession := loginAs(t, r, pmEmail)
@@ -82,7 +82,7 @@ func TestProjectDeleteIntegration(t *testing.T) {
 		t.Fatalf("作成に失敗した: %v", created)
 	}
 	if err := q.AddProjectMember(ctx, gen.AddProjectMemberParams{
-		ProjectID: projectID, ActorID: pmID, RoleKey: "project_admin",
+		ProjectID: projectID, ActorID: pmID, RoleKey: "project_owner",
 	}); err != nil {
 		t.Fatalf("メンバーを追加できない: %v", err)
 	}
@@ -105,9 +105,9 @@ func TestProjectDeleteIntegration(t *testing.T) {
 	path := "/api/v1/projects/" + key
 	confirm := fmt.Sprintf(`{"confirm_key":%q}`, key)
 
-	// ① project_admin は project.delete を持たない（administrator だけ）
+	// ① project_owner は project.delete を持たない（administrator だけ）
 	if rec := deleteProjectWithCookie(r, path, pmSession, confirm); rec.Code != http.StatusForbidden {
-		t.Fatalf("project_admin の status = %d, want 403（body=%s）", rec.Code, rec.Body.String())
+		t.Fatalf("project_owner の status = %d, want 403（body=%s）", rec.Code, rec.Body.String())
 	}
 
 	// ② アーカイブしていなければ 409

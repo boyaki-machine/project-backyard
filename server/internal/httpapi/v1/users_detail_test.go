@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"github.com/jackc/pgx/v5/pgtype"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -42,14 +43,14 @@ func adminPrincipal() *auth.Principal {
 	}
 }
 
-// detailUserRow は既定の対象ユーザー（有効なオペレータ）。
+// detailUserRow は既定の対象ユーザー（有効な、システムロールを持たない利用者）。
 func detailUserRow() gen.GetAdminUserRow {
 	return gen.GetAdminUserRow{
 		ID:          targetID,
 		Kind:        "user",
 		DisplayName: "山田 太郎",
 		Email:       targetEmail,
-		SystemRole:  auth.SystemRoleOperator,
+		SystemRole:  pgtype.Text{},
 		IsActive:    true,
 		CreatedAt:   ts(time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)),
 		Version:     2,
@@ -66,18 +67,18 @@ func userFake(t *testing.T) *fakeQuerier {
 	q.detailUser = detailUserRow()
 	q.updateUserRows = 1
 	q.deleteUserRows = 1
-	q.deleteMemberRows = 1
+	q.memberRoles = []string{"project_member"}
 	q.activeAdmins = 2
 	q.credentialID = testIdentity
 	q.projectIDByKey = map[string]string{"my-app": testProjectID}
 	q.projectRoles = map[string]bool{
-		"project_admin": true, "project_member": true, "project_viewer": true,
+		"project_owner": true, "project_manager": true, "project_member": true,
+		"project_viewer": true, "project_evaluator": true,
 	}
 	q.membershipRow = gen.GetProjectMembershipRow{
 		ProjectID:   testProjectID,
 		ProjectKey:  "my-app",
 		ProjectName: "社内タスク管理の刷新",
-		RoleKey:     "project_admin",
 		JoinedAt:    ts(time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)),
 	}
 	return q
@@ -115,7 +116,7 @@ func TestGetUserReturnsDetail(t *testing.T) {
 	}}
 	q.membershipRows = []gen.ListUserProjectMembershipsRow{{
 		ProjectID: testProjectID, ProjectKey: "my-app", ProjectName: "社内タスク管理の刷新",
-		RoleKey: "project_admin", JoinedAt: ts(time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)),
+		Roles: []string{"project_owner", "project_evaluator"}, JoinedAt: ts(time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)),
 	}}
 	q.sessionRows = []gen.ListUserSessionsRow{{
 		ID: "01K2F8QW3H7YRJ4M5N6P7Q8SES", ClientInfo: txt("Chrome / macOS"),
@@ -151,13 +152,15 @@ func TestGetUserReturnsDetail(t *testing.T) {
 		t.Errorf("last_login_at = %v, want null", view["last_login_at"])
 	}
 
-	// メンバーシップの JSON キーは role_key ではなく **role**（6.3 の例）。
+	// メンバーシップの JSON キーは **roles**（配列。1人が複数を持てる。6.3 の例）。
 	m := view["project_memberships"].([]any)[0].(map[string]any)
-	if m["role"] != "project_admin" {
-		t.Errorf("project_memberships[0].role = %v, want project_admin", m["role"])
+	if roles, _ := m["roles"].([]any); len(roles) != 2 || roles[0] != "project_owner" || roles[1] != "project_evaluator" {
+		t.Errorf("project_memberships[0].roles = %v, want [project_owner project_evaluator]", m["roles"])
 	}
-	if _, ok := m["role_key"]; ok {
-		t.Errorf("project_memberships[0] に role_key が出ている（6.3 のキーは role）")
+	for _, k := range []string{"role", "role_key"} {
+		if _, ok := m[k]; ok {
+			t.Errorf("project_memberships[0] に %s が出ている（6.3 のキーは roles）", k)
+		}
 	}
 
 	// セッションに平文やハッシュが漏れていないこと。
@@ -221,7 +224,7 @@ func callPatchUser(q *fakeQuerier, ifMatch, body string, p *auth.Principal) *htt
 
 func TestPatchUserUpdatesBothTablesAndReturnsDetail(t *testing.T) {
 	q := userFake(t)
-	rec := callPatchUser(q, `"2"`, `{"display_name":"山田 花子","system_role":"administrator"}`, adminPrincipal())
+	rec := callPatchUser(q, `"2"`, `{"display_name":"山田 花子"}`, adminPrincipal())
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200（body=%s）", rec.Code, rec.Body.String())
@@ -241,9 +244,6 @@ func TestPatchUserUpdatesBothTablesAndReturnsDetail(t *testing.T) {
 	}
 	if arg.Email.Valid {
 		t.Errorf("email を送っていないのに %q で更新しようとしている", arg.Email.String)
-	}
-	if arg.SystemRole.String != auth.SystemRoleAdministrator {
-		t.Errorf("system_role = %q, want administrator", arg.SystemRole.String)
 	}
 
 	// **actor 側も同じトランザクションで更新される。**
@@ -298,29 +298,115 @@ func TestPatchUserDoesNotTouchIdentityWhenEmailUnchanged(t *testing.T) {
 	}
 }
 
-// **ロール変更は権限キャッシュを捨て、role.change も記録する**（Design.md 6.4.5、
-// ApiDesign.md 2.10）。
-func TestPatchUserRoleChangeInvalidatesCacheAndAudits(t *testing.T) {
+// ── PUT /admin/users/:id/system-role（ApiDesign.md 6.4.1）──────────
+
+func callPutSystemRole(q *fakeQuerier, id, ifMatch, body string, p *auth.Principal) *httptest.ResponseRecorder {
+	h, _ := newUserHandler(q)
+	req := adminUserReq(http.MethodPut, "/api/v1/admin/users/"+id+"/system-role", body, p, "id", id)
+	if ifMatch != "" {
+		req.Header.Set("If-Match", ifMatch)
+	}
+	rec := httptest.NewRecorder()
+	h.putUserSystemRole(rec, req)
+	return rec
+}
+
+// roleText は GetAdminUserRow.SystemRole に入れる値。
+func roleText(role string) pgtype.Text {
+	return pgtype.Text{String: role, Valid: role != ""}
+}
+
+// **PATCH は system_role を受け付けない**（6.4。変更は 6.4.1 の口）。null も弾く。
+func TestPatchUserRejectsSystemRole(t *testing.T) {
+	for _, body := range []string{`{"system_role":"pb_administrator"}`, `{"system_role":null}`} {
+		q := userFake(t)
+		rec := callPatchUser(q, `"2"`, body, adminPrincipal())
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s: status = %d, want 422（body=%s）", body, rec.Code, rec.Body.String())
+		}
+		if e := errorOf(t, rec); !hasDetail(e, "system_role", "not_allowed") {
+			t.Errorf("%s: details = %+v, want system_role/not_allowed", body, e.Details)
+		}
+		if len(q.updateUserParams) != 0 {
+			t.Errorf("%s: 弾いたのに更新している", body)
+		}
+	}
+}
+
+// **ロール変更は権限キャッシュを捨て、role.change を記録する**（Design.md 6.4.5、
+// ApiDesign.md 6.4.1）。
+func TestPutSystemRoleInvalidatesCacheAndAudits(t *testing.T) {
 	q := userFake(t)
-	rec := callPatchUser(q, `"2"`, `{"system_role":"administrator"}`, adminPrincipal())
+	rec := callPutSystemRole(q, targetID, `"2"`, `{"system_role":"pb_administrator"}`, adminPrincipal())
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200（body=%s）", rec.Code, rec.Body.String())
 	}
+	if len(q.updateSystemRoleParams) != 1 {
+		t.Fatalf("UpdateAdminUserSystemRole の呼び出し = %d回, want 1", len(q.updateSystemRoleParams))
+	}
+	arg := q.updateSystemRoleParams[0]
+	if arg.SystemRole.String != auth.SystemRoleAdministrator || !arg.SystemRole.Valid || arg.Version != 2 {
+		t.Errorf("UpdateAdminUserSystemRole = %+v, want pb_administrator / version=2", arg)
+	}
 	if !slices.Contains(q.invalidatedCaches, targetID) {
 		t.Errorf("権限キャッシュを無効化していない: %v", q.invalidatedCaches)
 	}
-	actions := q.auditActions()
-	if !slices.Contains(actions, "user.update") || !slices.Contains(actions, "role.change") {
-		t.Errorf("監査 = %v, want user.update と role.change の両方", actions)
+	if actions := q.auditActions(); !slices.Contains(actions, "role.change") {
+		t.Errorf("監査 = %v, want role.change", actions)
 	}
 }
 
-// ロールを変えていないときは role.change を書かず、キャッシュも捨てない。
-func TestPatchUserWithoutRoleChangeSkipsCacheAndRoleAudit(t *testing.T) {
+// **null はロールを外す**（SQL の NULL を書く）。
+func TestPutSystemRoleNullRemovesRole(t *testing.T) {
 	q := userFake(t)
-	// 現在と同じ値を送る。**「送られた」だけでは変更にしない。**
-	callPatchUser(q, `"2"`, `{"system_role":"operator"}`, adminPrincipal())
+	target := detailUserRow()
+	target.SystemRole = roleText(auth.SystemRoleOperator)
+	q.detailUser = target
+
+	rec := callPutSystemRole(q, targetID, `"2"`, `{"system_role":null}`, adminPrincipal())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200（body=%s）", rec.Code, rec.Body.String())
+	}
+	if len(q.updateSystemRoleParams) != 1 || q.updateSystemRoleParams[0].SystemRole.Valid {
+		t.Errorf("NULL を書いていない: %+v", q.updateSystemRoleParams)
+	}
+}
+
+// **キーの省略は 422**（null と取り違えて、送り忘れでロールが消えないように）。
+// If-Match の欠落と1つの 422 にまとめる（2.5）。
+func TestPutSystemRoleRequiresKeyAndIfMatch(t *testing.T) {
+	q := userFake(t)
+	rec := callPutSystemRole(q, targetID, "", `{}`, adminPrincipal())
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422（body=%s）", rec.Code, rec.Body.String())
+	}
+	e := errorOf(t, rec)
+	if !hasDetail(e, "If-Match", "required") || !hasDetail(e, "system_role", "required") {
+		t.Errorf("details = %+v, want If-Match と system_role の両方", e.Details)
+	}
+}
+
+func TestPutSystemRoleRejectsUnknownRole(t *testing.T) {
+	q := userFake(t)
+	rec := callPutSystemRole(q, targetID, `"2"`, `{"system_role":"administrator"}`, adminPrincipal())
+	if e := errorOf(t, rec); rec.Code != http.StatusUnprocessableEntity || !hasDetail(e, "system_role", "invalid") {
+		t.Errorf("status = %d details = %+v, want 422 system_role/invalid（旧名は通さない）", rec.Code, e.Details)
+	}
+}
+
+// ロールを変えていないときは何も書かず、キャッシュも捨てない。
+func TestPutSystemRoleWithoutChangeSkipsWrites(t *testing.T) {
+	q := userFake(t)
+	// 現在と同じ値（ロールなし）を送る。**「送られた」だけでは変更にしない。**
+	rec := callPutSystemRole(q, targetID, `"2"`, `{"system_role":null}`, adminPrincipal())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200（body=%s）", rec.Code, rec.Body.String())
+	}
+	if len(q.updateSystemRoleParams) != 0 {
+		t.Errorf("ロールが変わっていないのに更新している")
+	}
 
 	if len(q.invalidatedCaches) != 0 {
 		t.Errorf("ロールが変わっていないのにキャッシュを捨てている: %v", q.invalidatedCaches)
@@ -351,7 +437,7 @@ func TestPatchUserMergesValidationErrors(t *testing.T) {
 	rec := callPatchUser(q, "", `{"system_role":"root"}`, adminPrincipal())
 
 	e := errorOf(t, rec)
-	if !hasDetail(e, "If-Match", "required") || !hasDetail(e, "system_role", "invalid") {
+	if !hasDetail(e, "If-Match", "required") || !hasDetail(e, "system_role", "not_allowed") {
 		t.Errorf("details = %+v, want If-Match と system_role の両方", e.Details)
 	}
 }
@@ -415,19 +501,14 @@ func TestPatchUserEmailConflict(t *testing.T) {
 
 // **自分自身のロール変更は 409。** UIだけで防ぐと、直接APIを叩いて
 // 誰もログインできないインスタンスを作れてしまう。
-func TestPatchUserRejectsSelfRoleChange(t *testing.T) {
+func TestPutSystemRoleRejectsSelf(t *testing.T) {
 	q := userFake(t)
 	self := detailUserRow()
 	self.ID = testActorID
-	self.SystemRole = auth.SystemRoleAdministrator
+	self.SystemRole = roleText(auth.SystemRoleAdministrator)
 	q.detailUser = self
 
-	h, _ := newUserHandler(q)
-	req := adminUserReq(http.MethodPatch, "/api/v1/admin/users/"+testActorID,
-		`{"system_role":"operator"}`, adminPrincipal(), "id", testActorID)
-	req.Header.Set("If-Match", `"2"`)
-	rec := httptest.NewRecorder()
-	h.patchUser(rec, req)
+	rec := callPutSystemRole(q, testActorID, `"2"`, `{"system_role":"pb_operator"}`, adminPrincipal())
 
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409（body=%s）", rec.Code, rec.Body.String())
@@ -435,7 +516,7 @@ func TestPatchUserRejectsSelfRoleChange(t *testing.T) {
 	if e := errorOf(t, rec); e.Code != "self_modification_forbidden" {
 		t.Errorf("code = %q, want self_modification_forbidden", e.Code)
 	}
-	if len(q.updateUserParams) != 0 {
+	if len(q.updateSystemRoleParams) != 0 {
 		t.Errorf("ガードを通り抜けて更新している")
 	}
 }
@@ -481,14 +562,14 @@ func TestPatchUserAllowsSelfDisplayNameChange(t *testing.T) {
 	}
 }
 
-func TestPatchUserRejectsLastAdministratorDemotion(t *testing.T) {
+func TestPutSystemRoleRejectsLastAdministratorDemotion(t *testing.T) {
 	q := userFake(t)
 	target := detailUserRow()
-	target.SystemRole = auth.SystemRoleAdministrator
+	target.SystemRole = roleText(auth.SystemRoleAdministrator)
 	q.detailUser = target
 	q.activeAdmins = 1
 
-	rec := callPatchUser(q, `"2"`, `{"system_role":"operator"}`, adminPrincipal())
+	rec := callPutSystemRole(q, targetID, `"2"`, `{"system_role":null}`, adminPrincipal())
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409（body=%s）", rec.Code, rec.Body.String())
 	}
@@ -500,7 +581,7 @@ func TestPatchUserRejectsLastAdministratorDemotion(t *testing.T) {
 func TestPatchUserRejectsLastAdministratorDeactivation(t *testing.T) {
 	q := userFake(t)
 	target := detailUserRow()
-	target.SystemRole = auth.SystemRoleAdministrator
+	target.SystemRole = roleText(auth.SystemRoleAdministrator)
 	q.detailUser = target
 	q.activeAdmins = 1
 
@@ -514,15 +595,15 @@ func TestPatchUserRejectsLastAdministratorDeactivation(t *testing.T) {
 }
 
 // **無効なアドミニストレータは数に入らない**ので、降格しても止めない。
-func TestPatchUserAllowsDemotingInactiveAdministrator(t *testing.T) {
+func TestPutSystemRoleAllowsDemotingInactiveAdministrator(t *testing.T) {
 	q := userFake(t)
 	target := detailUserRow()
-	target.SystemRole = auth.SystemRoleAdministrator
+	target.SystemRole = roleText(auth.SystemRoleAdministrator)
 	target.IsActive = false
 	q.detailUser = target
 	q.activeAdmins = 1
 
-	rec := callPatchUser(q, `"2"`, `{"system_role":"operator"}`, adminPrincipal())
+	rec := callPutSystemRole(q, targetID, `"2"`, `{"system_role":"pb_operator"}`, adminPrincipal())
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200（body=%s）", rec.Code, rec.Body.String())
 	}
@@ -600,7 +681,7 @@ func TestDeleteUserRejectsSelf(t *testing.T) {
 func TestDeleteUserRejectsLastAdministrator(t *testing.T) {
 	q := userFake(t)
 	target := detailUserRow()
-	target.SystemRole = auth.SystemRoleAdministrator
+	target.SystemRole = roleText(auth.SystemRoleAdministrator)
 	q.detailUser = target
 	q.activeAdmins = 1
 
@@ -831,17 +912,25 @@ func callPutMembership(q *fakeQuerier, key, body string) *httptest.ResponseRecor
 
 func TestPutMembershipReturnsMembershipAndInvalidatesCache(t *testing.T) {
 	q := userFake(t)
-	rec := callPutMembership(q, "my-app", `{"role":"project_admin"}`)
+	rec := callPutMembership(q, "my-app", `{"roles":["project_owner","project_evaluator"]}`)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200（body=%s）", rec.Code, rec.Body.String())
 	}
 	view := viewOf(t, rec)
-	if view["role"] != "project_admin" || view["project_key"] != "my-app" {
-		t.Errorf("応答 = %v, want role=project_admin key=my-app", view)
+	if roles, _ := view["roles"].([]any); len(roles) != 2 || view["project_key"] != "my-app" {
+		t.Errorf("応答 = %v, want roles 2件 key=my-app", view)
 	}
-	if len(q.upsertedMembers) != 1 || q.upsertedMembers[0].RoleKey != "project_admin" {
-		t.Errorf("UpsertProjectMember = %+v", q.upsertedMembers)
+	// **丸ごと置き換える**：外したロール（member）を消し、足りないロールを足す。
+	if len(q.memberRoleRemoves) != 1 || len(q.memberRoleAdds) != 1 {
+		t.Fatalf("Remove = %+v / Add = %+v", q.memberRoleRemoves, q.memberRoleAdds)
+	}
+	if !slices.Equal(q.memberRoles, []string{"project_owner", "project_evaluator"}) {
+		t.Errorf("置き換え後 = %v, want [project_owner project_evaluator]", q.memberRoles)
+	}
+	// **評価者の付与も監査に残る**（detail に roles の前後）。
+	if d := string(q.audits[0].Detail); !strings.Contains(d, "project_evaluator") || !strings.Contains(d, `"before"`) {
+		t.Errorf("detail = %s, want roles の前後（評価者を含む）", d)
 	}
 
 	// **メンバーシップは実効権限の第2層**（Design.md 6.4.1）。変えたら捨てる。
@@ -859,15 +948,15 @@ func TestPutMembershipReturnsMembershipAndInvalidatesCache(t *testing.T) {
 // **ロールの妥当性はDBに問い合わせる**（Go 側に書き写さない）。
 func TestPutMembershipRejectsUnknownRole(t *testing.T) {
 	q := userFake(t)
-	rec := callPutMembership(q, "my-app", `{"role":"owner"}`)
+	rec := callPutMembership(q, "my-app", `{"roles":["project_admin"]}`)
 
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422（body=%s）", rec.Code, rec.Body.String())
 	}
-	if e := errorOf(t, rec); !hasDetail(e, "role", "invalid") {
-		t.Errorf("details に role/invalid が無い: %+v", e.Details)
+	if e := errorOf(t, rec); !hasDetail(e, "roles", "invalid") {
+		t.Errorf("details に roles/invalid が無い: %+v", e.Details)
 	}
-	if len(q.upsertedMembers) != 0 {
+	if len(q.memberRoleAdds) != 0 {
 		t.Errorf("不正なロールで書き込んでいる")
 	}
 }
@@ -879,14 +968,14 @@ func TestPutMembershipRequiresRole(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422（body=%s）", rec.Code, rec.Body.String())
 	}
-	if e := errorOf(t, rec); !hasDetail(e, "role", "required") {
-		t.Errorf("details に role/required が無い: %+v", e.Details)
+	if e := errorOf(t, rec); !hasDetail(e, "roles", "required") {
+		t.Errorf("details に roles/required が無い: %+v", e.Details)
 	}
 }
 
 func TestPutMembershipUnknownProjectIs404(t *testing.T) {
 	q := userFake(t)
-	rec := callPutMembership(q, "no-such", `{"role":"project_member"}`)
+	rec := callPutMembership(q, "no-such", `{"roles":["project_member"]}`)
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404（body=%s）", rec.Code, rec.Body.String())
@@ -907,8 +996,8 @@ func TestDeleteMembershipRemovesAndAudits(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204（body=%s）", rec.Code, rec.Body.String())
 	}
-	if len(q.deletedMembers) != 1 {
-		t.Fatalf("DeleteProjectMember の呼び出し = %d回, want 1", len(q.deletedMembers))
+	if len(q.memberRoleRemoves) != 1 || len(q.memberRoles) != 0 {
+		t.Fatalf("ロールを全部外していない: removes=%+v 残り=%v", q.memberRoleRemoves, q.memberRoles)
 	}
 	if !slices.Contains(q.auditActions(), "role.change") {
 		t.Errorf("監査 = %v, want role.change", q.auditActions())
@@ -919,7 +1008,7 @@ func TestDeleteMembershipRemovesAndAudits(t *testing.T) {
 // （記録すると本当の剥奪が埋もれる）。
 func TestDeleteMembershipIsIdempotentAndSkipsAudit(t *testing.T) {
 	q := userFake(t)
-	q.deleteMemberRows = 0
+	q.memberRoles = nil
 
 	h, _ := newUserHandler(q)
 	rec := httptest.NewRecorder()

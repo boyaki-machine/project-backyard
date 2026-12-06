@@ -152,21 +152,12 @@ func readTools() []tool {
 		{
 			Name: "pb_list_tasks",
 			Description: "チケットの一覧を軽量な形で返す。ボードの状況把握と、自分の担当を知るために使う。" +
-				"1件の詳細（本文・完了条件・関連リンク）が要るときは pb_get_task を呼ぶこと。",
+				"1件の詳細（本文・完了条件・関連リンク）が要るときは pb_get_task を呼ぶこと。" +
+				"「オンステージのチケットに着手して」と頼まれたら、未完了の全件を取らずに staged:true を使う。" +
+				"日時の絞り込みは時差を含む ISO8601 で渡す。",
 			InputSchema: schema{
-				Type: "object",
-				Properties: map[string]property{
-					"status":          {Type: "string", Description: "ワークフローのステータスキー。カンマ区切りで複数指定すると OR"},
-					"status_category": {Type: "string", Description: "todo / in_progress / review / done のいずれか。ワークフローに依存しない4値で、カンマ区切りで複数指定すると OR"},
-					"assignee": {Type: "string", Description: "担当者。指定は承認済みmainの木内のみ。me で自分（エージェントのトークンでは所有者）、" +
-						"none で未割当、アクターの ULID も渡せる。カンマ区切りで複数指定すると OR"},
-					"open":   {Type: "boolean", Description: "true で未完了のものだけ、false で完了したものだけ"},
-					"parent": {Type: "string", Description: "チケット番号（seq）。そのチケットと全子孫に絞る。カンマ区切りで複数指定すると OR"},
-					"staged": {Type: "boolean", Description: "true でオンステージのチケット（段に出ている行とその配下。エピックを除く）だけに絞る。" +
-						"「オンステージのチケットに着手して」と頼まれたら、未完了の全件を取らずにこれを使う。false は指定なしと同じ"},
-					"q":        {Type: "string", Description: "タイトル・本文・コメントのキーワード検索。空白で区切った語をすべて含む（部分一致・大文字小文字を区別しない）。200文字まで。省略・空文字は通常の一覧"},
-					"per_page": {Type: "integer", Description: "返す件数。既定 200、上限 200", Minimum: intPtr(1), Maximum: intPtr(perPageMax)},
-				},
+				Type:       "object",
+				Properties: listTasksProps(),
 			},
 			call: callListTasks,
 		},
@@ -357,47 +348,40 @@ func callListComments(h *Handler, r *http.Request, key string, args json.RawMess
 	return passThrough(r, res, err)
 }
 
-// listArgs は pb_list_tasks の引数（Design.md 8.5）。
+// listTasksProps は pb_list_tasks の引数（Design.md 8.5.2）。
 //
-// **9.2.1 のパラメータをすべては開けていない。** ボードの状況把握と自分の担当を
-// 知るのに要るものだけを出している。増やすなら 8.5 の表を先に直すこと。
-type listArgs struct {
-	Query          string     `json:"q"`
-	Status         string     `json:"status"`
-	StatusCategory string     `json:"status_category"`
-	Assignee       string     `json:"assignee"`
-	Open           *bool      `json:"open"`
-	Parent         flexString `json:"parent"`
-	// Staged は true のときだけ staged=true を送る。**REST は true しか受けない**
-	// （overdue と同じ）ので、false は指定なしとして扱う。
-	Staged  *bool   `json:"staged"`
-	PerPage flexInt `json:"per_page"`
+// **9.2.1 の絞り込みを view 以外すべて開ける**（ticket_filters.go。pb-375）。それに
+// ページ送りを足す。
+func listTasksProps() map[string]property {
+	props := ticketFilterProps()
+	props["page"] = property{Type: "integer", Description: "ページ番号。既定1", Minimum: intPtr(1)}
+	props["per_page"] = property{Type: "integer", Description: "返す件数。既定 200、上限 200", Minimum: intPtr(1), Maximum: intPtr(perPageMax)}
+	return props
 }
 
 func callListTasks(h *Handler, r *http.Request, key string, args json.RawMessage) (toolResult, *rpcError) {
-	var in listArgs
+	var in map[string]json.RawMessage
 	if rpcErr := decodeArgs(args, &in); rpcErr != nil {
 		return toolResult{}, rpcErr
 	}
-
-	q := url.Values{}
-	setIfNotEmpty(q, "q", in.Query)
-	setIfNotEmpty(q, "status", in.Status)
-	setIfNotEmpty(q, "status_category", in.StatusCategory)
-	setIfNotEmpty(q, "assignee", resolveAssignee(in.Assignee, auth.PrincipalFromContext(r.Context())))
-	setIfNotEmpty(q, "parent", in.Parent.value)
-	if in.Open != nil {
-		q.Set("open", strconv.FormatBool(*in.Open))
+	q, rpcErr := ticketFilterQuery(r, in)
+	if rpcErr != nil {
+		return toolResult{}, rpcErr
 	}
-	if in.Staged != nil && *in.Staged {
-		q.Set("staged", "true")
-	}
-	if in.PerPage.set {
-		if in.PerPage.value < 1 || in.PerPage.value > perPageMax {
-			return toolResult{}, newError(codeInvalidParams,
-				fmt.Sprintf("per_page は 1 以上 %d 以下である", perPageMax))
+	for _, k := range []string{"page", "per_page"} {
+		raw, ok := in[k]
+		if !ok || string(raw) == "null" {
+			continue
 		}
-		q.Set("per_page", strconv.FormatInt(in.PerPage.value, 10))
+		var v flexInt
+		if err := v.UnmarshalJSON(raw); err != nil || !v.set {
+			return toolResult{}, newError(codeInvalidParams, k+" は整数である")
+		}
+		if v.value < 1 || (k == "per_page" && v.value > perPageMax) {
+			return toolResult{}, newError(codeInvalidParams,
+				fmt.Sprintf("page は 1 以上、per_page は 1 以上 %d 以下である", perPageMax))
+		}
+		q.Set(k, strconv.FormatInt(v.value, 10))
 	}
 
 	res, err := h.getREST(r, projectPath(key)+"/tickets", q)
@@ -832,6 +816,10 @@ func writeTools() []tool {
 					"due_date":       {Type: "string", Description: "期限（終日）。YYYY-MM-DD。**締切日そのもの**を渡す（翌日にしない）。start_date があるとき start_date 以降"},
 					"start_at":       {Type: "string", Description: "開始（時刻付き）。時差を含む ISO8601（例: 2026-09-30T09:00:00+09:00）。start_date / due_date と混ぜない"},
 					"due_at":         {Type: "string", Description: "期限（時刻付き）。時差を含む ISO8601。この瞬間を含まない（その時刻に終わる）"},
+					"no_overlap": {Type: "boolean", Description: "true で時間重複チェックの列に入れる（同じ担当の他の予定と重ならないよう、" +
+						"連鎖のずらしが後ろへ送る）。既定 false。後から変えるには pb_update_ticket（ticket.plan.edit が必要）"},
+					"start_pinned": {Type: "boolean", Description: "true で開始をアンカーにする（連鎖のずらしで動かさない）。既定 false。後から変えるのは no_overlap と同じ"},
+					"due_pinned":   {Type: "boolean", Description: "true で期限をアンカーにする（連鎖のずらしで動かさない）。既定 false。後から変えるのは no_overlap と同じ"},
 				},
 				Required: []string{"type", "title"},
 			},
@@ -844,6 +832,7 @@ func writeTools() []tool {
 				"直せないまま人に渡すと、誤った記述がチケットに残り続ける。" +
 				"**開けていない項目がある**——種別（type）の切り替え、実行モード・readiness・" +
 				"スコープ境界・実行者・実績時間・スプリントは、いずれも人が決めるものである。" +
+				"時間重複チェックとアンカー（no_overlap / start_pinned / due_pinned）は ticket.plan.edit を持つエージェントだけが変えられる。" +
 				"実績ポイントと算出式の版は、PM が追加権限を付けたエージェントだけが更新できる。" +
 				"応答は要点（seq / status / version / updated_at）だけで、本文は含まない。本文が要るなら pb_get_task で読む。",
 			InputSchema: schema{
@@ -867,6 +856,10 @@ func writeTools() []tool {
 					"due_date":             {Type: "string", Description: "期限（終日）。YYYY-MM-DD。**締切日そのもの**。空文字で外す"},
 					"start_at":             {Type: "string", Description: "開始（時刻付き）。時差を含む ISO8601。start_date / due_date と混ぜない。空文字で外す"},
 					"due_at":               {Type: "string", Description: "期限（時刻付き）。時差を含む ISO8601。空文字で外す"},
+					// 時間重複チェックとアンカー（ApiDesign.md 9.5.2。pb-384）。ticket.plan.edit で開ける。
+					"no_overlap":   {Type: "boolean", Description: "true で時間重複チェックの列に入れる。ticket.plan.edit が必要"},
+					"start_pinned": {Type: "boolean", Description: "true で開始をアンカーにする（連鎖のずらしで動かさない）。ticket.plan.edit が必要"},
+					"due_pinned":   {Type: "boolean", Description: "true で期限をアンカーにする（連鎖のずらしで動かさない）。ticket.plan.edit が必要"},
 				},
 				Required: []string{"seq"},
 			},
@@ -912,17 +905,37 @@ func writeTools() []tool {
 						"decision=決めたこと、caveat=次の人が踏む落とし穴、artifact=成果物の所在、" +
 						"reference=参照先、progress=途中経過",
 						Enum: []string{"discussion", "decision", "artifact", "caveat", "reference", "progress"}},
+					"in_reply_to": {Type: "string", Description: "返信先のコメントの id（pb_list_comments の items[].id）。" +
+						"同じチケットの、削除されていないコメントであること。省略するとスレッドの先頭になる。後から付け替えられない"},
 				},
 				Required: []string{"seq", "body_md"},
 			},
 			call: callPostNote,
 		},
 		{
+			Name: "pb_update_note",
+			Description: "自分が書いたコメントの本文か種類を直す。誤記や、種類（kind）の付け間違いを直すために使う。" +
+				"**直せるのは自分が書いたものだけ**（所有者や他の参加者のコメントは 403）。返信先は変えられない。" +
+				"直した前後は変更履歴に残る。comment.edit_own が必要。応答は要点（id / kind / updated_at）だけ。",
+			InputSchema: schema{
+				Type: "object",
+				Properties: map[string]property{
+					"seq":     {Type: "integer", Description: "チケット番号（seq）", Minimum: intPtr(1)},
+					"id":      {Type: "string", Description: "直すコメントの id（pb_post_note の応答か pb_list_comments の items[].id）"},
+					"body_md": {Type: "string", Description: "直した本文（Markdown）。**全置換である**。省略すると今のまま"},
+					"kind": {Type: "string", Description: "直した種類。省略すると今のまま",
+						Enum: []string{"discussion", "decision", "artifact", "caveat", "reference", "progress"}},
+				},
+				Required: []string{"seq", "id"},
+			},
+			call: callUpdateNote,
+		},
+		{
 			Name: "pb_add_reference",
 			Description: "チケットに、作業の跡（リポジトリ・ブランチ・コミット）を1件積む。" +
 				"「このブランチで始めた」「このコミットを積んだ」を、次に同じ場所を触る人が" +
-				"辿れる形で残すために使う。**追記専用である**——積んだ行を直す・消す口は無く、" +
-				"誤って積んだものは人が画面から始末する。仕様書などの URL を指すときは kind に doc を渡す。",
+				"辿れる形で残すために使う。積んだ行のコミットIDなどは pb_update_reference で直せる。" +
+				"消す口は無く、誤って積んだものは人が画面から始末する。仕様書などの URL を指すときは kind に doc を渡す。",
 			InputSchema: schema{
 				Type: "object",
 				Properties: map[string]property{
@@ -942,6 +955,26 @@ func writeTools() []tool {
 				Required: []string{"seq"},
 			},
 			call: callAddReference,
+		},
+		{
+			Name: "pb_update_reference",
+			Description: "チケットに積んだ作業の跡（kind=code）のリポジトリ・ブランチ・コミットIDを直す。" +
+				"rebase や amend でコミットIDが変わったとき、積み間違えたときに使う。" +
+				"id は pb_get_task の references[].id を渡す。**渡した欄だけを変え**、空文字を渡すとその欄を空にする" +
+				"（repository は空にできない）。**変更前と変更後はチケットの変更履歴に残る。** " +
+				"削除の口は無い——誤って積んだ行は人が画面から始末する。",
+			InputSchema: schema{
+				Type: "object",
+				Properties: map[string]property{
+					"seq":        {Type: "integer", Description: "チケット番号（seq）", Minimum: intPtr(1)},
+					"id":         {Type: "string", Description: "直す参照の ID（pb_get_task の references[].id）"},
+					"repository": {Type: "string", Description: "リポジトリを識別する文字列。200文字まで"},
+					"branch":     {Type: "string", Description: "ブランチ名。255文字まで"},
+					"commit_sha": {Type: "string", Description: "コミットID。64文字まで。git rev-parse --short の短縮形でよい"},
+				},
+				Required: []string{"seq", "id"},
+			},
+			call: callUpdateReference,
 		},
 		{
 			Name: "pb_submit_plan",
@@ -1078,6 +1111,8 @@ func writeTools() []tool {
 					"parent_path": {Type: "string", Description: "親文書のパス。省略すると最上位"},
 					"body_md":     {Type: "string", Description: "初期本文（Markdown）。省略時は空文字"},
 					"sort_order":  {Type: "integer", Description: "同じ親の中の並び順。省略時は末尾"},
+					"pack_mode": {Type: "string", Description: "コンテキストパック（pb_get_context）への載せ方。full=全文 / outline=目次だけ / none=載せない。省略時は outline",
+						Enum: []string{"full", "outline", "none"}},
 				},
 				Required: []string{"slug", "title"},
 			},
@@ -1085,20 +1120,28 @@ func writeTools() []tool {
 		},
 		{
 			Name: "pb_put_doc",
-			Description: "プロジェクト文書（憲章）の本文を書き換える。**全置換である**——" +
+			Description: "プロジェクト文書（憲章）を書き換える。**本文（body_md）は全置換である**——" +
 				"pb_get_doc で全文を読み、直した全文を渡すこと。章だけを差し替える口は無い。" +
+				"表題・slug・親・並び・パックへの載せ方も変えられる。**送った項目だけを変え**、本文を省けば本文はそのまま。" +
+				"slug や parent_path を変えるとパスが変わる（応答の path が新しいパス）。" +
 				"**憲章は全参加者を縛るので、権限を持つ人が明示的に指示したときにだけ呼ぶこと。**" +
 				"自分の判断で書き換えてはならない。" +
 				"応答は要点（path / version / updated_at）だけで、本文は含まない。本文が要るなら pb_get_doc で読む。",
 			InputSchema: schema{
 				Type: "object",
 				Properties: map[string]property{
-					"path":    {Type: "string", Description: "文書のパス。pb_list_docs が返す path をそのまま渡す（例: rules、rules/naming）"},
-					"body_md": {Type: "string", Description: "**文書全体**の Markdown。渡した内容で本文がまるごと置き換わる"},
+					"path":        {Type: "string", Description: "文書のパス。pb_list_docs が返す path をそのまま渡す（例: rules、rules/naming）"},
+					"body_md":     {Type: "string", Description: "**文書全体**の Markdown。渡した内容で本文がまるごと置き換わる。省略すると今のまま（空文字は不可）"},
+					"title":       {Type: "string", Description: "表示名。1〜200文字"},
+					"slug":        {Type: "string", Description: "文書名。^[a-z0-9][a-z0-9-]{0,63}$。変えるとパスが変わる"},
+					"parent_path": {Type: "string", Description: "移す先の親文書のパス。空文字で最上位へ移す"},
+					"sort_order":  {Type: "integer", Description: "同じ親の中の並び順"},
+					"pack_mode": {Type: "string", Description: "コンテキストパック（pb_get_context）への載せ方。full=全文 / outline=目次だけ / none=載せない",
+						Enum: []string{"full", "outline", "none"}},
 					"change_reason": {Type: "string", Description: "何をなぜ変えたかを200文字以内で。履歴に残り、" +
 						"あとから版を選ぶときの手がかりになる"},
 				},
-				Required: []string{"path", "body_md"},
+				Required: []string{"path"},
 			},
 			call: callPutDoc,
 		},
@@ -1131,6 +1174,11 @@ type createTicketArgs struct {
 	DueDate       string   `json:"due_date"`
 	StartAt       string   `json:"start_at"`
 	DueAt         string   `json:"due_at"`
+	// 時間重複チェックとアンカー（ApiDesign.md 9.3。pb-375）。作った後に変えるのは
+	// ticket.plan.edit を持つときだけ（pb_update_ticket。9.5.2。pb-384）。
+	NoOverlap   *bool `json:"no_overlap"`
+	StartPinned *bool `json:"start_pinned"`
+	DuePinned   *bool `json:"due_pinned"`
 }
 
 func callCreateTicket(h *Handler, r *http.Request, key string, args json.RawMessage) (toolResult, *rpcError) {
@@ -1187,6 +1235,12 @@ func callCreateTicket(h *Handler, r *http.Request, key string, args json.RawMess
 		return toolResult{}, rpcErr
 	}
 
+	for k, v := range map[string]*bool{"no_overlap": in.NoOverlap, "start_pinned": in.StartPinned, "due_pinned": in.DuePinned} {
+		if v != nil {
+			body[k] = *v
+		}
+	}
+
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return toolResult{}, newError(codeInternalError, "本文の組み立てに失敗した: "+err.Error())
@@ -1224,6 +1278,9 @@ type updateTicketArgs struct {
 	DueDate            *string   `json:"due_date"`
 	StartAt            *string   `json:"start_at"`
 	DueAt              *string   `json:"due_at"`
+	NoOverlap          *bool     `json:"no_overlap"`
+	StartPinned        *bool     `json:"start_pinned"`
+	DuePinned          *bool     `json:"due_pinned"`
 }
 
 // callUpdateTicket は 9.5.2 の PATCH を叩く。
@@ -1278,6 +1335,11 @@ func callUpdateTicket(h *Handler, r *http.Request, key string, args json.RawMess
 		StartDate: in.StartDate, DueDate: in.DueDate, StartAt: in.StartAt, DueAt: in.DueAt,
 	}, body); rpcErr != nil {
 		return toolResult{}, rpcErr
+	}
+	for k, v := range map[string]*bool{"no_overlap": in.NoOverlap, "start_pinned": in.StartPinned, "due_pinned": in.DuePinned} {
+		if v != nil {
+			body[k] = *v
+		}
 	}
 	// **空の更新は断る。** 9.5.2 は受けても何もしないが、version だけが +1 する
 	// ので、呼んだ側は「直した」と誤解する。
@@ -1438,9 +1500,10 @@ func callPutDoD(h *Handler, r *http.Request, key string, args json.RawMessage) (
 // **in_reply_to は開けていない。** 同じチケットのコメントの ULID を指す欄だが
 // （9.8）、エージェントがその ULID を得る経路が無い。
 type postNoteArgs struct {
-	Seq    flexInt `json:"seq"`
-	BodyMD string  `json:"body_md"`
-	Kind   string  `json:"kind"`
+	Seq       flexInt `json:"seq"`
+	BodyMD    string  `json:"body_md"`
+	Kind      string  `json:"kind"`
+	InReplyTo string  `json:"in_reply_to"`
 }
 
 func callPostNote(h *Handler, r *http.Request, key string, args json.RawMessage) (toolResult, *rpcError) {
@@ -1460,12 +1523,65 @@ func callPostNote(h *Handler, r *http.Request, key string, args json.RawMessage)
 	if in.Kind != "" {
 		body["kind"] = in.Kind
 	}
+	// 返信先（pb-375）。参照先が同じチケットの生きたコメントかは REST が見る（ApiDesign.md 9.8）。
+	if id := strings.TrimSpace(in.InReplyTo); id != "" {
+		body["in_reply_to"] = id
+	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return toolResult{}, newError(codeInternalError, "本文の組み立てに失敗した: "+err.Error())
 	}
 	res, err := h.callREST(r, http.MethodPost, ticketPath(key, seq)+"/comments", nil, raw, nil)
 	return passThroughFields(r, res, err, postNoteResultFields...)
+}
+
+// updateNoteResultFields は pb_update_note の応答に残す要点。
+var updateNoteResultFields = []string{"id", "kind", "updated_at"}
+
+// callUpdateNote は自分のコメントを直す（ApiDesign.md 9.8 の PATCH。pb-375）。
+//
+// **「自分が書いたものか」は REST が判定する**（comments.go。Design.md 6.4.4 の
+// 「行を読まないと決まらない判定」）。MCP 層は送られた項目だけを載せる。
+func callUpdateNote(h *Handler, r *http.Request, key string, args json.RawMessage) (toolResult, *rpcError) {
+	var in struct {
+		Seq    flexInt `json:"seq"`
+		ID     string  `json:"id"`
+		BodyMD *string `json:"body_md"`
+		Kind   string  `json:"kind"`
+	}
+	if rpcErr := decodeArgs(args, &in); rpcErr != nil {
+		return toolResult{}, rpcErr
+	}
+	seq, rpcErr := requireSeq(in.Seq)
+	if rpcErr != nil {
+		return toolResult{}, rpcErr
+	}
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
+		return toolResult{}, newError(codeInvalidParams, "id は必須である")
+	}
+	body := map[string]any{}
+	if in.BodyMD != nil {
+		// **空の本文は弾く。** 全置換なので、空で送るとコメントを消したのと同じになる。
+		if strings.TrimSpace(*in.BodyMD) == "" {
+			return toolResult{}, newError(codeInvalidParams, "body_md を空にはできない。消すのではなく直す口である")
+		}
+		body["body_md"] = *in.BodyMD
+	}
+	if in.Kind != "" {
+		body["kind"] = in.Kind
+	}
+	// 空の PATCH は何も変えないので、呼んだ側が「直した」と誤解する（pb_update_ticket と同じ）。
+	if len(body) == 0 {
+		return toolResult{}, newError(codeInvalidParams, "body_md か kind を1つ以上渡すこと")
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return toolResult{}, newError(codeInternalError, "本文の組み立てに失敗した: "+err.Error())
+	}
+	res, err := h.callREST(r, http.MethodPatch,
+		ticketPath(key, seq)+"/comments/"+url.PathEscape(id), nil, raw, nil)
+	return passThroughFields(r, res, err, updateNoteResultFields...)
 }
 
 // addReferenceArgs は pb_add_reference の引数（Design.md 8.5.1）。
@@ -1530,6 +1646,65 @@ func callAddReference(h *Handler, r *http.Request, key string, args json.RawMess
 		return toolResult{}, newError(codeInternalError, "本文の組み立てに失敗した: "+err.Error())
 	}
 	res, err := h.callREST(r, http.MethodPost, ticketPath(key, seq)+"/references", nil, raw, nil)
+	return passThrough(r, res, err)
+}
+
+// updateReferenceArgs は pb_update_reference の引数（Design.md 8.5.1。pb-361）。
+//
+// **欄はポインタで受ける。** 「渡さなかった」と「空文字を渡した（空にする）」を
+// 分けるためで、9.10.2 の PATCH が空文字を null と同じに扱う。
+type updateReferenceArgs struct {
+	Seq        flexInt `json:"seq"`
+	ID         string  `json:"id"`
+	Repository *string `json:"repository"`
+	Branch     *string `json:"branch"`
+	CommitSHA  *string `json:"commit_sha"`
+}
+
+// callUpdateReference は ticket_reference の1行を直す（ApiDesign.md 9.10.2 の PATCH）。
+//
+// **開けるのは repository / branch / commit_sha だけである**（Design.md 8.5.1）。
+// 9.10.2 が変更履歴（activity）に残す要約は「repository : branch : commit_sha」で、
+// url / label / note だけを変えた更新は履歴に残らない。**エージェントの修正が
+// 必ず後から辿れる**ように、要約に載る3欄に絞る。
+//
+// **削除の口は作らない。** 誤って積まれた行を人が始末する形（GuiDesign.md 5.5）を保つ。
+// 必要権限は pb_add_reference と同じ ticket.reference.edit で、kind=doc の行に
+// 送ったときの扱いも含めて、判定は REST に任せる（8.1）。
+func callUpdateReference(h *Handler, r *http.Request, key string, args json.RawMessage) (toolResult, *rpcError) {
+	var in updateReferenceArgs
+	if rpcErr := decodeArgs(args, &in); rpcErr != nil {
+		return toolResult{}, rpcErr
+	}
+	seq, rpcErr := requireSeq(in.Seq)
+	if rpcErr != nil {
+		return toolResult{}, rpcErr
+	}
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
+		return toolResult{}, newError(codeInvalidParams, "id は必須である（pb_get_task の references[].id）")
+	}
+
+	body := map[string]any{}
+	for k, v := range map[string]*string{
+		"repository": in.Repository,
+		"branch":     in.Branch,
+		"commit_sha": in.CommitSHA,
+	} {
+		if v != nil {
+			body[k] = *v
+		}
+	}
+	if len(body) == 0 {
+		return toolResult{}, newError(codeInvalidParams,
+			"repository / branch / commit_sha のどれかを渡すこと")
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return toolResult{}, newError(codeInternalError, "本文の組み立てに失敗した: "+err.Error())
+	}
+	res, err := h.callREST(r, http.MethodPatch,
+		ticketPath(key, seq)+"/references/"+url.PathEscape(id), nil, raw, nil)
 	return passThrough(r, res, err)
 }
 
@@ -1752,6 +1927,7 @@ type createDocArgs struct {
 	ParentPath *string `json:"parent_path"`
 	BodyMD     *string `json:"body_md"`
 	SortOrder  *int    `json:"sort_order"`
+	PackMode   string  `json:"pack_mode"`
 }
 
 func callCreateDoc(h *Handler, r *http.Request, key string, args json.RawMessage) (toolResult, *rpcError) {
@@ -1772,6 +1948,9 @@ func callCreateDoc(h *Handler, r *http.Request, key string, args json.RawMessage
 	if in.SortOrder != nil {
 		body["sort_order"] = *in.SortOrder
 	}
+	if in.PackMode != "" {
+		body["pack_mode"] = in.PackMode
+	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return toolResult{}, newError(codeInternalError, "本文の組み立てに失敗した: "+err.Error())
@@ -1782,9 +1961,15 @@ func callCreateDoc(h *Handler, r *http.Request, key string, args json.RawMessage
 
 // putDocArgs は pb_put_doc の引数（Design.md 8.5.1）。
 type putDocArgs struct {
-	Path         string `json:"path"`
-	BodyMD       string `json:"body_md"`
-	ChangeReason string `json:"change_reason"`
+	Path         string  `json:"path"`
+	BodyMD       *string `json:"body_md"`
+	ChangeReason string  `json:"change_reason"`
+	// 本文以外の5つ（ApiDesign.md 10.4 の PATCH が受ける項目。pb-375）。送ったものだけを変える。
+	Title      *string `json:"title"`
+	Slug       *string `json:"slug"`
+	ParentPath *string `json:"parent_path"`
+	SortOrder  *int    `json:"sort_order"`
+	PackMode   *string `json:"pack_mode"`
 }
 
 // callPutDoc は文書の本文を全置換する。
@@ -1803,12 +1988,33 @@ func callPutDoc(h *Handler, r *http.Request, key string, args json.RawMessage) (
 	if path == "" {
 		return toolResult{}, newError(codeInvalidParams, "path は必須である")
 	}
-	// **空文字は弾く。** 10.4 の PATCH は body_md を任意とするので、空のまま
-	// 送ると「本文を空にする更新」として通ってしまう。全置換のツールで
-	// 引数を省いた呼び出しが憲章を消すのは、事故として重い。
-	if in.BodyMD == "" {
+	// **本文の空文字は弾く。** 10.4 の PATCH は body_md を任意とするので、空のまま
+	// 送ると「本文を空にする更新」として通ってしまう。全置換の欄で
+	// 空を送った呼び出しが憲章を消すのは、事故として重い。**省略（nil）は今のまま**で、
+	// 表題や pack_mode だけを変える呼び出しを通す（pb-375）。
+	if in.BodyMD != nil && strings.TrimSpace(*in.BodyMD) == "" {
 		return toolResult{}, newError(codeInvalidParams,
-			"body_md は必須である（本文を全置換するツールなので、空では呼べない）")
+			"body_md を空にはできない（本文を全置換する欄なので、空で送ると憲章が消える）。本文を変えないなら省くこと")
+	}
+	body := map[string]any{}
+	if in.BodyMD != nil {
+		body["body_md"] = *in.BodyMD
+	}
+	for k, v := range map[string]*string{"title": in.Title, "slug": in.Slug, "parent_path": in.ParentPath, "pack_mode": in.PackMode} {
+		if v != nil {
+			body[k] = *v
+		}
+	}
+	if in.SortOrder != nil {
+		body["sort_order"] = *in.SortOrder
+	}
+	// 何も変えない PATCH は、呼んだ側が「直した」と誤解する（pb_update_ticket と同じ）。
+	if len(body) == 0 {
+		return toolResult{}, newError(codeInvalidParams,
+			"変える項目を1つ以上渡すこと（body_md / title / slug / parent_path / sort_order / pack_mode）")
+	}
+	if in.ChangeReason != "" {
+		body["change_reason"] = in.ChangeReason
 	}
 
 	docPath := projectPath(key) + "/docs/" + escapePath(path)
@@ -1823,10 +2029,6 @@ func callPutDoc(h *Handler, r *http.Request, key string, args json.RawMessage) (
 	}
 
 	// ② 書き戻す。
-	body := map[string]any{"body_md": in.BodyMD}
-	if in.ChangeReason != "" {
-		body["change_reason"] = in.ChangeReason
-	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return toolResult{}, newError(codeInternalError, "本文の組み立てに失敗した: "+err.Error())

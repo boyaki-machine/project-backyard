@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -63,12 +64,136 @@ func TestPlanningDenialPreservesReason(t *testing.T) {
 		t.Fatal("denial hidden")
 	}
 }
-func TestPlanningMoveRejectsStageArguments(t *testing.T) {
+
+// 段と親（ルートにする）を move で渡す（ApiDesign.md 9.4.1 / 9.4.2。pb-384）。
+// unparent は REST の parent_seq: null に写す。false は何も送らない。
+func TestPlanningMovePassesStageAndUnparent(t *testing.T) {
+	for _, tt := range []struct{ name, args, want string }{
+		{"staged", `{"seq":12,"position":"first","staged":true}`, `{"position":"first","staged":true}`},
+		{"unparent", `{"seq":12,"after_seq":13,"unparent":true}`, `{"after_seq":13,"parent_seq":null}`},
+		{"unparent false", `{"seq":12,"after_seq":13,"unparent":false}`, `{"after_seq":13}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rest := &fakeREST{body: `{"seq":12}`}
+			out := callTool1(t, New(rest, "v0"), toolCallBody("pb_move_task", tt.args))
+			if out.IsError || rest.gotPath != "/api/v1/projects/demo/tickets/12/move" {
+				t.Fatalf("request %+v output %+v", rest, out)
+			}
+			var got, want map[string]any
+			json.Unmarshal([]byte(rest.gotBody), &got)
+			json.Unmarshal([]byte(tt.want), &want)
+			gb, _ := json.Marshal(got)
+			wb, _ := json.Marshal(want)
+			if string(gb) != string(wb) {
+				t.Fatalf("body = %s, want %s", gb, wb)
+			}
+		})
+	}
+}
+
+// parent_seq は move では受けない。黙って捨てると、呼んだ側は親を変えたつもりになる。
+func TestPlanningMoveRejectsParentSeq(t *testing.T) {
 	rest := &fakeREST{}
 	h := New(rest, "v0")
-	res := decodeRPC(t, callMCP(t, h, agentPrincipal(), toolCallBody("pb_move_task", `{"seq":12,"position":"first","staged":true}`)))
+	res := decodeRPC(t, callMCP(t, h, agentPrincipal(), toolCallBody("pb_move_task", `{"seq":12,"position":"first","parent_seq":3}`)))
 	if res.Error == nil || rest.calls != 0 {
-		t.Fatal("stage argument ignored")
+		t.Fatal("parent_seq ignored")
+	}
+}
+
+// PM を支援するツール（pb-384）。REST の口・メソッド・本文の写し方を見る。
+func TestPMToolsUseExistingREST(t *testing.T) {
+	// 期待値の日時は手で書かず、渡した ISO8601 から求める。
+	at, _ := time.Parse(time.RFC3339, "2030-10-24T11:00:00+09:00")
+	ms := strconv.FormatInt(at.UnixMilli(), 10)
+	for _, tt := range []struct{ name, args, path, method, body string }{
+		{"pb_create_tag", `{"name":"設計","sort_order":30}`, "/api/v1/projects/demo/tags", "POST", `{"name":"設計","sort_order":30}`},
+		{"pb_update_tag", `{"id":"01TAG","name":"GUI"}`, "/api/v1/projects/demo/tags/01TAG", "PATCH", `{"name":"GUI"}`},
+		{"pb_create_sprint", `{"name":"Sprint 4","goal":"通す"}`, "/api/v1/projects/demo/sprints", "POST", `{"goal":"通す","name":"Sprint 4"}`},
+		{"pb_update_sprint", `{"id":"01SP","end_at":"2030-10-24T11:00:00+09:00"}`, "/api/v1/projects/demo/sprints/01SP", "PATCH", `{"all_day":false,"end_at":` + ms + `}`},
+		{"pb_start_sprint", `{"name":"Sprint 5","start_at":"2030-10-24T11:00:00+09:00"}`, "/api/v1/projects/demo/sprints/start", "POST", `{"all_day":false,"name":"Sprint 5","start_at":` + ms + `}`},
+		{"pb_finish_sprint", `{"id":"01SP"}`, "/api/v1/projects/demo/sprints/01SP/finish", "POST", ``},
+		{"pb_create_schedule_baseline", `{"label":"当日朝"}`, "/api/v1/projects/demo/schedule-baselines", "POST", `{"label":"当日朝"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rest := &fakeREST{body: `{"id":"x"}`}
+			out := callTool1(t, New(rest, "v0"), toolCallBody(tt.name, tt.args))
+			if out.IsError || rest.gotPath != tt.path || rest.gotMethod != tt.method {
+				t.Fatalf("request %+v output %+v", rest, out)
+			}
+			if tt.body == "" {
+				if rest.gotBody != "" {
+					t.Fatalf("body = %s, want empty", rest.gotBody)
+				}
+				return
+			}
+			var got, want map[string]any
+			json.Unmarshal([]byte(rest.gotBody), &got)
+			json.Unmarshal([]byte(tt.body), &want)
+			gb, _ := json.Marshal(got)
+			wb, _ := json.Marshal(want)
+			if string(gb) != string(wb) {
+				t.Fatalf("body = %s, want %s", gb, wb)
+			}
+		})
+	}
+}
+
+// スプリントの終日の期間は、基準タイムゾーンで最終日の翌日0時（含まない）へ直す（9.12 / 9.3.1）。
+func TestPMSprintDatesUseProjectTimezone(t *testing.T) {
+	rest := &fakeREST{steps: []fakeStep{{200, `{"timezone":"Asia/Tokyo"}`}, {201, `{"id":"x"}`}}}
+	out := callTool1(t, New(rest, "v0"), toolCallBody("pb_create_sprint", `{"name":"S","start_date":"2030-10-01","end_date":"2030-10-14"}`))
+	if out.IsError {
+		t.Fatal(out)
+	}
+	var got map[string]any
+	json.Unmarshal([]byte(rest.gotBody), &got)
+	start, _ := time.Parse(time.RFC3339, "2030-10-01T00:00:00+09:00")
+	end, _ := time.Parse(time.RFC3339, "2030-10-15T00:00:00+09:00")
+	if got["start_at"] != float64(start.UnixMilli()) || got["end_at"] != float64(end.UnixMilli()) || got["all_day"] != true {
+		t.Fatalf("body = %v", got)
+	}
+	if _, ok := got["due_at"]; ok {
+		t.Fatal("due_at leaked")
+	}
+}
+
+// 受けない引数・空の更新・id 無しは REST を呼ばずに断る。
+func TestPMToolsRejectBadArguments(t *testing.T) {
+	for _, tt := range []struct{ name, args string }{
+		{"pb_create_tag", `{"name":"x","color":"red"}`},
+		{"pb_update_tag", `{"id":"01TAG"}`},
+		{"pb_update_tag", `{"name":"x"}`},
+		{"pb_update_sprint", `{"id":"01SP","status":"completed"}`},
+		{"pb_finish_sprint", `{}`},
+		{"pb_start_sprint", `{"name":"x","start_date":"2030-10-01","start_at":"2030-10-01T00:00:00+09:00"}`},
+	} {
+		t.Run(tt.name+tt.args, func(t *testing.T) {
+			rest := &fakeREST{steps: []fakeStep{{200, `{"timezone":"Asia/Tokyo"}`}}}
+			res := decodeRPC(t, callMCP(t, New(rest, "v0"), agentPrincipal(), toolCallBody(tt.name, tt.args)))
+			if res.Error == nil {
+				t.Fatalf("accepted: %s", tt.args)
+			}
+			for _, m := range rest.gotMethods {
+				if m != "GET" {
+					t.Fatalf("wrote to REST: %v", rest.gotMethods)
+				}
+			}
+		})
+	}
+}
+
+// 時間重複チェックとアンカーを pb_update_ticket で渡す（9.5.2。pb-384）。
+func TestUpdateTicketPassesAnchors(t *testing.T) {
+	rest := &fakeREST{steps: []fakeStep{{200, `{"seq":12,"version":3}`}, {200, `{"seq":12,"version":4}`}}}
+	out := callTool1(t, New(rest, "v0"), toolCallBody("pb_update_ticket", `{"seq":12,"no_overlap":true,"due_pinned":false}`))
+	if out.IsError || rest.gotMethod != "PATCH" {
+		t.Fatalf("request %+v output %+v", rest, out)
+	}
+	var got map[string]any
+	json.Unmarshal([]byte(rest.gotBody), &got)
+	if got["no_overlap"] != true || got["due_pinned"] != false || len(got) != 2 {
+		t.Fatalf("body = %v", got)
 	}
 }
 

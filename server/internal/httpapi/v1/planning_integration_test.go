@@ -34,7 +34,8 @@ func TestPlanningIntegration(t *testing.T) {
 				t.Error(e)
 			}
 		})
-		rec = postWithCookie(f.r, "/api/v1/me/agents/"+agent.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["project.view","ticket.view","ticket.plan.edit","ticket.self_edit","ticket.create"]}`)
+		// 依存を書く口は plan.view も要る（Design.md 6.4.6。書けて見られない組を塞ぐ）
+		rec = postWithCookie(f.r, "/api/v1/me/agents/"+agent.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["agent.run","project.view","ticket.view","plan.view","ticket.plan.edit","ticket.self_edit","ticket.create"]}`)
 		if rec.Code != 201 {
 			t.Fatal(rec.Body.String())
 		}
@@ -120,7 +121,8 @@ func TestPlanningIntegration(t *testing.T) {
 	}
 	expect(call("POST", path(b, "/move"), `{"position":"last"}`, token), 200)
 	expect(call("POST", path(b, "/move"), `{"position":"first","staged":true}`, token), 422)
-	expect(call("POST", path(b, "/move"), `{"position":"first","parent_seq":null}`, token), 422)
+	// 委任の範囲内のチケットは、エージェントが親を外せない（pb-384）。根でない b は 403
+	expect(call("POST", path(b, "/move"), `{"position":"first","parent_seq":null}`, token), 403)
 	expect(call("POST", path(b, "/move"), fmt.Sprintf(`{"before_seq":%d}`, outside), token), 422)
 	expect(call("PATCH", path(a, ""), `{"start_at":1791212400000,"due_at":1791298800000,"all_day":true,"estimate_point":5}`, token), 200)
 	list, _ := f.gantt(t, "")
@@ -143,7 +145,7 @@ func TestPlanningIntegration(t *testing.T) {
 		t.Fatal("date/estimate update lost")
 	}
 	// Plan-only grants can write dates, but cannot reach general editing fields.
-	rec = postWithCookie(f.r, "/api/v1/me/agents/"+main.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["project.view","ticket.view","ticket.plan.edit"]}`)
+	rec = postWithCookie(f.r, "/api/v1/me/agents/"+main.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["agent.run","project.view","ticket.view","ticket.plan.edit"]}`)
 	expect(rec, 201)
 	var planOnly issuedAgentTokenJSON
 	decodeJSONBody(t, rec, &planOnly)
@@ -155,7 +157,7 @@ func TestPlanningIntegration(t *testing.T) {
 		expect(call("PATCH", path(a, ""), body, planOnly.Token), 403)
 	}
 	// Granting only read permissions cannot write even inside an approved tree.
-	rec = postWithCookie(f.r, "/api/v1/me/agents/"+main.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["project.view","ticket.view"]}`)
+	rec = postWithCookie(f.r, "/api/v1/me/agents/"+main.ID+"/tokens", f.session, `{"expires_in_days":30,"scopes":["agent.run","project.view","ticket.view"]}`)
 	expect(rec, 201)
 	var read issuedAgentTokenJSON
 	decodeJSONBody(t, rec, &read)

@@ -41,7 +41,7 @@ async function setup(page: Page, opts: { delayMs?: number } = {}) {
   }
   const project = () => ({
     key: 'demo', name: server.name, description: null, status: 'active', timezone: 'Asia/Tokyo', version: server.version,
-    settings: server.settings, members: [], my_permissions: ['project.view', 'project.edit', 'ticket.view'],
+    settings: server.settings, members: [], my_permissions: ['project.view', 'project.edit', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view'],
     workflow: { key: 'simple', name: 'シンプル', statuses: [todo] },
   })
   await page.route('**/api/v1/**', async (route) => {
@@ -51,10 +51,10 @@ async function setup(page: Page, opts: { delayMs?: number } = {}) {
     const reply = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     if (path === '/api/v1/me') {
       return reply({
-        actor: { id: 'admin', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'administrator',
+        actor: { id: 'admin', kind: 'user', display_name: '検証', email: 'test@example.com', system_role: 'pb_administrator',
           locale: 'ja', timezone: 'Asia/Tokyo', theme: 'light', hue: 'blue', must_change_password: false },
         permissions: [],
-        projects: [{ key: 'demo', name: server.name, role: 'project_admin', permissions: ['project.view', 'project.edit', 'ticket.view'] }],
+        projects: [{ key: 'demo', name: server.name, roles: ['project_owner'], permissions: ['project.view', 'project.edit', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view'] }],
         expires_at: 4070908800000,
       })
     }
@@ -71,7 +71,7 @@ async function setup(page: Page, opts: { delayMs?: number } = {}) {
         // 他の誰かの更新：タイムラインを出し、吸着を5分にした
         server.settings = { ...server.settings, views: { timeline: true }, timeline_snap_seconds: 300 }
         server.version += 1
-        return reply({ error: { code: 'conflict', message: '他のユーザーが先に更新しました', details: [] } }, 409)
+        return reply({ error: { code: 'conflict', message: '他の変更と競合しました。最新の状態を読み込んでからやり直してください', details: [] } }, 409)
       }
       if (body.name !== undefined) server.name = body.name
       if (body.settings !== undefined) server.settings = body.settings
@@ -176,7 +176,7 @@ test('保存に失敗したら画面の値をサーバの値に戻す。409 は�
   server.conflictNext = true
   await timelineBox(page).check()
   const alert = viewsBlock(page).getByRole('alert')
-  await expect(alert).toContainText('ほかの変更と競合しました')
+  await expect(alert).toContainText('他の変更と競合しました')
   // 保存されていない選択を残さない（手元のサーバの値＝タイムラインを出さない）
   await expect(timelineBox(page)).not.toBeChecked()
   await viewsBlock(page).screenshot({ path: test.info().outputPath('views-conflict.png') })

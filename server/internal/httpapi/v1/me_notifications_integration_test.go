@@ -143,8 +143,15 @@ func TestMeNotificationsIntegration(t *testing.T) {
 	}
 
 	t.Run("作った通知が宛先の未読数と一覧に出て、他人には出ない", func(t *testing.T) {
-		aliceID, alice := newUser(t, "list-a", auth.SystemRoleOperator)
-		bobID, bob := newUser(t, "list-b", auth.SystemRoleOperator)
+		aliceID, alice := newUser(t, "list-a", auth.SystemRoleNone)
+		bobID, bob := newUser(t, "list-b", auth.SystemRoleNone)
+		// **プロジェクトの通知は、宛先がそのプロジェクトで ticket.view を持つときだけ見える**
+		// （Design.md 6.4.6）。alice を閲覧者として所属させる。外したときは data_view の結合テストが見る。
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO project_member (project_id, actor_id, role_key) VALUES ($1, $2, 'project_viewer')`,
+			projectID, aliceID); err != nil {
+			t.Fatalf("alice を所属させられない: %v", err)
+		}
 
 		id := create(t, notify.Notification{
 			RecipientID: aliceID, Kind: "test.with_project", Title: "確認してください",
@@ -187,7 +194,7 @@ func TestMeNotificationsIntegration(t *testing.T) {
 	})
 
 	t.Run("既読にする・未読に戻す。2回目の既読で時刻を書き換えない", func(t *testing.T) {
-		aliceID, alice := newUser(t, "read-a", auth.SystemRoleOperator)
+		aliceID, alice := newUser(t, "read-a", auth.SystemRoleNone)
 		id := create(t, notify.Notification{RecipientID: aliceID})
 		path := "/api/v1/me/notifications/" + id
 
@@ -232,7 +239,7 @@ func TestMeNotificationsIntegration(t *testing.T) {
 	})
 
 	t.Run("すべて既読にする", func(t *testing.T) {
-		aliceID, alice := newUser(t, "all-a", auth.SystemRoleOperator)
+		aliceID, alice := newUser(t, "all-a", auth.SystemRoleNone)
 		for range 3 {
 			create(t, notify.Notification{RecipientID: aliceID})
 		}
@@ -246,8 +253,8 @@ func TestMeNotificationsIntegration(t *testing.T) {
 	})
 
 	t.Run("他人の通知は見る・既読にする・消すのいずれも 404", func(t *testing.T) {
-		aliceID, _ := newUser(t, "other-a", auth.SystemRoleOperator)
-		_, carol := newUser(t, "other-c", auth.SystemRoleOperator)
+		aliceID, _ := newUser(t, "other-a", auth.SystemRoleNone)
+		_, carol := newUser(t, "other-c", auth.SystemRoleNone)
 		id := create(t, notify.Notification{RecipientID: aliceID})
 		path := "/api/v1/me/notifications/" + id
 
@@ -263,8 +270,8 @@ func TestMeNotificationsIntegration(t *testing.T) {
 	})
 
 	t.Run("受けた人と出した人が消せる。出した人の削除だけ監査に残す", func(t *testing.T) {
-		aliceID, alice := newUser(t, "del-a", auth.SystemRoleOperator)
-		bobID, bob := newUser(t, "del-b", auth.SystemRoleOperator)
+		aliceID, alice := newUser(t, "del-a", auth.SystemRoleNone)
+		bobID, bob := newUser(t, "del-b", auth.SystemRoleNone)
 
 		own := create(t, notify.Notification{RecipientID: aliceID, SourceID: bobID, SourceName: "ボブ"})
 		if rec := deleteWithCookie(r, "/api/v1/me/notifications/"+own, alice); rec.Code != http.StatusNoContent {
@@ -288,7 +295,7 @@ func TestMeNotificationsIntegration(t *testing.T) {
 	})
 
 	t.Run("管理者の口は system.settings が要り、誰宛てでも消せる", func(t *testing.T) {
-		aliceID, alice := newUser(t, "adm-a", auth.SystemRoleOperator)
+		aliceID, alice := newUser(t, "adm-a", auth.SystemRoleNone)
 		_, admin := newUser(t, "adm-x", auth.SystemRoleAdministrator)
 		id := create(t, notify.Notification{RecipientID: aliceID})
 
@@ -304,8 +311,8 @@ func TestMeNotificationsIntegration(t *testing.T) {
 	})
 
 	t.Run("取り下げは同じ対象の通知を宛先をまたいで消す", func(t *testing.T) {
-		aliceID, alice := newUser(t, "wd-a", auth.SystemRoleOperator)
-		bobID, bob := newUser(t, "wd-b", auth.SystemRoleOperator)
+		aliceID, alice := newUser(t, "wd-a", auth.SystemRoleNone)
+		bobID, bob := newUser(t, "wd-b", auth.SystemRoleNone)
 		key := "test_subject:" + ulidgen.New()
 		create(t, notify.Notification{RecipientID: aliceID, SubjectKey: key})
 		create(t, notify.Notification{RecipientID: bobID, SubjectKey: key})
@@ -324,7 +331,7 @@ func TestMeNotificationsIntegration(t *testing.T) {
 	})
 
 	t.Run("保持期間を過ぎた既読だけが消え、未読は残る", func(t *testing.T) {
-		aliceID, _ := newUser(t, "sweep-a", auth.SystemRoleOperator)
+		aliceID, _ := newUser(t, "sweep-a", auth.SystemRoleNone)
 		old := create(t, notify.Notification{RecipientID: aliceID})
 		recent := create(t, notify.Notification{RecipientID: aliceID})
 		oldUnread := create(t, notify.Notification{RecipientID: aliceID})
@@ -362,7 +369,7 @@ func TestMeNotificationsIntegration(t *testing.T) {
 	})
 
 	t.Run("一覧の誤った指定は 422", func(t *testing.T) {
-		_, alice := newUser(t, "bad-a", auth.SystemRoleOperator)
+		_, alice := newUser(t, "bad-a", auth.SystemRoleNone)
 		for _, query := range []string{"?filter=new", "?sort=created_at", "?order=asc", "?per_page=201"} {
 			if rec := getWithCookie(r, "/api/v1/me/notifications"+query, alice); rec.Code != http.StatusUnprocessableEntity {
 				t.Errorf("%s = %d、want 422", query, rec.Code)
@@ -371,7 +378,7 @@ func TestMeNotificationsIntegration(t *testing.T) {
 	})
 
 	t.Run("遷移先の CHECK は別のホストへ飛ばすパスを DB でも弾く", func(t *testing.T) {
-		aliceID, _ := newUser(t, "chk-a", auth.SystemRoleOperator)
+		aliceID, _ := newUser(t, "chk-a", auth.SystemRoleNone)
 		for _, link := range []string{"//evil.example.com/x", `/\evil.example.com`, "https://evil.example.com/"} {
 			_, err := pool.Exec(ctx, `
 				INSERT INTO notification (id, recipient_id, kind, title, link, link_label, source_name)

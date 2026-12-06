@@ -141,7 +141,7 @@ func TestMeProjectPermissionsAreNotCached(t *testing.T) {
 	cachedIn(q, time.Second, "ticket.view")
 	q.memberships = []gen.ListProjectMembershipsByActorRow{
 		{ProjectID: "01P1", ProjectKey: "my-app", ProjectName: "社内タスク", Status: "active",
-			RoleKey: "project_admin", PermissionKey: txt("ticket.close")},
+			RoleKey: "project_owner", PermissionKey: txt("ticket.close")},
 	}
 
 	rec := authed(q, http.MethodGet, "/api/v1/me", token)

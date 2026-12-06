@@ -128,9 +128,9 @@ func generate(npmPath, gooseTags string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	stdFiles, err := noticeFiles(strings.TrimSpace(goroot))
+	stdFiles, err := stdlibNoticeFiles(strings.TrimSpace(goroot))
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", stdlibName, err)
+		return nil, err
 	}
 
 	raw, err := os.ReadFile(npmPath)
@@ -259,6 +259,22 @@ func noticeFiles(dir string) ([]file, error) {
 	}
 	if len(files) == 0 {
 		return nil, fmt.Errorf("%s にライセンスのファイルが無い。本文を配布元で確かめ、扱いを決めること", dir)
+	}
+	return files, nil
+}
+
+// stdlibNoticeFiles は、Go の標準ライブラリのライセンス表示を GOROOT から返す。
+// **LICENSE そのものが無ければ失敗する。** PATENTS だけを拾って通すと、本文の欠けた
+// 表示を黙って書いてしまう（Homebrew の Go は LICENSE を GOROOT の外に置く）。
+func stdlibNoticeFiles(goroot string) ([]file, error) {
+	files, err := noticeFiles(goroot)
+	if err == nil && !slices.ContainsFunc(files, func(f file) bool { return f.name == "LICENSE" }) {
+		err = fmt.Errorf("%s に LICENSE が無い", goroot)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s（go env GOROOT）: %w\n"+
+			"    直す: make licenses / make licenses-check から呼ぶ（go.mod の toolchain の版で動き、公式配布の Go は GOROOT に LICENSE を持つ）。"+
+			"直接呼ぶなら GOTOOLCHAIN=<go.mod の toolchain> を付ける", stdlibName, err)
 	}
 	return files, nil
 }

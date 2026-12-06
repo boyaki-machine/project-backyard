@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { hasPassword, login } from './fixtures/session'
+import { api } from './fixtures/api'
 
 async function csrf(page: Page): Promise<Record<string, string>> {
   const token = (await page.context().cookies()).find((c) => c.name === 'pb_csrf')!.value
@@ -15,7 +16,7 @@ test('アーカイブ済みのプロジェクトだけを、キーを打ち込�
 
   const key = `del-e2e-${Date.now().toString(36)}`
   const headers = await csrf(page)
-  const created = await page.request.post('/api/v1/projects', {
+  const created = await api(page).post('/api/v1/projects', {
     headers,
     data: { key, name: '削除の確認' },
   })
@@ -46,17 +47,17 @@ test('アーカイブ済みのプロジェクトだけを、キーを打ち込�
     await confirm.click()
 
     await expect(page).toHaveURL(/\/projects$/)
-    const gone = await page.request.get(`/api/v1/projects/${key}`)
+    const gone = await api(page).get(`/api/v1/projects/${key}`)
     expect(gone.status()).toBe(404)
   } finally {
     // 途中で落ちたときだけ残る。消えていれば 404 で何もしない
     const h = await csrf(page)
-    await page.request.post(`/api/v1/projects/${key}/archive`, { headers: h })
-    await page.request.delete(`/api/v1/projects/${key}`, { headers: h, data: { confirm_key: key } })
+    await api(page).post(`/api/v1/projects/${key}/archive`, { headers: h })
+    await api(page).delete(`/api/v1/projects/${key}`, { headers: h, data: { confirm_key: key } })
   }
 })
 
-test('project_admin にはプロジェクトの削除が出ない', async ({ page }) => {
+test('project_owner にはプロジェクトの削除が出ない', async ({ page }) => {
   test.skip(!hasPassword(), 'PB_E2E_PASSWORD が要る')
   await page.setViewportSize({ width: 1440, height: 900 })
   await login(page, 'pm')

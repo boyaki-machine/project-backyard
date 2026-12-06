@@ -115,11 +115,11 @@ async function mockApi(page: Page, o: Opts = {}) {
       return reply(route, {
         actor: {
           id: '01K00000000000000000000000', kind: 'user', display_name: '検証 太郎', email: 'e2e@example.com',
-          system_role: 'administrator', locale: 'ja', timezone: o.timezone ?? 'Asia/Tokyo', theme: o.theme ?? 'light',
+          system_role: 'pb_administrator', locale: 'ja', timezone: o.timezone ?? 'Asia/Tokyo', theme: o.theme ?? 'light',
           hue: 'blue', must_change_password: false,
         },
         permissions: [],
-        projects: [{ key: 'demo', name: 'Demo', role: 'project_admin', permissions: ['project.view', 'ticket.view', 'ticket.edit'] }],
+        projects: [{ key: 'demo', name: 'Demo', roles: ['project_owner'], permissions: ['project.view', 'ticket.view', 'plan.view', 'analytics.view', 'activity.view', 'ticket.edit'] }],
         expires_at: 4070908800000,
       })
     }
@@ -295,6 +295,38 @@ test('拡大縮小：段階のボタン・+ / -・Ctrl＋ホイール', async ({
   // 分の段階では時刻の目盛りを出す
   await page.locator('.gantt-seg button', { hasText: '分' }).click()
   await expect.poll(async () => (await page.locator('.gantt-svg .h-min').allTextContents()).some((s) => /^\d\d:00$/.test(s))).toBe(true)
+})
+
+test('中ボタンのドラッグで横へ送る。縦は送らず、帯も動かさない（pb-380）', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockApi(page)
+  const writes: string[] = []
+  page.on('request', (r) => {
+    if (r.method() !== 'GET') writes.push(`${r.method()} ${r.url()}`)
+  })
+  await openGantt(page)
+  const chart = page.locator('.gantt-chart')
+  const before = await chart.evaluate((el) => ({ left: el.scrollLeft, top: el.scrollTop }))
+  // 帯の上で押す（左ボタンなら帯を動かす場所）
+  const bar = (await page.locator('.gantt-svg rect.b').first().boundingBox())!
+  const x0 = bar.x + bar.width / 2
+  const y0 = bar.y + bar.height / 2
+  await page.mouse.move(x0, y0)
+  await page.mouse.down({ button: 'middle' })
+  for (let i = 1; i <= 10; i++) await page.mouse.move(x0 - i * 25, y0 + i * 3)
+  expect(await chart.evaluate((el) => el.style.cursor)).toBe('grabbing')
+  await page.mouse.up({ button: 'middle' })
+  const after = await chart.evaluate((el) => ({ left: el.scrollLeft, top: el.scrollTop, cursor: el.style.cursor }))
+  // 左へ 250px なぞると、時間軸は 250px 先（未来）へ進む
+  expect(Math.abs(after.left - before.left - 250)).toBeLessThan(2)
+  expect(after.top).toBe(before.top)
+  expect(after.cursor).toBe('')
+  // 帯の上で押しても、予定を書き換える要求は出ない（帯の操作は左ボタンだけ）
+  expect(writes).toEqual([])
+  // 送った後も、左ボタンの操作（ホバーでカーソルを変える）は元どおり効く
+  await page.mouse.move(x0 - 250, y0)
+  await page.mouse.move(x0 - 240, y0)
+  expect(await chart.evaluate((el) => el.style.cursor)).not.toBe('grabbing')
 })
 
 test('選んだグループ化の軸を覚え、group の無いバックログで補う', async ({ page }) => {

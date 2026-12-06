@@ -2,8 +2,10 @@ package apierr
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // エラーログがテスト出力を埋めないよう、既定ロガーを捨てる。
@@ -277,5 +280,89 @@ func TestWithRetryAfterIgnoresNonPositive(t *testing.T) {
 		if strings.Contains(rec.Body.String(), "retry_after_sec") {
 			t.Errorf("sec=%d: retry_after_sec が出ている: %s", sec, rec.Body.String())
 		}
+	}
+}
+
+// logLines は Write が出したログ行を JSON として読む。
+func logLines(t *testing.T, write func()) []map[string]any {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(prev)
+	write()
+	var lines []map[string]any
+	for _, raw := range bytes.Split(bytes.TrimSpace(buf.Bytes()), []byte("\n")) {
+		if len(raw) == 0 {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatalf("ログ行が JSON として読めない: %v (%s)", err, raw)
+		}
+		lines = append(lines, m)
+	}
+	return lines
+}
+
+// クライアントが取り消した要求は、500・ERROR ではなく 499・INFO で残す（Design.md 10.1）。
+func TestWriteClientCanceledIsNotServerError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/projects", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+
+	lines := logLines(t, func() {
+		Write(rec, req, New(InternalError).WithCause(fmt.Errorf("チケットを読めない: %w", context.Canceled)))
+	})
+
+	if rec.Code != StatusClientClosedRequest {
+		t.Errorf("status = %d, want %d", rec.Code, StatusClientClosedRequest)
+	}
+	if rec.Body.Len() != 0 {
+		t.Errorf("届かない応答に本文を書いている: %s", rec.Body.String())
+	}
+	if len(lines) != 1 {
+		t.Fatalf("ログ行数 = %d, want 1: %v", len(lines), lines)
+	}
+	if lines[0]["level"] != "INFO" {
+		t.Errorf("level = %v, want INFO", lines[0]["level"])
+	}
+	if !strings.Contains(fmt.Sprint(lines[0]["cause"]), "context canceled") {
+		t.Errorf("原因が残っていない: %v", lines[0])
+	}
+}
+
+// サーバ側の期限切れと、取り消されていない要求の内部エラーは、これまでどおり 500・ERROR。
+// 取り消されていても、5xx でない応答（権限不足など）はそのまま返す。
+func TestWriteKeepsServerErrorsUnlessClientCanceled(t *testing.T) {
+	deadline, stop := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer stop()
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	cases := []struct {
+		name       string
+		ctx        context.Context
+		err        *Error
+		wantStatus int
+		wantLevel  string
+	}{
+		{"期限切れ", deadline, New(InternalError).WithCause(context.DeadlineExceeded), 500, "ERROR"},
+		{"取り消し無し", context.Background(), New(InternalError).WithCause(errors.New("pool exhausted")), 500, "ERROR"},
+		{"取り消し・4xx", canceled, New(Forbidden).WithCause(errors.New("権限が無い")), 403, "WARN"},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/projects", nil).WithContext(tt.ctx)
+			rec := httptest.NewRecorder()
+			lines := logLines(t, func() { Write(rec, req, tt.err) })
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if len(lines) != 1 || lines[0]["level"] != tt.wantLevel {
+				t.Errorf("ログ = %v, want 1行の %s", lines, tt.wantLevel)
+			}
+		})
 	}
 }

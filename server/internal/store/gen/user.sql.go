@@ -12,6 +12,26 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addProjectMemberRoles = `-- name: AddProjectMemberRoles :exec
+INSERT INTO project_member (project_id, actor_id, role_key, joined_at)
+SELECT $1, $2, r.role_key,
+       COALESCE((SELECT min(pm.joined_at) FROM project_member pm
+                  WHERE pm.project_id = $1 AND pm.actor_id = $2), now())
+FROM unnest($3::text[]) AS r(role_key)
+ON CONFLICT (project_id, actor_id, role_key) DO NOTHING
+`
+
+type AddProjectMemberRolesParams struct {
+	ProjectID string
+	ActorID   string
+	Roles     []string
+}
+
+func (q *Queries) AddProjectMemberRoles(ctx context.Context, arg AddProjectMemberRolesParams) error {
+	_, err := q.db.Exec(ctx, addProjectMemberRoles, arg.ProjectID, arg.ActorID, arg.Roles)
+	return err
+}
+
 const appUserExists = `-- name: AppUserExists :one
 SELECT EXISTS (SELECT 1 FROM app_user WHERE actor_id = $1)
 `
@@ -31,7 +51,7 @@ const countActiveAdministrators = `-- name: CountActiveAdministrators :one
 SELECT count(*)
 FROM app_user u
 JOIN actor a ON a.id = u.actor_id
-WHERE u.system_role = 'administrator' AND a.is_active
+WHERE u.system_role = 'pb_administrator' AND a.is_active
 `
 
 // CountActiveAdministrators は「最後のアドミニストレータ」の判定に使う
@@ -54,7 +74,7 @@ func (q *Queries) CountActiveAdministrators(ctx context.Context) (int64, error) 
 
 const countAdministrators = `-- name: CountAdministrators :one
 
-SELECT count(*) FROM app_user WHERE system_role = 'administrator'
+SELECT count(*) FROM app_user WHERE system_role = 'pb_administrator'
 `
 
 // アクターとユーザーに関するクエリ（DbDesign.md 6.2）。
@@ -98,7 +118,7 @@ func (q *Queries) CountCommentsByAuthor(ctx context.Context, authorID string) (i
 }
 
 const createAdministrator = `-- name: CreateAdministrator :exec
-INSERT INTO app_user (actor_id, email, system_role) VALUES ($1, $2, 'administrator')
+INSERT INTO app_user (actor_id, email, system_role) VALUES ($1, $2, 'pb_administrator')
 `
 
 type CreateAdministratorParams struct {
@@ -119,10 +139,11 @@ VALUES ($1, $2, $3)
 type CreateAppUserParams struct {
 	ActorID    string
 	Email      string
-	SystemRole string
+	SystemRole pgtype.Text
 }
 
 // system_role を引数に取る点だけが CreateAdministrator と違う。
+// **NULL を渡せばシステムロールなし**（一般の利用者。DbDesign.md 6.35）。
 func (q *Queries) CreateAppUser(ctx context.Context, arg CreateAppUserParams) error {
 	_, err := q.db.Exec(ctx, createAppUser, arg.ActorID, arg.Email, arg.SystemRole)
 	return err
@@ -237,28 +258,6 @@ func (q *Queries) DeleteActorByID(ctx context.Context, actorID string) (int64, e
 	return result.RowsAffected(), nil
 }
 
-const deleteProjectMember = `-- name: DeleteProjectMember :execrows
-DELETE FROM project_member WHERE project_id = $1 AND actor_id = $2
-`
-
-type DeleteProjectMemberParams struct {
-	ProjectID string
-	ActorID   string
-}
-
-// DeleteProjectMember は DELETE /admin/users/:id/memberships/:project_key。
-//
-// **0 行は「元から居ない」**。6.8 は PUT を冪等と定めるだけで DELETE には
-// 触れていないが、削除は本来冪等な操作であり、呼び出し側は 0 行でも 204 を
-// 返す（何度呼んでも「居ない」状態に収束する）。
-func (q *Queries) DeleteProjectMember(ctx context.Context, arg DeleteProjectMemberParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteProjectMember, arg.ProjectID, arg.ActorID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const findActorIDByEmail = `-- name: FindActorIDByEmail :one
 SELECT actor_id FROM app_user WHERE email = $1
 `
@@ -342,7 +341,7 @@ type GetAdminUserRow struct {
 	IsActive           bool
 	CreatedAt          time.Time
 	Email              string
-	SystemRole         string
+	SystemRole         pgtype.Text
 	LastLoginAt        *time.Time
 	Version            int32
 	MfaCredentialCount int64
@@ -384,11 +383,13 @@ SELECT
   p.id   AS project_id,
   p.key  AS project_key,
   p.name AS project_name,
-  pm.role_key,
-  pm.joined_at
+  array_agg(pm.role_key ORDER BY r.sort_order, pm.role_key)::text[] AS roles,
+  min(pm.joined_at)::timestamptz AS joined_at
 FROM project_member pm
 JOIN project p ON p.id = pm.project_id
+JOIN role r ON r.key = pm.role_key
 WHERE pm.project_id = $1 AND pm.actor_id = $2
+GROUP BY p.id, p.key, p.name
 `
 
 type GetProjectMembershipParams struct {
@@ -400,14 +401,14 @@ type GetProjectMembershipRow struct {
 	ProjectID   string
 	ProjectKey  string
 	ProjectName string
-	RoleKey     string
+	Roles       []string
 	JoinedAt    time.Time
 }
 
 // GetProjectMembership は PUT の 200 応答（6.3 の要素と同形）を引く。
 //
 // 更新と同じトランザクションから読む。別トランザクションで読むと、
-// 返した role が既に古いことがありうる（UpdateProject と同じ考え方）。
+// 返した roles が既に古いことがありうる（UpdateProject と同じ考え方）。
 func (q *Queries) GetProjectMembership(ctx context.Context, arg GetProjectMembershipParams) (GetProjectMembershipRow, error) {
 	row := q.db.QueryRow(ctx, getProjectMembership, arg.ProjectID, arg.ActorID)
 	var i GetProjectMembershipRow
@@ -415,7 +416,7 @@ func (q *Queries) GetProjectMembership(ctx context.Context, arg GetProjectMember
 		&i.ProjectID,
 		&i.ProjectKey,
 		&i.ProjectName,
-		&i.RoleKey,
+		&i.Roles,
 		&i.JoinedAt,
 	)
 	return i, err
@@ -434,7 +435,7 @@ WITH filtered AS (
     u.system_role,
     u.last_login_at,
     r.sort_order AS role_sort_order,
-    (SELECT count(*) FROM project_member pm WHERE pm.actor_id = a.id) AS project_count,
+    (SELECT count(DISTINCT pm.project_id) FROM project_member pm WHERE pm.actor_id = a.id) AS project_count,
     -- エージェントの属性（ApiDesign.md 6.1 の agent オブジェクト、0019）。
     -- **kind='user' の行では全部 NULL になる**ので、応答側は client_kind の
     -- 有無で「エージェントか」を判定できる。
@@ -595,6 +596,40 @@ func (q *Queries) ListAdminUsers(ctx context.Context, arg ListAdminUsersParams) 
 	return items, nil
 }
 
+const listProjectMemberRoles = `-- name: ListProjectMemberRoles :many
+SELECT pm.role_key
+FROM project_member pm
+JOIN role r ON r.key = pm.role_key
+WHERE pm.project_id = $1 AND pm.actor_id = $2
+ORDER BY r.sort_order, pm.role_key
+`
+
+type ListProjectMemberRolesParams struct {
+	ProjectID string
+	ActorID   string
+}
+
+// ListProjectMemberRoles は1人が1プロジェクトで持つロール（変更前の値と、付与の上限の判定に使う）。
+func (q *Queries) ListProjectMemberRoles(ctx context.Context, arg ListProjectMemberRolesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listProjectMemberRoles, arg.ProjectID, arg.ActorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var role_key string
+		if err := rows.Scan(&role_key); err != nil {
+			return nil, err
+		}
+		items = append(items, role_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserIdentities = `-- name: ListUserIdentities :many
 SELECT
   i.id,
@@ -665,11 +700,13 @@ SELECT
   p.id   AS project_id,
   p.key  AS project_key,
   p.name AS project_name,
-  pm.role_key,
-  pm.joined_at
+  array_agg(pm.role_key ORDER BY r.sort_order, pm.role_key)::text[] AS roles,
+  min(pm.joined_at)::timestamptz AS joined_at
 FROM project_member pm
 JOIN project p ON p.id = pm.project_id
+JOIN role r ON r.key = pm.role_key
 WHERE pm.actor_id = $1
+GROUP BY p.id, p.key, p.name
 ORDER BY p.key
 `
 
@@ -677,7 +714,7 @@ type ListUserProjectMembershipsRow struct {
 	ProjectID   string
 	ProjectKey  string
 	ProjectName string
-	RoleKey     string
+	Roles       []string
 	JoinedAt    time.Time
 }
 
@@ -701,7 +738,7 @@ func (q *Queries) ListUserProjectMemberships(ctx context.Context, actorID string
 			&i.ProjectID,
 			&i.ProjectKey,
 			&i.ProjectName,
-			&i.RoleKey,
+			&i.Roles,
 			&i.JoinedAt,
 		); err != nil {
 			return nil, err
@@ -789,6 +826,32 @@ func (q *Queries) ReassignComments(ctx context.Context, arg ReassignCommentsPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const removeProjectMemberRolesExcept = `-- name: RemoveProjectMemberRolesExcept :exec
+
+
+DELETE FROM project_member
+WHERE project_id = $1 AND actor_id = $2
+  AND NOT (role_key = ANY($3::text[]))
+`
+
+type RemoveProjectMemberRolesExceptParams struct {
+	ProjectID string
+	ActorID   string
+	KeepRoles []string
+}
+
+// ── プロジェクトメンバーシップ（ApiDesign.md 6.8）───────────────
+// ── 所属のロールを丸ごと置き換える（ApiDesign.md 6.8 / 6.8.1）──
+//
+// **2文で置き換える。** 足りないロールの行を足し（AddProjectMemberRoles）、外すロールの行を
+// 消す（RemoveProjectMemberRolesExcept）。**この順で呼ぶ**——足す行の joined_at を、既に居る
+// 人の最初の参加日に揃えるためである。先に消すと、ロールを全部入れ替えたときに参加日が
+// 今日へ動く（6.3 の joined_at が意味を失う）。同じトランザクションで呼ぶ。
+func (q *Queries) RemoveProjectMemberRolesExcept(ctx context.Context, arg RemoveProjectMemberRolesExceptParams) error {
+	_, err := q.db.Exec(ctx, removeProjectMemberRolesExcept, arg.ProjectID, arg.ActorID, arg.KeepRoles)
+	return err
 }
 
 const resetLocalCredential = `-- name: ResetLocalCredential :exec
@@ -912,16 +975,14 @@ const updateAdminUserProfile = `-- name: UpdateAdminUserProfile :execrows
 
 UPDATE app_user SET
   email       = COALESCE($1::citext, email),
-  system_role = COALESCE($2, system_role),
   version     = version + 1
-WHERE actor_id = $3 AND version = $4
+WHERE actor_id = $2 AND version = $3
 `
 
 type UpdateAdminUserProfileParams struct {
-	Email      pgtype.Text
-	SystemRole pgtype.Text
-	ActorID    string
-	Version    int32
+	Email   pgtype.Text
+	ActorID string
+	Version int32
 }
 
 // ── 更新（ApiDesign.md 6.4）─────────────────────────────────
@@ -933,19 +994,39 @@ type UpdateAdminUserProfileParams struct {
 // 直後に古い version でもう一度 PATCH が通ってしまう。したがって呼び出し側は
 // **どのフィールドを変えるときも必ずこの文を通す**こと。
 //
-// 部分更新は sqlc.narg + COALESCE（UpdateProject と同じ）。email も
-// system_role も NULL への更新は無く（どちらも NOT NULL 列）、
-// description のような「送られたか」を別に受ける必要はない。
+// 部分更新は sqlc.narg + COALESCE（UpdateProject と同じ）。email は
+// NOT NULL 列で NULL への更新は無く、「送られたか」を別に受ける必要はない。
+// **system_role はここでは変えない**——NULL（ロールなし）へ戻せる必要があり、
+// 必要権限も違う（ApiDesign.md 6.4.1。UpdateAdminUserSystemRole）。
 //
 // 不一致・不在はどちらも 0 行になる。呼び出し側が行の有無を引いて
 // 409（conflict）と 404（not_found）を分ける。
 func (q *Queries) UpdateAdminUserProfile(ctx context.Context, arg UpdateAdminUserProfileParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateAdminUserProfile,
-		arg.Email,
-		arg.SystemRole,
-		arg.ActorID,
-		arg.Version,
-	)
+	result, err := q.db.Exec(ctx, updateAdminUserProfile, arg.Email, arg.ActorID, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateAdminUserSystemRole = `-- name: UpdateAdminUserSystemRole :execrows
+UPDATE app_user SET
+  system_role = $1,
+  version     = version + 1
+WHERE actor_id = $2 AND version = $3
+`
+
+type UpdateAdminUserSystemRoleParams struct {
+	SystemRole pgtype.Text
+	ActorID    string
+	Version    int32
+}
+
+// UpdateAdminUserSystemRole は PUT /admin/users/:id/system-role の更新である
+// （ApiDesign.md 6.4.1）。**NULL を書ける**（システムロールを外す）ので COALESCE を使わない。
+// 楽観ロックは UpdateAdminUserProfile と同じ version で取る。
+func (q *Queries) UpdateAdminUserSystemRole(ctx context.Context, arg UpdateAdminUserSystemRoleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateAdminUserSystemRole, arg.SystemRole, arg.ActorID, arg.Version)
 	if err != nil {
 		return 0, err
 	}
@@ -974,33 +1055,5 @@ type UpdateLocalIdentitySubjectParams struct {
 // あり（DbDesign.md 6.2）、メールとは無関係に不変であるべきものである。
 func (q *Queries) UpdateLocalIdentitySubject(ctx context.Context, arg UpdateLocalIdentitySubjectParams) error {
 	_, err := q.db.Exec(ctx, updateLocalIdentitySubject, arg.Subject, arg.UserID)
-	return err
-}
-
-const upsertProjectMember = `-- name: UpsertProjectMember :exec
-
-INSERT INTO project_member (project_id, actor_id, role_key)
-VALUES ($1, $2, $3)
-ON CONFLICT (project_id, actor_id) DO UPDATE SET role_key = $3
-`
-
-type UpsertProjectMemberParams struct {
-	ProjectID string
-	ActorID   string
-	RoleKey   string
-}
-
-// ── プロジェクトメンバーシップ（ApiDesign.md 6.8）───────────────
-// UpsertProjectMember は PUT /admin/users/:id/memberships/:project_key。
-//
-// **追加と変更を兼ねる（冪等）**（6.8）。AddProjectMember が
-// DO NOTHING なのに対し、こちらは DO UPDATE でロールを上書きする。
-// 用途が違う——あちらはプロジェクト作成時に作成者を入れるもので、
-// 既に居るなら何もしないのが正しい。
-//
-// **joined_at は上書きしない。** ロールを変えただけで参加日が動くと、
-// 6.3 の project_memberships[].joined_at が意味を失う。
-func (q *Queries) UpsertProjectMember(ctx context.Context, arg UpsertProjectMemberParams) error {
-	_, err := q.db.Exec(ctx, upsertProjectMember, arg.ProjectID, arg.ActorID, arg.RoleKey)
 	return err
 }
