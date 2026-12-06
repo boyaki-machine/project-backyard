@@ -27,6 +27,14 @@ function keyOf(path: string): string {
   return `${typeof state?.position === 'number' ? state.position : '?'}:${path}`
 }
 
+/**
+ * 最後に移り終えた移動が、ブラウザの戻る／進む（popstate）から来たか。
+ * **`router.afterEach` の中で読むなら、`installListScroll` より後に足した afterEach から読む**（先に足したものは前の移動の値を読む）
+ */
+export function arrivedByHistory(): boolean {
+  return arrivedByPop
+}
+
 /** ルータに1回だけ組み込む（`router/index.ts`） */
 export function installListScroll(router: Router): void {
   router.options.history.listen(() => {

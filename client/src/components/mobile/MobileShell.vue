@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
+import { arrivedByHistory } from '../../composables/useListScrollRestore'
 import PendingConfirmBar from '../PendingConfirmBar.vue'
 import MobileRail from './MobileRail.vue'
 import MobileTabBar from './MobileTabBar.vue'
@@ -68,11 +69,28 @@ watch(
   },
 )
 
+/**
+ * **画面が替わったら、本文を先頭へ戻す**（`GuiDesign.md` 3.3「メニュー・リンク・アドレス欄で来たら先頭から」）。
+ * 本文（`.m-content`）は経路をまたいで同じ要素で、ルータの `scrollBehavior` はウィンドウしか送らないため、
+ * 戻さないと前の画面の位置が持ち越される。
+ *
+ * - 戻る／進むで来たときは戻さない。位置は一覧の画面が描き終えてから戻す（`useListScrollRestore`）
+ * - 同じ画面のままクエリや `#` だけが変わったときは戻さない（絞り込み・見出しへの移動）
+ * - 新しい画面を描く前（afterEach）に戻すので、描き終えてから位置を戻す一覧の処理とはぶつからない
+ */
+const router = useRouter()
+const content = ref<HTMLElement | null>(null)
+const removeAfter = router.afterEach((to, from, failure) => {
+  if (failure || to.path === from.path || arrivedByHistory()) return
+  if (content.value) content.value.scrollTop = 0
+})
+
 onMounted(() => {
   pendingStore.start()
   notificationStore.start()
 })
 onUnmounted(() => {
+  removeAfter()
   pendingStore.stop()
   notificationStore.stop()
 })
@@ -83,7 +101,7 @@ onUnmounted(() => {
     <MobileRail v-if="layout === 'tablet-landscape'" />
     <div class="m-main">
       <MobileTopBar :title-shown="!showLarge || collapsed" :with-project-chip="layout !== 'tablet-landscape'" />
-      <main class="m-content" :class="{ 'with-bar': pendingStore.pending }" @scroll.capture.passive="onScroll">
+      <main ref="content" class="m-content" :class="{ 'with-bar': pendingStore.pending }" @scroll.capture.passive="onScroll">
         <h1 v-if="showLarge" class="m-large" :class="{ collapsed }" data-testid="mobile-large-title">{{ screenTitle(route.path) }}</h1>
         <div class="m-page">
           <RouterView />
