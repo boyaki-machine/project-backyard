@@ -77,18 +77,20 @@ const t = (key: string) => i18n.global.t(key)
 
 /** 画面名。上部バーの中央・大見出し・`‹ 前の画面` に使う */
 export function screenTitle(path: string): string {
-  const fixed: Record<string, () => string> = {
-    '/projects': () => t('menu.main.projects'),
-    '/notifications': () => t('menu.main.notifications'),
-    '/more': () => uiText('その他'),
-    '/me': () => t('menu.user.settings'),
-    '/me/tokens': () => t('menu.user.accessTokens'),
-    '/me/agents': () => uiText('エージェント'),
-    '/admin/users': () => t('menu.main.accounts'),
-    '/admin/audit': () => t('menu.main.auditLog'),
-    '/admin/settings': () => t('menu.main.appSettings'),
-  }
-  if (fixed[path]) return fixed[path]()
+  // Map で引く（オブジェクトの添字だと、パスによって prototype のメソッドを引きうる）
+  const fixed = new Map<string, () => string>([
+    ['/projects', () => t('menu.main.projects')],
+    ['/notifications', () => t('menu.main.notifications')],
+    ['/more', () => uiText('その他')],
+    ['/me', () => t('menu.user.settings')],
+    ['/me/tokens', () => t('menu.user.accessTokens')],
+    ['/me/agents', () => uiText('エージェント')],
+    ['/admin/users', () => t('menu.main.accounts')],
+    ['/admin/audit', () => t('menu.main.auditLog')],
+    ['/admin/settings', () => t('menu.main.appSettings')],
+  ])
+  const fixedTitle = fixed.get(path)
+  if (fixedTitle) return fixedTitle()
   if (/^\/admin\/users\/[^/]+$/.test(path)) return t('menu.main.accounts')
 
   const key = keyOf(path)
@@ -99,15 +101,16 @@ export function screenTitle(path: string): string {
   if (ticket) return `#${ticket[1]}`
   const plugin = viewPluginOf(path, undefined)
   if (plugin) return uiText(plugin.menu.label)
-  const project: Record<string, () => string> = {
-    '/backlog': () => t('menu.main.backlog'),
-    '/search': () => t('menu.main.search'),
-    '/gantt': () => t('menu.main.gantt'),
-    '/insights': () => t('menu.main.insights'),
-    '/settings': () => t('menu.main.projectSettings'),
-    '/settings/agents': () => uiText('エージェント連携'),
-  }
-  if (project[rest]) return project[rest]()
+  const project = new Map<string, () => string>([
+    ['/backlog', () => t('menu.main.backlog')],
+    ['/search', () => t('menu.main.search')],
+    ['/gantt', () => t('menu.main.gantt')],
+    ['/insights', () => t('menu.main.insights')],
+    ['/settings', () => t('menu.main.projectSettings')],
+    ['/settings/agents', () => uiText('エージェント連携')],
+  ])
+  const projectTitle = project.get(rest)
+  if (projectTitle) return projectTitle()
   if (rest === '/docs' || rest.startsWith('/docs/')) return t('menu.main.docs')
   return ''
 }
